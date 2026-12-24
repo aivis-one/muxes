@@ -3,8 +3,17 @@
 
 ENGINE. ``make_engine`` builds a pooled engine; ``create_app`` makes one per
 application and ``/health`` reads through the same one. A connect attempt
-gives up no later than a health check does; the values of a statement are kept
-out of the text of its errors (they may be people's data, protocol 9.4).
+gives up no later than a health check does.
+
+ERRORS. A value of a statement may be a person's data (protocol 9.4), and it
+gets into more than the parameters: Postgres repeats it in ``DETAIL`` and in
+the message itself, asyncpg in its own messages, a type of a column in the
+exception under them -- and a log line carries the whole chain. So every
+engine replaces the text of every exception of the chain as the error passes
+(``_hide_texts``): any log, any ``str(error)`` is clean. What stays is the
+class, the SQL with ``$1`` for its values, and the names of ``KEPT``; the code
+reads them from the error: ``error.orig.sqlstate``, and ``constraint_name`` and
+the rest from ``error.orig.__cause__``, the error of asyncpg.
 
 SESSIONS. Two dependencies, each on the sessionmaker of the application's state:
 
@@ -34,7 +43,9 @@ from typing import Annotated
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from fastapi import Depends
-from sqlalchemy import text
+from sqlalchemy import event, text
+from sqlalchemy.engine import ExceptionContext
+from sqlalchemy.exc import StatementError
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -57,6 +68,12 @@ POOL_SIZE = 5
 POOL_OVERFLOW = 10
 POOL_RECYCLE_S = 1800
 
+# What of an error of Postgres holds no value: its code and names of the schema.
+KEPT = ("sqlstate", "table_name", "column_name", "constraint_name")
+# Its fields that may hold one; ``message`` is replaced, these are emptied.
+EMPTIED = ("detail", "hint", "context", "internal_query", "query")
+HIDDEN = "the text is hidden: it may hold a value"
+
 
 class Base(DeclarativeBase):
     """Base class of every ORM model; its metadata is the target of migrations."""
@@ -71,9 +88,65 @@ def database_url() -> str:
     return checked_database_url(url)
 
 
+def _chain(error: BaseException | None) -> list[BaseException]:
+    """``error`` and every exception under it, each once."""
+    found: list[BaseException] = []
+    waiting = [error]
+    while waiting:
+        each = waiting.pop()
+        if each is not None and not any(each is known for known in found):
+            found.append(each)
+            waiting += [each.__cause__, each.__context__]
+    return found
+
+
+def _kept(chain: list[BaseException]) -> str:
+    """The code and the names the chain has, each once; ``HIDDEN`` if none."""
+    said = {
+        name: value
+        for name in KEPT
+        for error in chain
+        if (value := getattr(error, name, None)) is not None
+    }
+    return "; ".join(f"{name} {value}" for name, value in said.items()) or HIDDEN
+
+
+def _hide_texts(context: ExceptionContext) -> None:
+    """Replace the text of every exception of a failed statement (ERRORS above).
+
+    What SQLAlchemy does not wrap -- a statement cancelled with its request --
+    is no error of the database and passes as it is.
+
+    KNOWN CEILING: an exception that builds its text from its own fields.
+    1. Mechanism: the text is replaced through ``args``; pydantic's
+       ``ValidationError`` does not read them, and raised by a type of a column
+       (``process_bind_param``) it stays under SQLAlchemy's error with its
+       ``input_value``.
+    2. Status: acknowledged by design.
+    3. Card: none -- the product has no type of a column of its own.
+    4. Trigger: a ``TypeDecorator`` that validates with pydantic.
+    5. Fix: that type raises a ``ValueError`` of its own, ``from None``.
+    6. Rejected: taking the exception out of the chain here -- SQLAlchemy puts
+       it back when it raises, after this handler.
+    """
+    if context.sqlalchemy_exception is None:
+        return
+    chain = _chain(context.original_exception)
+    text_kept = _kept(chain)
+    for error in (context.sqlalchemy_exception, *chain):
+        error.args = (text_kept,)
+        if isinstance(error, StatementError):
+            continue
+        if hasattr(error, "message"):
+            error.message = text_kept
+        for name in EMPTIED:
+            if getattr(error, name, None) is not None:
+                setattr(error, name, None)
+
+
 def make_engine(url: str) -> AsyncEngine:
-    """A pooled engine that fails fast on connect and hides statement values."""
-    return create_async_engine(
+    """A pooled engine that fails fast on connect; its errors hold no value."""
+    engine = create_async_engine(
         url,
         pool_size=POOL_SIZE,
         max_overflow=POOL_OVERFLOW,
@@ -82,6 +155,8 @@ def make_engine(url: str) -> AsyncEngine:
         hide_parameters=True,
         connect_args={"timeout": CONNECT_TIMEOUT_S},
     )
+    event.listen(engine.sync_engine, "handle_error", _hide_texts)
+    return engine
 
 
 def make_sessions(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:

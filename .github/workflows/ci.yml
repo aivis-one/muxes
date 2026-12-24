@@ -74,12 +74,13 @@ jobs:
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - name: Ruff
         run: |
-          ruff check . ../probes ../ci
-          ruff format --check . ../probes ../ci
+          ruff check . ../probes ../ci ../.github
+          ruff format --check . ../probes ../ci ../.github
       - name: Mypy
         run: |
           mypy .
           mypy --config-file pyproject.toml ../probes
+          mypy --config-file pyproject.toml ../.github/release.py
       - name: Selftest of the fence of module state
         run: python -m tests.singletons --selftest
       - name: Pytest
@@ -159,6 +160,7 @@ jobs:
           python ci/check_image_pins.py --selftest
           python ci/check_names.py --selftest
           python ci/clone_packages.py "$RUNNER_TEMP/selftest" --selftest
+          python .github/release.py --selftest
       - name: primer.yaml
         run: python ci/check_primer_yaml.py primer.yaml
       - name: Images pinned by tag and digest

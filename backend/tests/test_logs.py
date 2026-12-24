@@ -40,11 +40,14 @@ def _serve_and_log(
     requests: list[dict[str, str]],
     factory: str = "app.main:create_app",
     path: str = "/health",
+    bodies: list[str] | None = None,
 ) -> tuple[list[str], str, list[str]]:
     """Run the image's server command, send ``requests`` to ``path``, stop it.
 
     ``factory`` is what ``uvicorn --factory`` builds: the image's, unless a
     test needs a route the product does not have.
+
+    ``bodies``, when given, takes the body of every response.
 
     Returns stdout lines, stderr and the response request ids. Output is read
     only after the process exits, so buffering cannot reorder or lose it; the
@@ -95,6 +98,8 @@ def _serve_and_log(
                 f"http://127.0.0.1:{port}{path}", headers=headers, timeout=10
             )
             ids.append(response.headers["x-request-id"])
+            if bodies is not None:
+                bodies.append(response.text)
     finally:
         proc.terminate()
         out, err = proc.communicate(timeout=20)

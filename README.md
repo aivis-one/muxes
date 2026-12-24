@@ -41,9 +41,27 @@ holds it.
 CI (`.github/workflows/ci.yml`) runs four jobs: backend, frontend, image and
 check.
 
+## How a version is released
+
+The version is the tag `vX.Y.Z`, and the button alone makes it: GitHub ->
+Actions -> **release** -> **Run workflow** on `main`, the version as `X.Y.Z`. It
+makes the tag and its release on the head of `main`, and refuses a version not
+of that form, one that is released or not after the last, a head whose CI is not
+green, and a version other than `0.0.0` in `pyproject.toml`: no file names a
+version. A tag `v*` made any other way turns the workflow **tag** red.
+
+The three files of the button are kept byte for byte as they came, so two things
+in their comments are not true here: GitHub keeps no rule on tags `v*` for this
+repository, and the environment `release` protects nothing -- a run off `main` is
+refused by the step `choose`. A tag moved or deleted by hand is not prevented;
+one moved is an alarm of **tag**. The releases listed as made by hand
+(`KNOWN_MANUAL`) are of other repositories.
+
 ## Where it comes from
 
 - The whole tree: From inzoddwetrust/primer-blank@90fb12e, copied once, without
   its test service, its second stack and its sample table.
+- The button: From VELO2026-app/velpay@283fa71: .github/release.py,
+  .github/workflows/release.yml, .github/workflows/tag.yml.
 - The files that begin with `From inzoddwetrust/primer-panel@a8e18fe` and a
   path, and the service `redis` of `docker-compose.yml`: from there, copied once.
