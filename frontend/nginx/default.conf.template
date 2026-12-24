@@ -102,6 +102,14 @@ server {
     # The page holds a track in its memory; no copy stays on the disk.
     add_header Cache-Control "no-store" always;
 
+    # A fallen storage is 502, whichever way it fell: refused, not found by its
+    # name, or silent -- a container just stopped is silent for as long as its
+    # address is remembered, and nginx alone would say 504 of that.
+    error_page 504 =502 @fallen;
+    location @fallen {
+        return 502;
+    }
+
     location / {
         return 404;
     }
