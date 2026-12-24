@@ -2,10 +2,11 @@
 import type { RuntimeConfig } from './config'
 import { BUILT_IN, FALLBACK_LANGUAGE, type Texts } from './texts'
 
+// No configuration is a sentence for the person; why there is none is on the
+// console (main.ts) and never comes here.
 withDefaults(
   defineProps<{
     config: RuntimeConfig | null
-    error: string | null
     texts?: Texts
   }>(),
   { texts: () => BUILT_IN[FALLBACK_LANGUAGE] as Texts },
@@ -18,8 +19,8 @@ withDefaults(
       <span class="logo" role="img" :aria-label="texts.title" data-test="logo"></span>
       <h1 data-test="title">{{ texts.title }}</h1>
     </header>
-    <p v-if="error" role="alert" data-test="config-error">{{ texts.config_error }} {{ error }}</p>
-    <p v-else-if="config" data-test="api-origin">{{ texts.api_label }} {{ config.apiOrigin }}</p>
+    <p v-if="config" data-test="api-origin">{{ texts.api_label }} {{ config.apiOrigin }}</p>
+    <p v-else role="alert" data-test="config-error">{{ texts.config_error }}</p>
   </main>
 </template>
 

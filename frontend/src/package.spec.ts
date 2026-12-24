@@ -6,14 +6,16 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync }
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import primer, { type NginxRequest } from '../nginx/package.js'
 
 type Tree = Record<string, unknown>
 
 const MANIFEST = 'schema: 1\ncontract: "1.0"\n'
-// The product's built-in texts: its languages are their files (en, ru).
-const BUILT_IN = fileURLToPath(new URL('./texts', import.meta.url))
+// The languages of a product are the files of its built-in texts. The engine
+// is tested on a product of two, en and ru; this product's own -- OWN.
+const BUILT_IN = mkdtempSync(join(tmpdir(), 'built-in-'))
+const OWN = fileURLToPath(new URL('./texts', import.meta.url))
 const LOGO =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8"/></svg>'
 
@@ -40,6 +42,14 @@ function typography(): Tree {
 }
 
 const made: string[] = []
+
+beforeAll(() => {
+  ;['en.json', 'ru.json'].forEach((file) => writeFileSync(join(BUILT_IN, file), '{}'))
+})
+
+afterAll(() => {
+  rmSync(BUILT_IN, { recursive: true, force: true })
+})
 
 afterEach(() => {
   made.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true }))
@@ -523,6 +533,13 @@ describe('checkTexts', () => {
     const result = primer.checkTexts(texts({ 'ui/de.json': { title: 'D' } }), BUILT_IN)
     expect(result.problems).toEqual(["ui/de.json: language de is not one of the product's: en, ru"])
     expect(Object.keys(result.texts)).toEqual(['en', 'ru'])
+  })
+
+  it("takes this product's language alone", () => {
+    expect(primer.checkTexts(texts({ 'ui/en.json': null }), OWN).problems).toEqual([])
+    expect(primer.checkTexts(texts(), OWN).problems).toEqual([
+      "ui/en.json: language en is not one of the product's: ru",
+    ])
   })
 
   it.each([

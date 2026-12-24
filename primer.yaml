@@ -5,7 +5,7 @@ kind: product
 editions:                             # the backend checks the passport's choice again at start (rule 11)
   core: { services: [] }
 
-languages: [en, ru]                   # every language the product has: its built-in texts
+languages: [ru]                       # every language the product has: its built-in texts
 
 stacks:
   muxes:                              # the stack's own entry: named as the stack

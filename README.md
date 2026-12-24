@@ -22,12 +22,14 @@ database and Redis. The deploy machine `pridem` installs it from `primer.yaml`.
   from `API_BASE_URL`, `LANGUAGES` and `DEFAULT_LANGUAGE` at start; the image
   carries no instance value. Its colors, fonts and logo are CSS custom
   properties (`src/theme.css`), its texts are `src/texts/<language>.json`:
-  these files are the product's languages, declared in `primer.yaml`.
+  these files are the product's languages, declared in `primer.yaml` -- Russian
+  alone for now. A `/config.json` that cannot be read is a sentence for the
+  person on the page; the reason is on the browser's console.
 - `packages` of `primer.yaml` -- the brand, `skin` and `texts`: the machine
   mounts them read-only, `frontend/nginx/package.js` checks and serves them as
   `/skin.css` and `/texts.json`. With no brand the page keeps its neutral look
-  and its own texts. Until the product has its brand, CI checks the core with
-  `primer-blank-brand`.
+  and its own texts. CI checks the core with the product's brand,
+  `aivis-one/muxes-brand`, at its pinned tag.
 - `probes/` -- checks of the built images (they need a docker daemon), of the
   compose file (docker's client is enough) and of the names in the tree.
 - `ci/` -- checks of the repository, each with `--selftest`: `primer.yaml`

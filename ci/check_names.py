@@ -5,11 +5,10 @@
     python ci/check_names.py --selftest   planted names must be found
 
 The name is looked for in the content and in the path of every file git tracks
-(or would), as a part of any word, case aside. Two places may hold it, each in
-its exact form and nothing wider (``ALLOWED``): a mark of origin,
-``<owner>/<template>@<sha>``, and the repository of the brand CI checks the
-core with. This file puts the name together from two parts, so it needs no
-exemption of its own.
+(or would), as a part of any word, case aside. One place may hold it, in its
+exact form and nothing wider (``ORIGIN``): a mark of origin,
+``<owner>/<template>@<sha>``. This file puts the name together from two parts,
+so it needs no exemption of its own.
 """
 
 import argparse
@@ -28,17 +27,13 @@ TEMPLATE = f"primer-{NAME}"
 ORIGIN = re.compile(
     rf"(?<![\w./-])inzoddwetrust/{TEMPLATE}@[0-9a-f]{{7,40}}(?![\w-])", re.ASCII
 )
-BRAND = re.compile(rf"(?<![\w-]){TEMPLATE}-brand(?![\w-])", re.ASCII)
-ALLOWED = (ORIGIN, BRAND)
 
 NOTHING_READ = "no file read: a check that reads nothing proves nothing"
 
 
 def holds(text: str) -> bool:
-    """``text`` has the name outside its allowed places."""
-    for allowed in ALLOWED:
-        text = allowed.sub(" ", text)
-    return NAME in text.lower()
+    """``text`` has the name outside a mark of origin."""
+    return NAME in ORIGIN.sub(" ", text).lower()
 
 
 def tracked(root: Path) -> list[str]:
@@ -91,14 +86,12 @@ def selftest() -> int:
         "an origin of another owner": f"From other/{TEMPLATE}@{sha}\n",
         "an owner ending in the owner": f"From x-{origin}\n",
         "a sha with a tail": f"From {origin}-x\n",
-        "a name past the brand's": f"{TEMPLATE}-brand-x\n",
-        "a name before the brand's": f"x-{TEMPLATE}-brand\n",
+        "the brand of the template": f"https://github.com/o/{TEMPLATE}-brand.git\n",
         "beside an allowed one": f"{origin}: the {NAME}'s form\n",
         "beside odd bytes": f"\udcff\udcfe {NAME}\n",
     }
     clean = {
         "an origin": f"# From {origin}: README.md\n",
-        "the brand": f"https://github.com/o/{TEMPLATE}-brand.git\n",
         "other words": "blink, plank, bank\n",
     }
     missed: list[str] = []
@@ -141,7 +134,7 @@ def main(argv: Sequence[str]) -> int:
         print(problem, file=sys.stderr)
     if found:
         return 1
-    print(f"{len(files)} files: the template's name is in its allowed places only")
+    print(f"{len(files)} files: the template's name is in the marks of origin only")
     return 0
 
 

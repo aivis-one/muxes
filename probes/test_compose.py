@@ -14,8 +14,8 @@ STACK_ENV = {
     "REDIS_PASSWORD": "probe-redis-password",
     "EDITION": "core",
     "API_BASE_URL": "api.probe.test",
-    "LANGUAGES": "en,ru",
-    "DEFAULT_LANGUAGE": "en",
+    "LANGUAGES": "ru",
+    "DEFAULT_LANGUAGE": "ru",
 }
 
 

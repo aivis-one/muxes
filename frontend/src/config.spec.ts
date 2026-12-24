@@ -7,11 +7,12 @@ function answer(status: number, body: string): typeof fetch {
 
 // The languages of an instance, as the container renders them from LANGUAGES
 // and DEFAULT_LANGUAGE (protocol 5.2.2)
+const PRODUCT = ['en', 'ru']
 const LANGS = { languages: 'ru,en', defaultLanguage: 'ru' }
 
 describe('parseConfig', () => {
   it('takes an https origin and the languages in their order', () => {
-    expect(parseConfig({ apiBaseUrl: 'https://api.example.com', ...LANGS })).toEqual({
+    expect(parseConfig({ apiBaseUrl: 'https://api.example.com', ...LANGS }, PRODUCT)).toEqual({
       apiOrigin: 'https://api.example.com',
       languages: ['ru', 'en'],
       defaultLanguage: 'ru',
@@ -20,7 +21,7 @@ describe('parseConfig', () => {
 
   it('takes one language', () => {
     const raw = { apiBaseUrl: 'https://api.example.com', languages: 'en', defaultLanguage: 'en' }
-    expect(parseConfig(raw).languages).toEqual(['en'])
+    expect(parseConfig(raw, PRODUCT).languages).toEqual(['en'])
   })
 
   it.each([
@@ -37,7 +38,7 @@ describe('parseConfig', () => {
     ['credentials', { apiBaseUrl: 'https://u:p@api.example.com', ...LANGS }],
     ['an unrendered placeholder', { apiBaseUrl: 'https://${API_BASE_URL}', ...LANGS }],
   ])('refuses %s', (_name, raw) => {
-    expect(() => parseConfig(raw)).toThrow(ConfigError)
+    expect(() => parseConfig(raw, PRODUCT)).toThrow(ConfigError)
   })
 
   it.each([
@@ -53,18 +54,25 @@ describe('parseConfig', () => {
     ['a default off the list', { languages: 'en', defaultLanguage: 'ru' }, 'defaultLanguage'],
     ['an unrendered placeholder', { languages: '${LANGUAGES}', defaultLanguage: 'en' }, 'not a'],
   ])('refuses the languages: %s', (_name, given, message) => {
-    expect(() => parseConfig({ apiBaseUrl: 'https://api.example.com', ...given })).toThrow(message)
+    const raw = { apiBaseUrl: 'https://api.example.com', ...given }
+    expect(() => parseConfig(raw, PRODUCT)).toThrow(message)
+  })
+
+  it('takes the languages of the page when none are given: Russian alone', () => {
+    const raw = { apiBaseUrl: 'https://api.example.com', languages: 'ru', defaultLanguage: 'ru' }
+    expect(parseConfig(raw).languages).toEqual(['ru'])
+    expect(() => parseConfig({ ...raw, languages: 'ru,en' })).toThrow('en is not a language')
   })
 })
 
 describe('loadConfig', () => {
   it('reads the file at start, uncached', async () => {
-    const body = '{"apiBaseUrl":"https://api.example.com","languages":"en","defaultLanguage":"en"}'
+    const body = '{"apiBaseUrl":"https://api.example.com","languages":"ru","defaultLanguage":"ru"}'
     const fetchFn = answer(200, body)
     await expect(loadConfig(fetchFn)).resolves.toEqual({
       apiOrigin: 'https://api.example.com',
-      languages: ['en'],
-      defaultLanguage: 'en',
+      languages: ['ru'],
+      defaultLanguage: 'ru',
     })
     expect(fetchFn).toHaveBeenCalledWith(CONFIG_PATH, { cache: 'no-store' })
   })

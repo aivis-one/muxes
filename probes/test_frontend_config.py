@@ -6,7 +6,7 @@ import pytest
 
 from probes.docker import ROOT, docker, run_detached, wait_exit, wait_http
 
-INSTANCE = {"LANGUAGES": "en,ru", "DEFAULT_LANGUAGE": "en"}
+INSTANCE = {"LANGUAGES": "ru", "DEFAULT_LANGUAGE": "ru"}
 """The languages of an instance as the machine renders them (DM-46)."""
 
 
@@ -20,11 +20,12 @@ def test_probe_DM_26_frontend_config_is_runtime_not_build_arg(
         if line.strip().upper().startswith("ARG")
     ] == []
 
-    # One image, two instances: each serves its own host and languages.
+    # One image, two instances: each serves its own host and languages. The
+    # container passes a list as it is; judging it is the page's (config.ts).
     seen = {}
     for host, languages, default in (
-        ("api.alpha.test", "en", "en"),
-        ("api.beta.test", "ru,en", "ru"),
+        ("api.alpha.test", "ru", "ru"),
+        ("api.beta.test", "ru,en", "en"),
     ):
         env = {
             "API_BASE_URL": host,
@@ -38,13 +39,13 @@ def test_probe_DM_26_frontend_config_is_runtime_not_build_arg(
     assert seen == {
         "api.alpha.test": {
             "apiBaseUrl": "https://api.alpha.test",
-            "languages": "en",
-            "defaultLanguage": "en",
+            "languages": "ru",
+            "defaultLanguage": "ru",
         },
         "api.beta.test": {
             "apiBaseUrl": "https://api.beta.test",
             "languages": "ru,en",
-            "defaultLanguage": "ru",
+            "defaultLanguage": "en",
         },
     }
 

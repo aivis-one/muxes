@@ -30,7 +30,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 # slot -> repository of the package
-PACKAGES = {"brand": "primer-blank-brand"}
+PACKAGES = {"brand": "muxes-brand"}
 
 COMMIT = re.compile(r"^[0-9a-f]{40}$")
 
@@ -147,13 +147,13 @@ def selftest() -> int:
         print(f"selftest: the right pins pass: {len(lines)} packages")
         planted: dict[str, tuple[dict[str, str], str]] = {
             "a moved tag": (
-                right | {"BRAND_COMMIT": commits["primer-blank-brand"]["first"]},
+                right | {"BRAND_COMMIT": commits["muxes-brand"]["first"]},
                 "the tag moved",
             ),
             "a missing tag": (right | {"BRAND_TAG": "v9"}, "no clone at v9"),
             "an empty pin": (right | {"BRAND_COMMIT": ""}, "is not a full commit"),
             "a short pin": (
-                right | {"BRAND_COMMIT": commits["primer-blank-brand"]["tagged"][:12]},
+                right | {"BRAND_COMMIT": commits["muxes-brand"]["tagged"][:12]},
                 "is not a full commit",
             ),
         }

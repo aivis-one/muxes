@@ -1,30 +1,28 @@
 import { createApp } from 'vue'
 import './theme.css'
 import App from './App.vue'
-import { loadConfig } from './config'
-import { BUILT_IN, FALLBACK_LANGUAGE, chooseLanguage, textsOrBuiltIn, type Texts } from './texts'
+import { loadConfig, type RuntimeConfig } from './config'
+import { BUILT_IN, FALLBACK_LANGUAGE, chooseLanguage, textsOrBuiltIn } from './texts'
 
-// The instance's languages are known once /config.json is read: until then --
-// and when it cannot be read -- the page speaks the first of the browser's
-// languages the product has, else FALLBACK_LANGUAGE. A texts package that
-// fails keeps the page on its built-in texts (protocol 5.2.2).
+// The instance's languages are known once /config.json is read; when it cannot
+// be read the page speaks the first of the browser's languages the product
+// has, else FALLBACK_LANGUAGE. The texts of the brand do not depend on it: the
+// page and its tab have the brand's name either way. What went wrong is for
+// the console, the page has a sentence for the person (App.vue).
 async function start(): Promise<void> {
   const preferred = navigator.languages ?? [navigator.language]
+  let config: RuntimeConfig | null = null
   let language = chooseLanguage(preferred, Object.keys(BUILT_IN), FALLBACK_LANGUAGE)
-  let texts = BUILT_IN[language] as Texts
   try {
-    const config = await loadConfig()
+    config = await loadConfig()
     language = chooseLanguage(preferred, config.languages, config.defaultLanguage)
-    texts = BUILT_IN[language] as Texts
-    document.documentElement.lang = language
-    texts = await textsOrBuiltIn(language)
-    document.title = texts.title
-    createApp(App, { config, texts, error: null }).mount('#app')
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : String(error)
-    document.documentElement.lang = language
-    createApp(App, { config: null, texts, error: message }).mount('#app')
+    console.error(`the page is not configured: ${String(error)}`)
   }
+  document.documentElement.lang = language
+  const texts = await textsOrBuiltIn(language)
+  document.title = texts.title
+  createApp(App, { config, texts }).mount('#app')
 }
 
 void start()

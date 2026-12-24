@@ -18,7 +18,6 @@
 // it keeps the built-in texts of its language (textsOrBuiltIn) and says why on
 // the console.
 
-import en from './texts/en.json'
 import ru from './texts/ru.json'
 
 export interface Texts {
@@ -27,9 +26,9 @@ export interface Texts {
   api_label: string
 }
 
-export const BUILT_IN: Readonly<Record<string, Texts>> = { en, ru }
+export const BUILT_IN: Readonly<Record<string, Texts>> = { ru }
 
-export const FALLBACK_LANGUAGE = 'en'
+export const FALLBACK_LANGUAGE = 'ru'
 
 export class TextsError extends Error {
   constructor(message: string) {

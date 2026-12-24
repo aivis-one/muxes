@@ -20,13 +20,12 @@ env:
   # The machine whose loader and pridem check read primer.yaml: release v0.1.35
   # of inzoddwetrust/primer.
   PRIDEM_COMMIT: b0205ece9afad4f9b960479dfd81d9ad21273cec
-  # The brand the core is checked with until it has its own: a public
-  # repository of PACKAGES_OWNER, primer-blank-brand, cloned over https by its
-  # tag, its checkout checked against the commit pinned beside the tag
-  # (ci/clone_packages.py).
-  PACKAGES_OWNER: VELO2026-app
-  BRAND_TAG: v1.0.0
-  BRAND_COMMIT: c40b5ffa2f75744d74d4359703e87c78fa273dab
+  # The brand the core is checked with: muxes-brand, a public repository of
+  # PACKAGES_OWNER, cloned over https by its tag, its checkout checked against
+  # the commit pinned beside the tag (ci/clone_packages.py).
+  PACKAGES_OWNER: aivis-one
+  BRAND_TAG: v0.1.0
+  BRAND_COMMIT: 29fbba4a8211799ff2f9df30e8fe49da8f33aa80
 
 jobs:
   backend:

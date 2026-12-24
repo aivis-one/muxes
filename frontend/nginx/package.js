@@ -26,7 +26,7 @@
 // texts package overrides strings of those languages and brings no other
 // (protocol 5.2.2).
 //
-// What a package is (contract "1.0") is in the README of primer-blank-brand.
+// What a package is (contract "1.0") is in the README of muxes-brand.
 
 import fs from 'fs'
 

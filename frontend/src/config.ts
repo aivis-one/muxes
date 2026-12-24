@@ -2,8 +2,9 @@
 //
 // The container renders /config.json from its environment when it starts
 // (nginx/default.conf.template), so one image serves every instance. There
-// is no default: a missing, unreadable or malformed file is an error the
-// page shows, and no request goes to an address nobody configured.
+// is no default: with a missing, unreadable or malformed file the page says it
+// is not configured, the reason goes to the console (main.ts), and no request
+// goes to an address nobody configured.
 //
 // The instance's languages (protocol 5.2.2) come the same way: LANGUAGES --
 // the codes the instance turns on, by commas in the passport's order -- and
@@ -48,7 +49,7 @@ function parseOrigin(value: unknown): string {
   return url.origin
 }
 
-function parseLanguages(value: unknown): string[] {
+function parseLanguages(value: unknown, product: readonly string[]): string[] {
   if (typeof value !== 'string' || value === '') {
     throw new ConfigError(`${CONFIG_PATH} has no languages`)
   }
@@ -57,7 +58,7 @@ function parseLanguages(value: unknown): string[] {
     if (!LANGUAGE_CODE.test(code)) {
       throw new ConfigError(`languages has a code that is not a language: ${value}`)
     }
-    if (!Object.hasOwn(BUILT_IN, code)) {
+    if (!product.includes(code)) {
       throw new ConfigError(`${code} is not a language of the page`)
     }
   }
@@ -67,13 +68,17 @@ function parseLanguages(value: unknown): string[] {
   return codes
 }
 
-export function parseConfig(raw: unknown): RuntimeConfig {
+// ``product`` -- the languages the page has: those of its built-in texts.
+export function parseConfig(
+  raw: unknown,
+  product: readonly string[] = Object.keys(BUILT_IN),
+): RuntimeConfig {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
     throw new ConfigError(`${CONFIG_PATH} is not a JSON object`)
   }
   const given = raw as Record<string, unknown>
   const apiOrigin = parseOrigin(given.apiBaseUrl)
-  const languages = parseLanguages(given.languages)
+  const languages = parseLanguages(given.languages, product)
   const defaultLanguage = given.defaultLanguage
   if (typeof defaultLanguage !== 'string' || !languages.includes(defaultLanguage)) {
     throw new ConfigError(`defaultLanguage is not one of ${languages.join(',')}`)

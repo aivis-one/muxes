@@ -1,4 +1,4 @@
-"""The template's name is nowhere in the tree but its two allowed places."""
+"""The template's name is nowhere in the tree but in the marks of origin."""
 
 import shutil
 import subprocess

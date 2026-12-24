@@ -1,11 +1,10 @@
 """The instance's packages in the frontend image (DM-58, apply: runtime).
 
-The packages are ``skin/`` and ``texts/`` of ``primer-blank-brand`` at the tag
-CI clones, given by ``MUXES_BRAND``; without it the probes error: they have no
-other color. ``validate-skin`` and ``validate-texts``
-run the way the machine runs a package's ``validate``: ``docker run --rm`` of
-the image with its own entrypoint and the package bound read-only at its
-mount path.
+The packages are ``skin/`` and ``texts/`` of ``muxes-brand``, the brand of the
+product, at the tag CI clones, given by ``MUXES_BRAND``; without it the probes
+error: they have no other color. ``validate-skin`` and ``validate-texts`` run
+the way the machine runs a package's ``validate``: ``docker run --rm`` of the
+image with its own entrypoint and the package bound read-only at its mount path.
 """
 
 import json
@@ -21,8 +20,8 @@ from probes.docker import docker, run_detached, run_once, wait_http
 
 API = {
     "API_BASE_URL": "api.packages.test",
-    "LANGUAGES": "en,ru",
-    "DEFAULT_LANGUAGE": "en",
+    "LANGUAGES": "ru",
+    "DEFAULT_LANGUAGE": "ru",
 }
 
 
@@ -76,12 +75,12 @@ def test_validate_refuses_a_planted_defect_by_its_file(
 
     bad_texts = tmp_path / "texts"
     shutil.copytree(texts, bad_texts, ignore=shutil.ignore_patterns(".git"))
-    english = bad_texts / "ui" / "en.json"
-    body = json.loads(english.read_text(encoding="utf-8"))
+    russian = bad_texts / "ui" / "ru.json"
+    body = json.loads(russian.read_text(encoding="utf-8"))
     body["title"] = "<b>bold</b>"
-    english.write_text(json.dumps(body), encoding="utf-8")
+    russian.write_text(json.dumps(body), encoding="utf-8")
     # a language the product has no built-in texts of: the image's own list
-    (bad_texts / "ui" / "de.json").write_text('{"title": "D"}', encoding="utf-8")
+    (bad_texts / "ui" / "en.json").write_text('{"title": "E"}', encoding="utf-8")
     done = run_once(
         frontend_runtime,
         (_bind(bad_texts, "/srv/texts"),),
@@ -89,9 +88,9 @@ def test_validate_refuses_a_planted_defect_by_its_file(
         "/srv/texts",
     )
     assert done.returncode != 0, done.stdout
-    assert "validate-texts: ui/en.json: title: has markup" in done.stdout
+    assert "validate-texts: ui/ru.json: title: has markup" in done.stdout
     assert (
-        "validate-texts: ui/de.json: language de is not one of the product's: en, ru"
+        "validate-texts: ui/en.json: language en is not one of the product's: ru"
     ) in done.stdout
 
 
@@ -124,11 +123,29 @@ def test_the_container_serves_the_mounted_packages(
         file.stem: json.loads(file.read_text(encoding="utf-8"))
         for file in sorted((texts / "ui").glob("*.json"))
     }
-    assert sorted(given) == ["en", "ru"], given
+    assert sorted(given) == ["ru"], given
     assert (status, json.loads(body)) == (200, given)
     status, body, kind = _get(container, "/skin/assets/logo.svg")
     assert (status, kind) == (200, "image/svg+xml")
     assert body == (skin / "assets" / "logo.svg").read_bytes()
+
+
+def test_probe_MX_3_the_brand_gives_the_page_its_name(
+    frontend_runtime: str, texts: Path
+) -> None:
+    """With the brand /texts.json has the name; with none it is empty, and the
+    page the image carries has the neutral one."""
+    branded = run_detached(frontend_runtime, API, (_bind(texts, "/srv/texts"),))
+    wait_http(branded, "/config.json")
+    status, body, _ = _get(branded, "/texts.json")
+    assert (status, json.loads(body)) == (200, {"ru": {"title": "Muxes"}})
+
+    neutral = run_detached(frontend_runtime, API)
+    wait_http(neutral, "/config.json")
+    assert _get(neutral, "/texts.json")[:2] == (200, b"{}")
+    page = _get(neutral, "/")[1].decode()
+    assert "<title>Вечеринка</title>" in page
+    assert "Muxes" not in page
 
 
 def test_without_packages_the_page_keeps_its_own_theme_and_texts(
