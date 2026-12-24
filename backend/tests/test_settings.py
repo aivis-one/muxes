@@ -1,0 +1,130 @@
+"""The backend refuses to start on a missing or unknown environment.
+
+Changed by MX-1: ``DATABASE_URL`` and ``REDIS_URL`` are settings too, and no
+refusal shows a value.
+"""
+
+import traceback
+
+import pytest
+from pydantic import ValidationError
+from pydantic_settings import SettingsConfigDict
+
+from app.config import Settings
+from tests.conftest import COMMIT, RELEASE
+
+DATABASE = "postgresql+asyncpg://muxes:invented-password-0001@db:5432/muxes"
+REDIS = "redis://:invented-password-0002@redis:6379/0"
+GOOD = {
+    "EDITION": "core",
+    "PRIMER_RELEASE": RELEASE,
+    "PRIMER_COMMIT": COMMIT,
+    "DATABASE_URL": DATABASE,
+    "REDIS_URL": REDIS,
+}
+
+
+def test_the_environment_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name, value in GOOD.items():
+        monkeypatch.setenv(name, value)
+    settings = Settings()
+    assert (settings.edition, settings.release, settings.commit) == (
+        "core",
+        RELEASE,
+        COMMIT,
+    )
+    assert settings.database_url.get_secret_value() == DATABASE
+    assert settings.redis_url.get_secret_value() == REDIS
+    assert "invented" not in repr(settings)
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("EDITION", "school"),
+        ("EDITION", ""),
+        ("PRIMER_RELEASE", ""),
+        ("PRIMER_COMMIT", ""),
+        ("DATABASE_URL", ""),
+        ("REDIS_URL", ""),
+    ],
+)
+def test_an_unknown_or_empty_value_names_its_variable(name: str, value: str) -> None:
+    with pytest.raises(ValidationError, match=name):
+        Settings.model_validate({**GOOD, name: value})
+
+
+@pytest.mark.parametrize("name", sorted(GOOD))
+def test_a_missing_variable_is_named(
+    name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for other, value in GOOD.items():
+        if other == name:
+            monkeypatch.delenv(other, raising=False)
+        else:
+            monkeypatch.setenv(other, value)
+    with pytest.raises(ValidationError, match=name):
+        Settings()
+
+
+class _Shown(Settings):
+    """The settings as they would be without ``hide_input_in_errors``."""
+
+    model_config = SettingsConfigDict(hide_input_in_errors=False)
+
+
+@pytest.mark.parametrize("missing", sorted(GOOD))
+def test_a_refusal_shows_no_piece_of_a_secret(
+    missing: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The error of a missing variable quotes the end of the whole set, some 25
+    characters, and ``SecretStr`` does not cover it: the settings are not built
+    yet. Each address ends with an invented secret, so whichever variable is
+    missing, one stands last. The pair: with the input shown, the same set does
+    give a piece of it away -- the secret stands where it would be seen."""
+    secrets = {
+        "DATABASE_URL": "postgresql+asyncpg://m:p@db/invented-secret-of-db",
+        "REDIS_URL": "redis://:invented-secret-of-redis@r/0",
+    }
+    for name, value in {**GOOD, **secrets}.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.delenv(missing)
+    with pytest.raises(ValidationError, match=missing) as shown:
+        _Shown()
+    assert "input_value" in str(shown.value)
+    assert "secret-of" in str(shown.value)
+
+    with pytest.raises(ValidationError, match=missing) as refused:
+        Settings()
+    said = "".join(traceback.format_exception(refused.value))
+    assert "input_value" not in said
+    assert "secret-of" not in said
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("DATABASE_URL", "SEKRET"),
+        ("DATABASE_URL", "postgresql+asyncpg://u:p@h:SEKRET/d"),
+        ("DATABASE_URL", "postgres://u:SEKRET@h:5432/d"),
+        ("DATABASE_URL", "postgresql+asyncpg://u:SEKRET@/d"),
+        ("DATABASE_URL", "postgresql+asyncpg://u:SEKRET@h:5432"),
+        ("DATABASE_URL", "postgresql+asyncpg://u:SEKRET@h:5432/"),
+        ("REDIS_URL", "SEKRET"),
+        ("REDIS_URL", "http://:SEKRET@redis:6379/0"),
+        ("REDIS_URL", "redis://:p@redis:SEKRET/0"),
+        ("REDIS_URL", "redis://:SEK/RET@redis:6379/0"),
+        ("REDIS_URL", "redis://:SEKRET@/0"),
+        ("REDIS_URL", "redis://:SEKRET@redis:6379"),
+        ("REDIS_URL", "redis://:SEKRET@redis:6379/x"),
+        ("REDIS_URL", "redis://[SEKRET/0"),
+    ],
+)
+def test_a_value_that_is_no_address_stops_the_start_and_is_not_shown(
+    name: str, value: str
+) -> None:
+    with pytest.raises(ValidationError, match=f"{name} (is not|names no)") as refused:
+        Settings.model_validate({**GOOD, name: value})
+    shown = "".join(traceback.format_exception(refused.value))
+    assert "SEK" not in shown
+    assert "RET" not in shown

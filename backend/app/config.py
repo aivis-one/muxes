@@ -1,0 +1,87 @@
+# From inzoddwetrust/primer-panel@a8e18fe: backend/app/config.py (the two addresses)
+"""Settings of the running backend, read from the environment at start.
+
+Every field is required and non-empty; a missing, empty or unknown one, or an
+address that is not one, stops the start with its name. ``PRIMER_RELEASE`` and
+``PRIMER_COMMIT`` are build arguments the image turns into its environment
+(contract 3 rule 19).
+
+``DATABASE_URL`` and ``REDIS_URL`` carry passwords: they are ``SecretStr``,
+shown as stars in every repr, and no error shows a value it was given
+(``hide_input_in_errors``): an error of one variable would otherwise print the
+tail of the others, a piece of a password in the log.
+
+There is no module-level instance: ``create_app`` builds one and hands it to
+the request through ``app.core.state``.
+"""
+
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from redis.asyncio.connection import parse_url
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
+
+from app.editions import EDITIONS
+
+DATABASE_DRIVER = "postgresql+asyncpg"
+
+
+def checked_database_url(value: str) -> str:
+    """``value`` if it is the address of a Postgres database; the refusal names
+    the variable and never the value."""
+    try:
+        url = make_url(value)
+    except (ArgumentError, ValueError):
+        url = None
+    if url is None or url.drivername != DATABASE_DRIVER or not url.host:
+        raise ValueError(f"DATABASE_URL is not {DATABASE_DRIVER}://<host>/<database>")
+    if not url.database:
+        raise ValueError("DATABASE_URL names no database")
+    return value
+
+
+def checked_redis_url(value: str) -> str:
+    """``value`` if it is the address of a Redis database, its number given:
+    the client would take a path that is no number for database 0."""
+    try:
+        options = parse_url(value)
+    except ValueError:
+        options = {}
+    if "host" not in options or "db" not in options:
+        raise ValueError("REDIS_URL is not redis://<host>/<number>")
+    return value
+
+
+class Settings(BaseSettings):
+    """The environment of the app container."""
+
+    model_config = SettingsConfigDict(
+        populate_by_name=True, extra="ignore", hide_input_in_errors=True
+    )
+
+    edition: str = Field(validation_alias="EDITION", min_length=1)
+    release: str = Field(validation_alias="PRIMER_RELEASE", min_length=1)
+    commit: str = Field(validation_alias="PRIMER_COMMIT", min_length=1)
+    database_url: SecretStr = Field(validation_alias="DATABASE_URL", min_length=1)
+    redis_url: SecretStr = Field(validation_alias="REDIS_URL", min_length=1)
+
+    @field_validator("edition")
+    @classmethod
+    def _known_edition(cls, value: str) -> str:
+        if value not in EDITIONS:
+            raise ValueError(
+                f"EDITION {value!r} is not one of {sorted(EDITIONS)} of this backend"
+            )
+        return value
+
+    @field_validator("database_url")
+    @classmethod
+    def _database_address(cls, value: SecretStr) -> SecretStr:
+        checked_database_url(value.get_secret_value())
+        return value
+
+    @field_validator("redis_url")
+    @classmethod
+    def _redis_address(cls, value: SecretStr) -> SecretStr:
+        checked_redis_url(value.get_secret_value())
+        return value

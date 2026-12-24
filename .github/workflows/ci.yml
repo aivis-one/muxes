@@ -1,0 +1,173 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# A newer push cancels the older run of the same branch or pull request,
+# never of main: acceptance reads the CI of every commit of main.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+env:
+  # The machine whose loader and pridem check read primer.yaml: release v0.1.35
+  # of inzoddwetrust/primer.
+  PRIDEM_COMMIT: b0205ece9afad4f9b960479dfd81d9ad21273cec
+  # The brand the core is checked with until it has its own: a public
+  # repository of PACKAGES_OWNER, primer-blank-brand, cloned over https by its
+  # tag, its checkout checked against the commit pinned beside the tag
+  # (ci/clone_packages.py).
+  PACKAGES_OWNER: VELO2026-app
+  BRAND_TAG: v1.0.0
+  BRAND_COMMIT: c40b5ffa2f75744d74d4359703e87c78fa273dab
+
+jobs:
+  backend:
+    name: Backend
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16-alpine@sha256:f4610795587492cd4fb887c2dc3de301b813278bb6f616992061141b5f15ac36
+        env:
+          POSTGRES_USER: muxes
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: muxes_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U muxes -d muxes_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7.4.11-alpine3.21@sha256:858f009f9709ce576febc734aa78b8f6d624b82571f9ddb6bda4377c833b3499
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql+asyncpg://muxes:ci-only-password@127.0.0.1:5432/muxes_test
+      # The suite's Redis database is 15 (tests/conftest.py refuses any other).
+      REDIS_URL: redis://127.0.0.1:6379/15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install from the lock
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install --require-hashes -r requirements-dev.lock
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - name: Ruff
+        run: |
+          ruff check . ../probes ../ci
+          ruff format --check . ../probes ../ci
+      - name: Mypy
+        run: |
+          mypy .
+          mypy --config-file pyproject.toml ../probes
+      - name: Selftest of the fence of module state
+        run: python -m tests.singletons --selftest
+      - name: Pytest
+        run: python -m pytest tests/ --junitxml=/tmp/junit.xml
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: "22"
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run type-check
+      - run: npm test
+      - run: npm run build
+
+  image:
+    name: Image
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install from the lock
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install --require-hashes -r backend/requirements-dev.lock
+      - name: Pinned base images resolve in the registry
+        # Every pinned name:tag@sha256 must resolve; the digest the tag points
+        # to now is printed beside it, for the record.
+        run: |
+          for ref in $(.venv/bin/python ci/check_image_pins.py --list); do
+            echo "== $ref"
+            docker buildx imagetools inspect "$ref" | grep -m1 '^Digest:'
+            echo "tag now -> $(docker buildx imagetools inspect "${ref%@*}" | grep -m1 '^Digest:')"
+          done
+      - name: The brand at its pinned commit
+        run: .venv/bin/python ci/clone_packages.py "$RUNNER_TEMP/packages" >> "$GITHUB_ENV"
+      - name: Probes of the built images
+        run: .venv/bin/python -m pytest probes -v -p no:cacheprovider
+
+  check:
+    name: primer.yaml through pridem
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install pridem at the pinned commit (its own recipe)
+        run: |
+          git clone https://github.com/inzoddwetrust/primer.git "$RUNNER_TEMP/pridem"
+          cd "$RUNNER_TEMP/pridem"
+          git checkout --detach "$PRIDEM_COMMIT"
+          test "$(git rev-parse HEAD)" = "$PRIDEM_COMMIT"
+          python -m venv .venv
+          .venv/bin/pip install --no-index --find-links wheels/ --require-hashes -r requirements.lock
+          .venv/bin/pip install --no-deps -e .
+          .venv/bin/pip freeze --exclude-editable > "$RUNNER_TEMP/runtime.txt"
+          .venv/bin/pip install -c "$RUNNER_TEMP/runtime.txt" -e ".[dev]"
+          echo "$RUNNER_TEMP/pridem/.venv/bin" >> "$GITHUB_PATH"
+      - name: Lint the check
+        run: |
+          ruff check ci
+          ruff format --check ci
+          mypy --strict --disallow-any-explicit ci/check_primer_yaml.py ci/check_image_pins.py ci/check_names.py ci/clone_packages.py
+      - name: Selftest of the checks
+        run: |
+          python ci/check_primer_yaml.py primer.yaml --selftest
+          python ci/check_image_pins.py --selftest
+          python ci/check_names.py --selftest
+          python ci/clone_packages.py "$RUNNER_TEMP/selftest" --selftest
+      - name: primer.yaml
+        run: python ci/check_primer_yaml.py primer.yaml
+      - name: Images pinned by tag and digest
+        run: python ci/check_image_pins.py
+      - name: No name of the template
+        run: python ci/check_names.py
+      - name: The brand at its pinned commit
+        run: python ci/clone_packages.py "$RUNNER_TEMP/packages" >> "$GITHUB_ENV"
+      - name: The repository and the brand through pridem check
+        # The directory by its absolute path: pridem check names the verdict's
+        # first step by the directory's name, and "." has none.
+        run: pridem check "$GITHUB_WORKSPACE" skin="$MUXES_BRAND/skin" texts="$MUXES_BRAND/texts"
