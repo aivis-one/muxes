@@ -173,6 +173,15 @@ jobs:
           python .github/release.py --selftest
       - name: primer.yaml
         run: python ci/check_primer_yaml.py primer.yaml
+      - name: The profile for comms, by the comms of primer.lock
+        # comms is no package: its bin/comms on PYTHONPATH, its lock with hashes.
+        run: |
+          read -r tag commit < <(python -c "from pathlib import Path; from pridem.stacks.lock import load_primer_lock; comms = load_primer_lock(Path('primer.lock')).dependencies['comms']; print(comms.tag, comms.commit)")
+          git clone --depth 1 --branch "$tag" https://github.com/aivis-one/comms.git "$RUNNER_TEMP/comms"
+          test "$(git -C "$RUNNER_TEMP/comms" rev-parse HEAD)" = "$commit"
+          python -m venv "$RUNNER_TEMP/comms-venv"
+          "$RUNNER_TEMP/comms-venv/bin/pip" install --require-hashes -r "$RUNNER_TEMP/comms/requirements.lock"
+          PYTHONPATH="$RUNNER_TEMP/comms" "$RUNNER_TEMP/comms-venv/bin/python" "$RUNNER_TEMP/comms/bin/comms" validate --profile comms-profile
       - name: Images pinned by tag and digest
         run: python ci/check_image_pins.py
       - name: No name of the template

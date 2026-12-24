@@ -31,8 +31,8 @@ def _once(text: str, old: str, new: str) -> str:
 def _alias(text: str) -> str:
     return _once(
         text,
-        "  core: { services: [] }",
-        "  core: &core { services: [] }\n  full: *core",
+        "  core: { services: [comms] }",
+        "  core: &core { services: [comms] }\n  full: *core",
     )
 
 

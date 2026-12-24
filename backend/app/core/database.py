@@ -13,7 +13,8 @@ engine replaces the text of every exception of the chain as the error passes
 (``_hide_texts``): any log, any ``str(error)`` is clean. What stays is the
 class, the SQL with ``$1`` for its values, and the names of ``KEPT``; the code
 reads them from the error: ``error.orig.sqlstate``, and ``constraint_name`` and
-the rest from ``error.orig.__cause__``, the error of asyncpg.
+the rest from ``error.orig.__cause__``, the error of asyncpg. A text replaced is
+marked for the log (``log_text``, ``primer_report.logs``), which writes no other.
 
 SESSIONS. Two dependencies, each on the sessionmaker of the application's state:
 
@@ -135,6 +136,7 @@ def _hide_texts(context: ExceptionContext) -> None:
     text_kept = _kept(chain)
     for error in (context.sqlalchemy_exception, *chain):
         error.args = (text_kept,)
+        error.log_text = True  # type: ignore[attr-defined]
         if isinstance(error, StatementError):
             continue
         if hasattr(error, "message"):

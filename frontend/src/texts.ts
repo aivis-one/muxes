@@ -23,7 +23,19 @@ import ru from './texts/ru.json'
 export interface Texts {
   title: string
   config_error: string
-  api_label: string
+  loading: string
+  load_failed: string
+  retry: string
+  sign_in_lead: string
+  sign_in: string
+  sign_in_again: string
+  sign_in_cancelled: string
+  sign_in_later: string
+  sign_in_broken: string
+  cabinet: string
+  no_parties: string
+  sign_out: string
+  sign_out_failed: string
 }
 
 export const BUILT_IN: Readonly<Record<string, Texts>> = { ru }

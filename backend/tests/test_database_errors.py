@@ -218,8 +218,8 @@ def test_a_refused_connection_passes_as_it_is(unreachable_url: str) -> None:
 REVISION = '''"""Move the mails."""
 from alembic import op
 
-revision = "0002"
-down_revision = "0001"
+revision = "9999"
+down_revision = "0002"
 branch_labels = None
 depends_on = None
 
@@ -239,7 +239,7 @@ def test_a_failed_migration_shows_no_value(people: str, tmp_path: Path) -> None:
     for name in ("alembic.ini", "logging.json"):
         shutil.copyfile(BACKEND / name, tmp_path / name)
     shutil.copytree(BACKEND / "migrations", tmp_path / "migrations")
-    (tmp_path / "migrations" / "versions" / "0002_moved.py").write_text(REVISION)
+    (tmp_path / "migrations" / "versions" / "9999_moved.py").write_text(REVISION)
     done = subprocess.run(
         [sys.executable, "-m", "alembic", "upgrade", "head"],
         cwd=tmp_path,

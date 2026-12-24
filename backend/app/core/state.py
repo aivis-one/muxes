@@ -13,6 +13,7 @@ from fastapi import FastAPI, Request
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from app.access.comms import Comms
 from app.config import Settings
 from app.core.storage import Storage
 
@@ -26,6 +27,7 @@ class Core:
     sessions: async_sessionmaker[AsyncSession]
     redis: Redis
     storage: Storage
+    comms: Comms
 
 
 def install(app: FastAPI, core: Core) -> None:

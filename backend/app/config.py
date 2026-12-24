@@ -6,7 +6,8 @@ address that is not one, stops the start with its name. ``PRIMER_RELEASE`` and
 ``PRIMER_COMMIT`` are build arguments the image turns into its environment
 (contract 3 rule 19).
 
-``DATABASE_URL``, ``REDIS_URL`` and ``STORAGE_SECRET_KEY`` are secrets: they are
+``DATABASE_URL``, ``REDIS_URL``, ``STORAGE_SECRET_KEY`` and
+``COMMS_SERVICE_TOKEN`` are secrets: they are
 ``SecretStr``, shown as stars in every repr, and no error shows a value it was
 given (``hide_input_in_errors``): an error of one variable would otherwise print the
 tail of the others, a piece of a password in the log.
@@ -82,6 +83,15 @@ class Settings(BaseSettings):
         validation_alias="STORAGE_SECRET_KEY", min_length=1
     )
 
+    # The page and the API, as a browser has them.
+    frontend_origin: str = Field(validation_alias="FRONTEND_ORIGIN")
+    api_origin: str = Field(validation_alias="API_ORIGIN")
+    # comms, which signs people in: its address on the network of the server.
+    comms_api_url: str = Field(validation_alias="COMMS_API_URL")
+    comms_service_token: SecretStr = Field(
+        validation_alias="COMMS_SERVICE_TOKEN", min_length=1
+    )
+
     @field_validator("edition")
     @classmethod
     def _known_edition(cls, value: str) -> str:
@@ -106,6 +116,21 @@ class Settings(BaseSettings):
     @classmethod
     def _files_address(cls, value: str) -> str:
         return checked_origin("STORAGE_PUBLIC_URL", "https", value)
+
+    @field_validator("frontend_origin")
+    @classmethod
+    def _page_address(cls, value: str) -> str:
+        return checked_origin("FRONTEND_ORIGIN", "https", value)
+
+    @field_validator("api_origin")
+    @classmethod
+    def _api_address(cls, value: str) -> str:
+        return checked_origin("API_ORIGIN", "https", value)
+
+    @field_validator("comms_api_url")
+    @classmethod
+    def _comms_address(cls, value: str) -> str:
+        return checked_origin("COMMS_API_URL", "http", value)
 
     @field_validator("redis_url")
     @classmethod

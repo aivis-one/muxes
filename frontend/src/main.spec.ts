@@ -24,13 +24,24 @@ async function page(
   })
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (path: string) => (path === '/config.json' ? config() : texts)),
+    vi.fn(async (path: string) => {
+      if (path === '/config.json') {
+        return config()
+      }
+      return path === '/texts.json' ? texts : new Response('', { status: 401 })
+    }),
   )
   vi.resetModules()
   await import('./main')
   const app = document.getElementById('app') as HTMLElement
   await vi.waitFor(() => expect(app.querySelector('main')).not.toBeNull())
   return { app, errors }
+}
+
+// What the button of the sign-in says, once the API said nobody is in.
+async function door(app: HTMLElement): Promise<string | null | undefined> {
+  await vi.waitFor(() => expect(app.querySelector('[data-test="sign-in"]')).not.toBeNull())
+  return app.querySelector('[data-test="sign-in"]')?.textContent
 }
 
 function name(app: HTMLElement): (string | null | undefined)[] {
@@ -83,7 +94,7 @@ describe('a page that is not configured', () => {
     ],
   ])('test_probe_MX_3_says_a_sentence_and_no_reason: %s', async (_name, config, why) => {
     const { app, errors } = await page(new Response('{}'), config)
-    expect(app.querySelector('[data-test="api-origin"]')).toBeNull()
+    expect(app.querySelector('section')).toBeNull()
     // the whole of what the person reads: the name and the sentence
     expect(app.querySelector('main')?.textContent).toBe(`Вечеринка${SENTENCE}`)
     expect(errors).toHaveLength(1)
@@ -125,9 +136,7 @@ describe('the page and its texts package', () => {
   it('test_probe_DM_74_broken_texts_json_keeps_page_on_built_in_texts', async () => {
     const { app, errors } = await page(new Response('<html>', { status: 200 }))
     expect(app.querySelector('[data-test="config-error"]')).toBeNull()
-    expect(app.querySelector('[data-test="api-origin"]')?.textContent).toBe(
-      `${BUILT_IN.ru?.api_label} https://api.example.com`,
-    )
+    expect(await door(app)).toBe(BUILT_IN.ru?.sign_in)
     expect(app.querySelector('[data-test="title"]')?.textContent).toBe(BUILT_IN.ru?.title)
     expect(errors).toEqual([
       'texts package not applied, built-in ru texts: /texts.json is not JSON',
@@ -137,19 +146,15 @@ describe('the page and its texts package', () => {
   it('keeps the built-in texts when the container refuses the package (500)', async () => {
     const { app, errors } = await page(new Response('invalid', { status: 500 }))
     expect(app.querySelector('[data-test="config-error"]')).toBeNull()
-    expect(app.querySelector('[data-test="api-origin"]')?.textContent).toBe(
-      `${BUILT_IN.ru?.api_label} https://api.example.com`,
-    )
+    expect(await door(app)).toBe(BUILT_IN.ru?.sign_in)
     expect(errors).toEqual([
       'texts package not applied, built-in ru texts: /texts.json answered 500',
     ])
   })
 
   it("takes a valid package's texts, with nothing on the console", async () => {
-    const { app, errors } = await page(new Response('{"ru":{"api_label":"Сервер:"}}'))
-    expect(app.querySelector('[data-test="api-origin"]')?.textContent).toBe(
-      'Сервер: https://api.example.com',
-    )
+    const { app, errors } = await page(new Response('{"ru":{"sign_in":"Впустите"}}'))
+    expect(await door(app)).toBe('Впустите')
     expect(errors).toEqual([])
   })
 })

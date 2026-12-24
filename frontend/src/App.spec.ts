@@ -1,37 +1,40 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import App from './App.vue'
+import HomePage from './HomePage.vue'
 import source from './App.vue?raw'
+import home from './HomePage.vue?raw'
 import page from '../index.html?raw'
-import { BUILT_IN } from './texts'
+import { BUILT_IN, type Texts } from './texts'
 
 const CONFIG = { apiOrigin: 'https://api.example.com', languages: ['ru'], defaultLanguage: 'ru' }
 
-describe('App', () => {
-  it('shows the API origin it was configured with', () => {
-    const wrapper = mount(App, {
-      props: { config: CONFIG },
-    })
-    expect(wrapper.get('[data-test="api-origin"]').text()).toContain('https://api.example.com')
-    expect(wrapper.find('[data-test="config-error"]').exists()).toBe(false)
-  })
+beforeEach(() => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(() => new Promise(() => {})),
+  )
+})
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
 
-  it('says it is not configured instead of an origin', () => {
+describe('App', () => {
+  it('says it is not configured, and asks nobody anything', () => {
     const wrapper = mount(App, { props: { config: null } })
     expect(wrapper.get('[data-test="config-error"]').text()).toBe(BUILT_IN.ru?.config_error)
     expect(wrapper.get('[data-test="config-error"]').attributes('role')).toBe('alert')
-    expect(wrapper.find('[data-test="api-origin"]').exists()).toBe(false)
+    expect(wrapper.findComponent(HomePage).exists()).toBe(false)
+    expect(fetch).not.toHaveBeenCalled()
   })
 
-  it('says everything in the texts it is given, the built-in ones by default', () => {
-    const texts = { title: 'Garden Party', config_error: 'Not set up.', api_label: 'Server:' }
-    const given = mount(App, {
-      props: { config: CONFIG, texts },
-    })
+  it('gives its one page the address of the API and the texts it is given', () => {
+    const texts = { ...(BUILT_IN.ru as Texts), title: 'Garden Party', loading: 'Wait.' }
+    const given = mount(App, { props: { config: CONFIG, texts } })
     expect(given.get('[data-test="title"]').text()).toBe('Garden Party')
-    expect(given.get('[data-test="api-origin"]').text()).toBe('Server: https://api.example.com')
-    const failed = mount(App, { props: { config: null, texts } })
-    expect(failed.get('[data-test="config-error"]').text()).toBe('Not set up.')
+    expect(given.get('[data-test="loading"]').text()).toBe('Wait.')
+    expect(given.find('[data-test="config-error"]').exists()).toBe(false)
+    expect(given.getComponent(HomePage).props('apiOrigin')).toBe('https://api.example.com')
     const builtIn = mount(App, { props: { config: null } })
     expect(builtIn.get('[data-test="title"]').text()).toBe(BUILT_IN.ru?.title)
   })
@@ -42,8 +45,10 @@ describe('App', () => {
   })
 
   it('takes colors, fonts and the logo only from custom properties', () => {
-    const style = source.slice(source.indexOf('<style'))
-    expect(style).toContain('var(--color-brand-primary)')
-    expect(style).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(|url\(/)
+    for (const each of [source, home]) {
+      const style = each.slice(each.indexOf('<style'))
+      expect(style).toContain('var(--color-brand-primary)')
+      expect(style).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(|url\(/)
+    }
   })
 })

@@ -32,6 +32,7 @@ from primer_report.logs import (
     LOG_FIELDS,
     REQUEST_ID,
     JsonFormatter,
+    NoQuery,
     RequestIdMiddleware,
     configure_logging,
 )
@@ -49,6 +50,7 @@ __all__ = [
     "Health",
     "JsonFormatter",
     "Limits",
+    "NoQuery",
     "PrimerReport",
     "Ready",
     "RequestIdMiddleware",

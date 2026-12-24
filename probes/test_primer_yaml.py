@@ -28,6 +28,18 @@ def test_the_first_route_to_the_frontend_is_the_page() -> None:
     assert front == ["frontend", "files"]
 
 
+def test_the_sign_in_is_always_on_and_comms_is_beside() -> None:
+    """Without the option comms has no sign-in, and nobody would come in; the
+    passport of a server may switch off what is not required."""
+    primer = _primer()
+    assert _entry(primer, "options") == ["telegram", "login"]
+    assert _entry(primer, "options_required") == ["telegram", "login"]
+    assert _entry(primer, "editions", "core") == {"services": ["comms"]}
+    comms = _entry(primer, "dependencies", "comms")
+    assert isinstance(comms, dict)
+    assert comms["data"] == {"profile": "comms-profile"}
+
+
 def test_the_music_is_in_no_backup_and_never_laid_on_disk() -> None:
     """The machine archives the volumes of ``persistent: true`` alone; and its
     nginx passes a track on only where it is told to."""

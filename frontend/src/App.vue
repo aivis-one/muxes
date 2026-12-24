@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { RuntimeConfig } from './config'
+import HomePage from './HomePage.vue'
 import { BUILT_IN, FALLBACK_LANGUAGE, type Texts } from './texts'
 
 // No configuration is a sentence for the person; why there is none is on the
@@ -19,7 +20,7 @@ withDefaults(
       <span class="logo" role="img" :aria-label="texts.title" data-test="logo"></span>
       <h1 data-test="title">{{ texts.title }}</h1>
     </header>
-    <p v-if="config" data-test="api-origin">{{ texts.api_label }} {{ config.apiOrigin }}</p>
+    <HomePage v-if="config" :api-origin="config.apiOrigin" :texts="texts" />
     <p v-else role="alert" data-test="config-error">{{ texts.config_error }}</p>
   </main>
 </template>
@@ -27,6 +28,13 @@ withDefaults(
 <style scoped>
 /* Colors, fonts and the logo come only from the theme's custom properties
    (src/theme.css, overridden by the skin package): no literal here. */
+main {
+  box-sizing: border-box;
+  max-width: 32rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+
 header {
   display: flex;
   align-items: center;

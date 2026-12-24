@@ -18,11 +18,12 @@ WHERE AN ERROR COMES FROM, and the handler for each:
   does not take, ...): the class of its status, a fixed phrase, its headers
   (``Allow`` of a 405);
 - any other exception: ``internal`` with a fixed phrase -- the text of the
-  exception never reaches the client. It is not logged here: the request-id
-  middleware writes the one ``request.failed`` line of it, inside the request
-  (``primer_report.logs``).
+  exception never reaches the client. ``Unhandled`` answers it and writes its one
+  ``request.failed`` line: inside every other middleware, for Starlette's own 500
+  goes out past them all, without CORS, and the page could not read it.
 """
 
+import logging
 from collections.abc import Mapping
 from enum import StrEnum
 
@@ -30,6 +31,11 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from primer_report import FAILED_EVENT
+
+logger = logging.getLogger(__name__)
 
 
 class ErrorClass(StrEnum):
@@ -160,8 +166,33 @@ async def _http(_: Request, exc: Exception) -> JSONResponse:
     return response
 
 
-async def _unhandled(_: Request, __: Exception) -> JSONResponse:
-    return error_response(ErrorClass.INTERNAL, PHRASE[ErrorClass.INTERNAL])
+class Unhandled:
+    """The answer to an exception no handler took (module docstring). Once an
+    answer has begun, the exception goes on: there is nothing left to say."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self._app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        begun: list[bool] = []
+
+        async def sending(message: Message) -> None:
+            begun.append(True)
+            await send(message)
+
+        try:
+            await self._app(scope, receive, sending)
+        except Exception:
+            if begun or scope["type"] != "http":
+                raise
+            logger.exception(
+                "%s %s failed",
+                scope["method"],
+                scope["path"],
+                extra={"event": FAILED_EVENT},
+            )
+            answer = error_response(ErrorClass.INTERNAL, PHRASE[ErrorClass.INTERNAL])
+            await answer(scope, receive, send)
 
 
 def install_error_handlers(app: FastAPI) -> None:
@@ -169,4 +200,4 @@ def install_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(AppError, _app_error)
     app.add_exception_handler(RequestValidationError, _invalid)
     app.add_exception_handler(StarletteHTTPException, _http)
-    app.add_exception_handler(Exception, _unhandled)
+    app.add_middleware(Unhandled)

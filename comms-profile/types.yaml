@@ -1,0 +1,18 @@
+# The product's profile for comms: the types of messages it knows here. Form:
+# version 2 of comms' profile loader, checked by `comms validate --profile`.
+#
+# The product sends nothing through comms yet, it signs people in. These three
+# are comms' own, of its chats: it refuses a profile without any of them, or
+# without its category.
+
+version: 2
+
+types:
+  msg.participant_message:
+    category: msg_participants
+
+  msg.support_message:
+    category: msg_support
+
+  msg.thread_closed:
+    category: msg_threads

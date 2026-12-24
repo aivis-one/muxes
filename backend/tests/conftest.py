@@ -195,11 +195,26 @@ STORAGE_ENV = {
 }
 
 
+FRONTEND = "https://party.example.test"
+API = "https://api.example.test"
+COMMS_TOKEN = "invented-token-of-comms-000000000000001"  # noqa: S105
+# The page, the API, and comms: nothing answers at its address either.
+SIGN_IN_ENV = {
+    "FRONTEND_ORIGIN": FRONTEND,
+    "API_ORIGIN": API,
+    "COMMS_API_URL": f"http://127.0.0.1:{UNREACHABLE_PORT}",
+    "COMMS_SERVICE_TOKEN": COMMS_TOKEN,
+}
+
+
 def settings_for(
-    database_url: str, redis_url: str, storage: str | None = None
+    database_url: str,
+    redis_url: str,
+    storage: str | None = None,
+    comms: str | None = None,
 ) -> Settings:
-    """Settings of a test app on the given database and Redis; the storage is
-    down unless a test names an address."""
+    """Settings of a test app on the given database and Redis; the storage and
+    comms are down unless a test names an address."""
     return Settings.model_validate(
         {
             "EDITION": "core",
@@ -209,12 +224,22 @@ def settings_for(
             "REDIS_URL": redis_url,
             **STORAGE_ENV,
             **({"STORAGE_ENDPOINT": storage} if storage is not None else {}),
+            **SIGN_IN_ENV,
+            **({"COMMS_API_URL": comms} if comms is not None else {}),
         }
     )
 
 
 def client_for(app: ASGIApp) -> Iterator[TestClient]:
-    with TestClient(app) as client:
+    """The page of the product in a browser: over https, by its own ``Origin``,
+    through the machine's nginx; a redirect is an answer, not followed."""
+    with TestClient(
+        app,
+        base_url=API,
+        headers={"Origin": FRONTEND},
+        follow_redirects=False,
+        client=("172.18.0.5", 50000),
+    ) as client:
         yield client
 
 

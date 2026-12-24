@@ -1,11 +1,13 @@
-"""The way of a track on a server: the storage, the application, the frontend's
-nginx and the machine's nginx in front, stood up in docker.
+"""The product on a server: the storage, the application, the frontend's nginx
+and the machine's nginx in front, stood up in docker.
 
 The stacks are the product's own compose files on the images the session built;
 the networks and the names on them are the machine's: the frontend is
 ``muxes-frontend`` on the network of the edge, the storage is
 ``muxes-storage-muxes-storage`` on the network of its point, which only the
-services that name ``STORAGE_ADDRESS`` join. The config and the image of the
+services that name ``STORAGE_ADDRESS`` join. comms alone is a stand-in, the one of
+the backend's tests, in a container of its own under the name the machine gives
+the real one: there is no bot. The config and the image of the
 nginx in front are the machine's (``ci/render_edge.py``). The certificate is
 made for the run and trusted by the probe alone.
 """
@@ -31,6 +33,7 @@ EDGE_NETWORK = "muxes-probe-edge"
 POINT_NETWORK = "muxes-probe-point"
 OUT_NETWORK = "muxes-probe-out"
 EDGE = "muxes-probe-nginx"
+COMMS = "muxes-probe-comms"
 PRODUCT = "muxes-probe-product"
 STORAGE = "muxes-probe-storage"
 POINT = "muxes-storage-muxes-storage"
@@ -45,6 +48,8 @@ STACK_ENV = {
     "DOMAIN_FRONTEND": FRONTEND,
     "DOMAIN_FILES": FILES,
     "STORAGE_ADDRESS": f"{POINT}:9000",
+    "COMMS_API_URL": "http://comms-comms-app:8000",
+    "COMMS_SERVICE_TOKEN": "probe-stand-in-of-the-token-of-comms",
     # 40 characters each, as the machine mints them
     "STORAGE_SECRET_KEY": "probe-stand-in-of-the-backends-key-00001",
     "RUSTFS_SECRET_KEY": "probe-stand-in-of-the-storages-root-0001",
@@ -184,7 +189,7 @@ class Chain:
         own: dict[str, object] = {"default": None}
         point = joined("point")
         served = "uvicorn --factory probes.storage_app:create --host 0.0.0.0"
-        log = "--port 8000 --log-config logging.json --proxy-headers"
+        log = "--port 8000 --log-config logging.json --no-proxy-headers"
         app = {
             "image": self._images["app"],
             "pull_policy": "never",
@@ -219,6 +224,13 @@ class Chain:
         for name in (EDGE_NETWORK, POINT_NETWORK):
             docker("network", "create", "--internal", "--label", LABEL, name)
         docker("network", "create", "--label", LABEL, OUT_NETWORK)
+        double = ROOT / "backend" / "tests" / "comms_double.py"
+        docker(
+            *("run", "-d", "--name", COMMS, "--label", LABEL),
+            *("--network", EDGE_NETWORK, "--network-alias", "comms-comms-app"),
+            *("-v", f"{double}:/comms_double.py:ro", self._images["app"]),
+            *("python", "/comms_double.py", "8000"),
+        )
         self.start_storage()
         self.prepare()
         self._compose(PRODUCT, "up", "-d", "--wait", "postgres", "redis")
@@ -263,12 +275,18 @@ class Chain:
 
     def down(self) -> None:
         """Everything the chain made, whatever of it there is."""
-        docker("rm", "-f", "-v", EDGE, check=False)
+        docker("rm", "-f", "-v", EDGE, COMMS, check=False)
         for project in (PRODUCT, STORAGE):
             if (self._at / f"{project}.json").exists():
                 self._compose(project, "down", "-v", "--remove-orphans", check=False)
         for name in (EDGE_NETWORK, POINT_NETWORK, OUT_NETWORK):
             docker("network", "rm", name, check=False)
+
+    def restart(self) -> None:
+        """The application, its Redis and its database, all stopped and started."""
+        self._compose(PRODUCT, "stop", "app", "redis", "postgres")
+        self._compose(PRODUCT, "up", "-d", "--no-build", "--wait")
+        self._answers()
 
     # -- the storage -----------------------------------------------------------
 
@@ -310,7 +328,8 @@ class Chain:
 
     def app(self, method: str, party: UUID, track: UUID, query: str = "") -> object:
         """The application's word on a track, by its domain."""
-        got = self.ask(method, f"https://{API}/probe/{party}/{track}?{query}")
+        url = f"https://{API}/probe/{party}/{track}?{query}"
+        got = self.ask(method, url, {"Origin": f"https://{FRONTEND}"})
         assert got.status in (200, 503), (got.status, got.body)
         return json.loads(got.body)
 

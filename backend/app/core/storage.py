@@ -67,7 +67,10 @@ class S3(Protocol):
 
 
 class StorageError(Exception):
-    """A failure of the storage; its text is the bucket and S3's code."""
+    """A failure of the storage; its text is the bucket and S3's code, and so
+    it is written to the log (``primer_report.logs``)."""
+
+    log_text = True
 
 
 class StorageUnavailableError(StorageError):

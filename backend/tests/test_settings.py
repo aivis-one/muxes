@@ -24,6 +24,10 @@ GOOD = {
     "STORAGE_ENDPOINT": "http://muxes-storage-muxes-storage:9000",
     "STORAGE_PUBLIC_URL": "https://files.example.test",
     "STORAGE_SECRET_KEY": "invented-secret-0003",
+    "FRONTEND_ORIGIN": "https://party.example.test",
+    "API_ORIGIN": "https://api.example.test",
+    "COMMS_API_URL": "http://comms-comms-app:8000",
+    "COMMS_SERVICE_TOKEN": "invented-secret-0004",
 }
 
 
@@ -41,6 +45,10 @@ def test_the_environment_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.storage_endpoint == GOOD["STORAGE_ENDPOINT"]
     assert settings.storage_public_url == GOOD["STORAGE_PUBLIC_URL"]
     assert settings.storage_secret_key.get_secret_value() == "invented-secret-0003"
+    assert settings.frontend_origin == GOOD["FRONTEND_ORIGIN"]
+    assert settings.api_origin == GOOD["API_ORIGIN"]
+    assert settings.comms_api_url == GOOD["COMMS_API_URL"]
+    assert settings.comms_service_token.get_secret_value() == "invented-secret-0004"
     assert "invented" not in repr(settings)
 
 
@@ -56,6 +64,10 @@ def test_the_environment_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
         ("STORAGE_ENDPOINT", ""),
         ("STORAGE_PUBLIC_URL", ""),
         ("STORAGE_SECRET_KEY", ""),
+        ("FRONTEND_ORIGIN", ""),
+        ("API_ORIGIN", ""),
+        ("COMMS_API_URL", ""),
+        ("COMMS_SERVICE_TOKEN", ""),
     ],
 )
 def test_an_unknown_or_empty_value_names_its_variable(name: str, value: str) -> None:
@@ -96,6 +108,8 @@ def test_a_refusal_shows_no_piece_of_a_secret(
         "REDIS_URL": "redis://:invented-secret-of-redis@r/0",
         "STORAGE_PUBLIC_URL": "https://secret-of.test",
         "STORAGE_SECRET_KEY": "invented-secret-of-storage",
+        "COMMS_API_URL": "http://secret-of:8000",
+        "COMMS_SERVICE_TOKEN": "invented-secret-of-comms",
     }
     for name, value in {**GOOD, **secrets}.items():
         monkeypatch.setenv(name, value)
@@ -137,6 +151,11 @@ def test_a_refusal_shows_no_piece_of_a_secret(
         ("STORAGE_PUBLIC_URL", "http://SEKRET.test"),
         ("STORAGE_PUBLIC_URL", "https://SEKRET.test/music"),
         ("STORAGE_PUBLIC_URL", "https://SEKRET.test?x"),
+        ("FRONTEND_ORIGIN", "http://SEKRET.test"),
+        ("FRONTEND_ORIGIN", "https://SEKRET.test/"),
+        ("API_ORIGIN", "http://SEKRET.test"),
+        ("COMMS_API_URL", "https://SEKRET:8000"),
+        ("COMMS_API_URL", "http://u:SEKRET@comms:8000"),
         ("STORAGE_PUBLIC_URL", "https://"),
         ("STORAGE_PUBLIC_URL", "https://files.test\nSEKRET"),
     ],

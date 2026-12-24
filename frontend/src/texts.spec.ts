@@ -23,7 +23,19 @@ describe('the built-in texts', () => {
         title: 'Вечеринка',
         config_error:
           'Страница не настроена. Попробуйте позже или напишите тому, кто дал вам ссылку.',
-        api_label: 'API:',
+        loading: 'Загружаем…',
+        load_failed: 'Не получилось открыть кабинет. Проверьте интернет и попробуйте ещё раз.',
+        retry: 'Повторить',
+        sign_in_lead: 'Войдите, чтобы устроить свою вечеринку.',
+        sign_in: 'Войти через Telegram',
+        sign_in_again: 'Вход не завершён. Нажмите кнопку ещё раз.',
+        sign_in_cancelled: 'Вы отменили вход. Можно попробовать снова.',
+        sign_in_later: 'Сейчас войти не получается. Попробуйте через минуту.',
+        sign_in_broken: 'Вход не работает, и это наша ошибка. Попробуйте позже.',
+        cabinet: 'Ваш кабинет',
+        no_parties: 'Вечеринок пока нет',
+        sign_out: 'Выйти',
+        sign_out_failed: 'Не получилось выйти. Попробуйте ещё раз.',
       },
     })
     expect(FALLBACK_LANGUAGE).toBe('ru')
@@ -76,7 +88,7 @@ describe('parseTexts', () => {
   })
 
   it('takes a text only another part gives as built-in, not as that part has it', () => {
-    const raw = { en: { title: 'Garden Party', api_label: 'Server:' }, ru: { title: 'Праймер' } }
+    const raw = { en: { title: 'Garden Party', retry: 'Again' }, ru: { title: 'Праймер' } }
     expect(parseTexts(raw, 'ru')).toEqual({ ...BUILT_IN.ru, title: 'Праймер' })
   })
 
@@ -88,7 +100,7 @@ describe('parseTexts', () => {
     ['not an object', null],
     ['an array', []],
     ['a language not an object', { ru: 'x' }],
-    ['a text not a string', { ru: { api_label: 1 } }],
+    ['a text not a string', { ru: { retry: 1 } }],
   ])('refuses %s', (_name, raw) => {
     expect(() => parseTexts(raw, 'ru')).toThrow(TextsError)
   })
@@ -101,8 +113,8 @@ describe('parseTexts', () => {
 
 describe('loadTexts', () => {
   it(`reads ${TEXTS_PATH} without the cache`, async () => {
-    const fetchFn = answer(200, '{"ru":{"api_label":"Сервер:"}}')
-    expect((await loadTexts('ru', fetchFn)).api_label).toBe('Сервер:')
+    const fetchFn = answer(200, '{"ru":{"retry":"Снова"}}')
+    expect((await loadTexts('ru', fetchFn)).retry).toBe('Снова')
     expect(fetchFn).toHaveBeenCalledWith(TEXTS_PATH, { cache: 'no-store' })
   })
 

@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 
 from app.core.database import script_head
 from primer_report import FAILED_EVENT, JsonFormatter
-from tests.conftest import BACKEND, COMMIT, RELEASE, STORAGE_ENV
+from tests.conftest import BACKEND, COMMIT, RELEASE, SIGN_IN_ENV, STORAGE_ENV
 from tests.failing import FAILING_FACTORY, FAILING_MESSAGE, FAILING_PATH
 
 # Protocol 9.4, written out here and not imported from primer_report.
@@ -62,6 +62,7 @@ def _serve_and_log(
         PRIMER_RELEASE=RELEASE,
         PRIMER_COMMIT=COMMIT,
         **STORAGE_ENV,
+        **SIGN_IN_ENV,
     )
     proc = subprocess.Popen(
         [
@@ -76,6 +77,7 @@ def _serve_and_log(
             str(port),
             "--log-config",
             "logging.json",
+            "--no-proxy-headers",
         ],
         cwd=BACKEND,
         env=env,
@@ -173,7 +175,8 @@ def test_a_traceback_stays_inside_one_line(monkeypatch: pytest.MonkeyPatch) -> N
     assert "\n" not in line
     parsed = json.loads(line)
     assert list(parsed) == FIELDS
-    assert "ValueError: boom" in parsed["msg"]
+    # changed by MX-5: the class alone; the text is seen in the line of the code
+    assert parsed["msg"].endswith('    raise ValueError("boom")\nValueError')
     assert parsed["event"] == "t"
 
 
@@ -266,6 +269,9 @@ def test_probe_DM_74_500_carries_request_id_and_its_failure_line(
     Changed by MX-1: the server needs ``REDIS_URL``; the app has a handler for
     every exception (``app.core.errors``) -- it answers the 500 and logs
     nothing, so the one line of each failure is still the middleware's.
+
+    Changed by MX-5: the line has the class and not the text, which may hold a
+    person's data; the frames say where it was raised.
     """
     sent = [
         {"X-Request-ID": "probe-74.a_b"},
@@ -287,7 +293,8 @@ def test_probe_DM_74_500_carries_request_id_and_its_failure_line(
     for record in failed:
         assert record["level"] == "error"
         assert FAILING_PATH in record["msg"]
-        assert f"RuntimeError: {FAILING_MESSAGE}" in record["msg"]
+        assert record["msg"].endswith("(FAILING_MESSAGE)\nRuntimeError")
+        assert FAILING_MESSAGE not in record["msg"]
     errors = [r for r in records if r["level"] in ("error", "critical")]
     assert errors == failed
     access = [r for r in records if r["event"] == "uvicorn.access"]

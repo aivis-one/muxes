@@ -2,12 +2,13 @@
 """The ASGI application: ``uvicorn --factory app.main:create_app``.
 
 The factory builds the application's state -- settings, the database engine
-and its sessions, the Redis client, the storage (``app.core.state.Core``) --
+and its sessions, the Redis client, the storage, comms (``app.core.state.Core``) --
 puts it on the app, and returns the app inside the request-id middleware of
 ``primer_report`` (``PrimerReport.install``), not the ``FastAPI`` object.
-The lifespan opens the clients of the storage and closes them at the end, as it
-disposes of the engine and closes Redis. The storage is no check of ``/ready``:
-without it the application answers, and only what needs a track fails.
+The lifespan opens the clients of the storage and of comms and closes them at the
+end, as it disposes of the engine and closes Redis. Neither is a check of
+``/ready``: without the storage only what needs a track fails, without comms only
+a new sign-in.
 """
 
 import logging
@@ -18,6 +19,9 @@ from functools import partial
 from fastapi import FastAPI
 from starlette.types import ASGIApp
 
+from app.access.comms import Comms
+from app.access.login import router as login_router
+from app.access.router import router as access_router
 from app.config import Settings
 from app.core.database import (
     at_head,
@@ -27,6 +31,7 @@ from app.core.database import (
     script_head,
 )
 from app.core.errors import install_error_handlers
+from app.core.origin import install_origin
 from app.core.redis import REDIS, make_redis, ping
 from app.core.state import Core, install
 from app.core.storage import Storage
@@ -48,12 +53,14 @@ def create_app(settings: Settings | None = None) -> ASGIApp:
     engine = make_engine(settings.database_url.get_secret_value())
     redis = make_redis(settings.redis_url.get_secret_value())
     storage = Storage(settings)
+    comms = Comms(settings)
     core = Core(
         settings=settings,
         engine=engine,
         sessions=make_sessions(engine),
         redis=redis,
         storage=storage,
+        comms=comms,
     )
     head = script_head()
 
@@ -69,7 +76,7 @@ def create_app(settings: Settings | None = None) -> ASGIApp:
             },
         )
         try:
-            async with storage.opened():
+            async with storage.opened(), comms.opened():
                 yield
         finally:
             await engine.dispose()
@@ -86,6 +93,9 @@ def create_app(settings: Settings | None = None) -> ASGIApp:
     )
     install(app, core)
     install_error_handlers(app)
+    install_origin(app, settings.frontend_origin)
+    app.include_router(login_router)
+    app.include_router(access_router)
     report = PrimerReport(
         service=SERVICE,
         release=settings.release,
@@ -93,7 +103,7 @@ def create_app(settings: Settings | None = None) -> ASGIApp:
         edition=settings.edition,
         modules=list(EDITIONS[settings.edition]),
         limits=Limits(max_upload_mb=MAX_UPLOAD_MB),
-        # The product takes no service and gives none anything.
+        # It gives comms nothing, and does not start without what it takes of it.
         seams=Seams(provides=[], requires_satisfied=True),
         db=partial(read_revision, engine),
         head_checks={"schema": at_head(head)},

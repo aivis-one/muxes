@@ -2,17 +2,21 @@
 
 A party with two flies on the screen, as a service: a host starts a party,
 guests send their tracks, the flies mix and joke. This is the core of the
-product; for now it is a frame -- an API with `/health` and `/ready`, a page, a
-database and Redis. The deploy machine `pridem` installs it from `primer.yaml`.
+product; for now a person signs in through Telegram and has a cabinet with no
+parties in it. The deploy machine `pridem` installs it from `primer.yaml`.
 
 ## What it is made of
 
 - `primer.yaml` -- what the machine installs: the stack `muxes`, edition
   `core`, the sources of its environment, routes for the frontend and the API.
-  No service is taken, so there is no `primer.lock`; no `test`: the suite
-  empties its database and its Redis, and runs in CI only.
+  There is no `test`: the suite empties its database and its Redis, and runs in
+  CI only.
+- `primer.lock` and `comms-profile/` -- the service beside the product, `comms`:
+  its exact version, and what it must know of the product. It signs people in
+  through Telegram; the product itself goes nowhere outside.
 - `docker-compose.yml` -- `app`, `frontend`, `postgres`, `redis`. Redis keeps
-  nothing on disk: a restart empties it.
+  nothing on disk, for a restart may empty it: the limits of requests and the
+  attempts to sign in.
 - `docker-compose.storage.yml` -- the stack `muxes-storage`, the tracks of the
   parties: RustFS, closed, and the job that prepares it from
   `backend/app/core/storage_registry.yaml`. It is in no backup, and a reinstall
@@ -21,8 +25,9 @@ database and Redis. The deploy machine `pridem` installs it from `primer.yaml`.
 - `backend/` -- the API. `app/main.py` builds the application, `app/core/` is
   what it stands on: the state of one application (`state.py`), the engine and
   the sessions of a request (`database.py`), Redis (`redis.py`), the storage
-  (`storage.py`), the one form of every error (`errors.py`). `primer_report/`
-  serves `/health` and `/ready` and writes JSON logs.
+  (`storage.py`), the one form of every error (`errors.py`), the refusal of other
+  sites (`origin.py`). `app/access/` is the sign-in, the sessions and the rules of
+  access. `primer_report/` serves `/health` and `/ready` and writes JSON logs.
 - `frontend/` -- the page. It reads `/config.json`, which its container renders
   from `API_BASE_URL`, `LANGUAGES` and `DEFAULT_LANGUAGE` at start; the image
   carries no instance value. Its colors, fonts and logo are CSS custom
@@ -43,11 +48,30 @@ database and Redis. The deploy machine `pridem` installs it from `primer.yaml`.
   its pinned commit, the template's name.
 
 An error of the API is always `{"error": {"class": ..., "message": ...}}`.
+Every route has exactly one rule of access (`app/access/rules.py`), and a test
+holds it. No text of an exception is written to the log, for it may hold a
+person's data: the line has the class, the traceback, and of an error of a form
+the places (`primer_report/logs.py`).
 No state is kept at module level: `python -m tests.singletons` in `backend/`
 holds it.
 
 CI (`.github/workflows/ci.yml`) runs four jobs: backend, frontend, image and
 check.
+
+## How a person signs in
+
+The button of the page leads to the API, the API to Telegram, Telegram back to
+the API, and the API to the page; comms tells the API who came. The first time
+makes the person, there are no invitations. What is kept: a Telegram number, a
+first name, whether the bot may write to them. A session is good for thirty days
+and lies in the database: a restart of anything signs nobody out. A sign-in that
+ended with none comes to the page with a word, and the page has a sentence for it.
+
+**The domains `frontend` and `api` must be two names of one domain that was
+bought**: `party.example.com` and `api.example.com`, or `example.com` and
+`api.example.com`. The browser sends the cookie of the session from the page to
+the API within one site alone. With two domains, or with two names under a shared
+one (`duckdns.org`), everybody would be signed out for ever (seen in Chrome 159).
 
 ## How a track is read
 
@@ -63,7 +87,8 @@ A link is a secret. It is in no log of the application and the frontend; the
 machine's nginx writes it into its own (the marker in `primer.yaml`). Without the
 storage the application starts and stays ready: only what needs a track fails.
 
-A server needs three domains: `frontend`, `api` and `files`.
+A server needs three domains: `frontend`, `api` and `files`; the first two of one
+site (above).
 
 ## How a version is released
 

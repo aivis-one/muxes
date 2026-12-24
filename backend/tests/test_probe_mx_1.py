@@ -1,19 +1,24 @@
 """Probes of MX-1: the frame of the product. The names in the tree and the
 compose file are probed in ``probes/`` (``test_names.py``, ``test_compose.py``)."""
 
+import asyncio
 import logging
 import shutil
 from pathlib import Path
 
 import pytest
 from alembic import command
+from alembic.autogenerate import compare_metadata
 from alembic.config import Config
+from alembic.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from fastapi.testclient import TestClient
+from sqlalchemy.engine import Connection
 
-from app.core.database import ALEMBIC_INI
+from app.core.database import ALEMBIC_INI, Base, make_engine
 from app.main import create_app
 from tests.conftest import (
+    SIGN_IN_ENV,
     STORAGE_ENV,
     alembic_config,
     client_for,
@@ -76,6 +81,7 @@ def test_probe_MX_1_errors_are_of_one_form(
         "DATABASE_URL": migrated_db,
         "REDIS_URL": redis_url,
         **STORAGE_ENV,
+        **SIGN_IN_ENV,
     }
     for name, value in values.items():
         monkeypatch.setenv(name, value)
@@ -96,24 +102,55 @@ def test_probe_MX_1_errors_are_of_one_form(
         assert [r.__dict__.get("event") for r in records] == ["request.failed"]
 
 
+PERSON = (
+    "INSERT INTO users (id, telegram_id, bot_access) "
+    "VALUES ('11111111-1111-4111-8111-111111111111', 7, true)",
+    "INSERT INTO sessions (token_hash, user_id, expires_at) "
+    "VALUES ('x', '11111111-1111-4111-8111-111111111111', now())",
+)
+
+
 def test_probe_MX_1_migrations_go_up_down_and_up(clean_db: str) -> None:
-    """One head; no table but alembic's; a table that is not ours keeps its rows."""
+    """One head; the product's tables and alembic's, no other; one step down and
+    up, on an empty database and on one with people; a table that is not ours
+    keeps its rows. Changed by MX-5: the first tables of the product."""
     script = ScriptDirectory.from_config(Config(str(ALEMBIC_INI)))
-    assert script.get_heads() == ["0001"]
+    assert script.get_heads() == ["0002"]
     command.upgrade(alembic_config(), "head")
-    assert query_scalar(clean_db, TABLES) == "alembic_version"
+    assert query_scalar(clean_db, TABLES) == "alembic_version,sessions,users"
     execute(
         clean_db,
         "CREATE TABLE of_another (id integer)",
         "INSERT INTO of_another VALUES (1), (2)",
     )
     version = "SELECT string_agg(version_num, ',') FROM alembic_version"
-    command.downgrade(alembic_config(), "-1")
-    assert query_scalar(clean_db, version) is None
-    command.upgrade(alembic_config(), "head")
-    assert query_scalar(clean_db, version) == "0001"
-    assert query_scalar(clean_db, TABLES) == "alembic_version,of_another"
+    for people in ((), PERSON):
+        execute(clean_db, *people)
+        command.downgrade(alembic_config(), "-1")
+        assert query_scalar(clean_db, version) == "0001"
+        assert query_scalar(clean_db, TABLES) == "alembic_version,of_another"
+        command.upgrade(alembic_config(), "head")
+        assert query_scalar(clean_db, version) == "0002"
+        assert query_scalar(clean_db, "SELECT count(*) FROM users") == 0
     assert query_scalar(clean_db, "SELECT count(*) FROM of_another") == 2
+
+
+def test_the_migrations_make_the_tables_of_the_models(migrated_db: str) -> None:
+    """What the code writes to is what the migrations make, column by column."""
+
+    def differences(connection: Connection) -> object:
+        return compare_metadata(MigrationContext.configure(connection), Base.metadata)
+
+    async def run() -> object:
+        engine = make_engine(migrated_db)
+        try:
+            async with engine.connect() as connection:
+                return await connection.run_sync(differences)
+        finally:
+            await engine.dispose()
+
+    assert {"users", "sessions"} <= set(Base.metadata.tables)
+    assert asyncio.run(run()) == []
 
 
 @pytest.mark.parametrize(

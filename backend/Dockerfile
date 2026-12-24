@@ -41,6 +41,8 @@ USER muxes
 FROM base AS runtime
 USER muxes
 EXPOSE 8000
+# --no-proxy-headers: the peer stays the one the system saw; who the client is,
+# app/core/client_ip.py reads from the header of the machine's nginx.
 CMD ["uvicorn", "--factory", "app.main:create_app", \
      "--host", "0.0.0.0", "--port", "8000", \
-     "--log-config", "logging.json", "--proxy-headers"]
+     "--log-config", "logging.json", "--no-proxy-headers"]

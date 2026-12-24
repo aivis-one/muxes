@@ -2,8 +2,17 @@ schema: 1
 name: muxes                           # the name of its repository (contract 3 rule 32)
 kind: product
 
+dependencies:                         # services on the product's server; the exact version -- primer.lock
+  # comms signs people in through Telegram. Its profile is this repository's
+  # comms-profile/, checked by comms' own validator (CI; the machine again).
+  comms: { repo: git@github.com:aivis-one/comms.git, version: ">=4.6,<5", data: { profile: comms-profile } }
+
 editions:                             # the backend checks the passport's choice again at start (rule 11)
-  core: { services: [] }
+  core: { services: [comms] }
+
+# Both are required: the sign-in is Telegram's alone, and it is the bot's.
+options: [telegram, login]
+options_required: [telegram, login]
 
 languages: [ru]                       # every language the product has: its built-in texts
 
@@ -33,13 +42,17 @@ env:
   API_BASE_URL:      { source: passport, key: domains.api }
   LANGUAGES:         { source: passport, key: languages }          # the instance's, by commas
   DEFAULT_LANGUAGE:  { source: passport, key: default_language }
-  DOMAIN_FRONTEND:   { source: passport, key: domains.frontend }   # the one page that may take a track
+  DOMAIN_FRONTEND:   { source: passport, key: domains.frontend }   # the one page that may ask the API and take a track
   DOMAIN_FILES:      { source: passport, key: domains.files }      # where a browser reads the tracks
   STORAGE_ADDRESS:   { source: address, stack: muxes-storage, endpoint: files }
   # The storage's two secrets: 40 characters, the most RustFS takes. The login
   # of its root is a constant of docker-compose.storage.yml.
   STORAGE_SECRET_KEY: { source: minted, length: 40 }               # the backend's own key
   RUSTFS_SECRET_KEY:  { source: minted, length: 40 }               # the root's
+
+  # comms' address on the network of the server, and the token it takes
+  COMMS_API_URL:       { source: seam, from: comms }
+  COMMS_SERVICE_TOKEN: { source: seam, from: comms }
 
 packages:
   skin:
@@ -60,10 +73,26 @@ verbs:                                # run by the machine in their service (pro
   storage-check: { run: --check, entry: muxes-storage, service: muxes-storage-init }
 
 host:
+  # `frontend` and `api` are two names of ONE domain that was bought
+  # (party.example.com and api.example.com): the cookie of a session goes from
+  # the page to the API within one site alone. Two names under a shared domain
+  # (duckdns.org) are two sites: nobody would be signed in.
   domains: [frontend, api, files]
   routes:
     # First: the machine asks `/` of the first route to the frontend after a rollout and wants 200.
     frontend: { to: "frontend:80" }
+    # KNOWN CEILING: the code and the state of a sign-in are in the log of the
+    # machine's nginx.
+    # 1. Mechanism: Telegram sends the browser back to /auth/telegram/return
+    #    with both in the query, and the machine's access log has the query.
+    #    The code is spent by the time the line is written, and the state is
+    #    nothing without the browser's cookie.
+    # 2. Status: acknowledged by design.
+    # 3. Card: none here -- the fix is the machine's, as at the route `files`.
+    # 4. Trigger: a knob of a route or a path that keeps the query out of the log.
+    # 5. Fix: that knob on /auth/telegram/.
+    # 6. Rejected: the answer in the fragment or in a form -- the way back is
+    #    Telegram's and comms', the query is its one form.
     api:      { to: "app:8000", max_body: 1M }
     # The tracks, by signed links. The machine closes everything but these two
     # paths itself; `/` is what a route to a frontend must have, and answers 404.
