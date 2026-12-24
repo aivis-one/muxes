@@ -21,6 +21,9 @@ GOOD = {
     "PRIMER_COMMIT": COMMIT,
     "DATABASE_URL": DATABASE,
     "REDIS_URL": REDIS,
+    "STORAGE_ENDPOINT": "http://muxes-storage-muxes-storage:9000",
+    "STORAGE_PUBLIC_URL": "https://files.example.test",
+    "STORAGE_SECRET_KEY": "invented-secret-0003",
 }
 
 
@@ -35,6 +38,9 @@ def test_the_environment_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     assert settings.database_url.get_secret_value() == DATABASE
     assert settings.redis_url.get_secret_value() == REDIS
+    assert settings.storage_endpoint == GOOD["STORAGE_ENDPOINT"]
+    assert settings.storage_public_url == GOOD["STORAGE_PUBLIC_URL"]
+    assert settings.storage_secret_key.get_secret_value() == "invented-secret-0003"
     assert "invented" not in repr(settings)
 
 
@@ -47,6 +53,9 @@ def test_the_environment_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
         ("PRIMER_COMMIT", ""),
         ("DATABASE_URL", ""),
         ("REDIS_URL", ""),
+        ("STORAGE_ENDPOINT", ""),
+        ("STORAGE_PUBLIC_URL", ""),
+        ("STORAGE_SECRET_KEY", ""),
     ],
 )
 def test_an_unknown_or_empty_value_names_its_variable(name: str, value: str) -> None:
@@ -85,6 +94,8 @@ def test_a_refusal_shows_no_piece_of_a_secret(
     secrets = {
         "DATABASE_URL": "postgresql+asyncpg://m:p@db/invented-secret-of-db",
         "REDIS_URL": "redis://:invented-secret-of-redis@r/0",
+        "STORAGE_PUBLIC_URL": "https://secret-of.test",
+        "STORAGE_SECRET_KEY": "invented-secret-of-storage",
     }
     for name, value in {**GOOD, **secrets}.items():
         monkeypatch.setenv(name, value)
@@ -118,6 +129,16 @@ def test_a_refusal_shows_no_piece_of_a_secret(
         ("REDIS_URL", "redis://:SEKRET@redis:6379"),
         ("REDIS_URL", "redis://:SEKRET@redis:6379/x"),
         ("REDIS_URL", "redis://[SEKRET/0"),
+        ("STORAGE_ENDPOINT", "SEKRET"),
+        ("STORAGE_ENDPOINT", "https://SEKRET:9000"),
+        ("STORAGE_ENDPOINT", "http://u:SEKRET@storage:9000"),
+        ("STORAGE_ENDPOINT", "http://SEKRET:9000/"),
+        ("STORAGE_ENDPOINT", "http://SEKRET:port"),
+        ("STORAGE_PUBLIC_URL", "http://SEKRET.test"),
+        ("STORAGE_PUBLIC_URL", "https://SEKRET.test/music"),
+        ("STORAGE_PUBLIC_URL", "https://SEKRET.test?x"),
+        ("STORAGE_PUBLIC_URL", "https://"),
+        ("STORAGE_PUBLIC_URL", "https://files.test\nSEKRET"),
     ],
 )
 def test_a_value_that_is_no_address_stops_the_start_and_is_not_shown(

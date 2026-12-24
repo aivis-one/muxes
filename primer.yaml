@@ -15,6 +15,16 @@ stacks:
     migrate:  python -m alembic upgrade head
     # No `test`: the suite empties its Redis and its database, and the one
     # server there is is the live one; the suite runs in CI.
+  # The tracks of the parties: RustFS. Not `persistent`, on purpose: music is in
+  # no backup, and a reinstall of the server takes it away.
+  muxes-storage:
+    compose: docker-compose.storage.yml
+    expose:
+      files: { service: muxes-storage, port: 9000, scheme: http }
+    # On every rollout that changes this entry, once the storage is healthy;
+    # nothing depends on it.
+    jobs:
+      storage-init: { service: muxes-storage-init }
 
 env:
   POSTGRES_PASSWORD: { source: minted }
@@ -23,6 +33,13 @@ env:
   API_BASE_URL:      { source: passport, key: domains.api }
   LANGUAGES:         { source: passport, key: languages }          # the instance's, by commas
   DEFAULT_LANGUAGE:  { source: passport, key: default_language }
+  DOMAIN_FRONTEND:   { source: passport, key: domains.frontend }   # the one page that may take a track
+  DOMAIN_FILES:      { source: passport, key: domains.files }      # where a browser reads the tracks
+  STORAGE_ADDRESS:   { source: address, stack: muxes-storage, endpoint: files }
+  # The storage's two secrets: 40 characters, the most RustFS takes. The login
+  # of its root is a constant of docker-compose.storage.yml.
+  STORAGE_SECRET_KEY: { source: minted, length: 40 }               # the backend's own key
+  RUSTFS_SECRET_KEY:  { source: minted, length: 40 }               # the root's
 
 packages:
   skin:
@@ -38,10 +55,35 @@ packages:
     mount:
       - { service: frontend, path: /srv/texts }
 
+verbs:                                # run by the machine in their service (protocol 8.2)
+  # The storage against its registry: reads, changes nothing.
+  storage-check: { run: --check, entry: muxes-storage, service: muxes-storage-init }
+
 host:
-  domains: [frontend, api]
+  domains: [frontend, api, files]
   routes:
+    # First: the machine asks `/` of the first route to the frontend after a rollout and wants 200.
     frontend: { to: "frontend:80" }
     api:      { to: "app:8000", max_body: 1M }
+    # The tracks, by signed links. The machine closes everything but these two
+    # paths itself; `/` is what a route to a frontend must have, and answers 404.
+    # `buffering: false` -- a track is passed on as it comes, never laid on disk.
+    #
+    # KNOWN CEILING: the signature of a link is in the log of the machine's nginx.
+    # 1. Mechanism: its access log has the request with its query, and the query
+    #    has the signature: who reads that log can read the track while the link
+    #    is good.
+    # 2. Status: acknowledged by design.
+    # 3. Card: none here -- the fix is the machine's; told to its line.
+    # 4. Trigger: a knob of a route or a path that keeps the query out of the log.
+    # 5. Fix: that knob on /music/.
+    # 6. Rejected: a link with no signature in it -- the browser would need a
+    #    header, and the storage takes the signature of a link in its query.
+    files:
+      to: "frontend:80"
+      only: true
+      paths:
+        /: {}
+        /music/: { buffering: false }
 
 report: { health: /health, ready: /ready, logs: json, junit: false }

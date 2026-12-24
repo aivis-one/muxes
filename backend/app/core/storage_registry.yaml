@@ -1,0 +1,31 @@
+# From VELO2026-app/velo@d69f121: backend/app/core/storage_registry.yaml
+#
+# What the storage holds: its buckets and its service keys. Two readers, neither
+# with a list of its own:
+#   - muxes-storage-init (docker-compose.storage.yml, the job of the stack
+#     muxes-storage) makes every bucket, its privacy, its lifecycle and every
+#     service key from it; with --check it compares the storage with it;
+#   - the backend (app/core/storage_registry.py) takes the name of its key.
+#
+# A bucket that is not here is left as it is, a SERVICE KEY that is not here is
+# removed by the job on its next run.
+
+buckets:
+  # The tracks of the parties, `<party>/<track>`: closed, read by a signed link.
+  # null -- no lifecycle rule, and the job takes away one made by hand: a track
+  # is deleted by the product alone.
+  music:
+    expire_days: null
+
+service_keys:
+  # The backend's key. Its name is here and nowhere else, its secret is in the
+  # variable: a new secret changes this key, it makes no second one.
+  # Objects in, out and gone, over the buckets above; ListBucket is what tells a
+  # missing object from a refused one. It makes no bucket and changes no right.
+  muxes-app:
+    secret_env: STORAGE_SECRET_KEY
+    actions:
+      - s3:GetObject
+      - s3:PutObject
+      - s3:DeleteObject
+      - s3:ListBucket

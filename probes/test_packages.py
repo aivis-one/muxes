@@ -16,12 +16,13 @@ from pathlib import Path
 
 import pytest
 
-from probes.docker import docker, run_detached, run_once, wait_http
+from probes.docker import FILES_ENV, docker, run_detached, run_once, wait_http
 
 API = {
     "API_BASE_URL": "api.packages.test",
     "LANGUAGES": "ru",
     "DEFAULT_LANGUAGE": "ru",
+    **FILES_ENV,
 }
 
 

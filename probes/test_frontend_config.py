@@ -4,10 +4,11 @@ import json
 
 import pytest
 
-from probes.docker import ROOT, docker, run_detached, wait_exit, wait_http
+from probes.docker import FILES_ENV, ROOT, docker, run_detached, wait_exit, wait_http
 
-INSTANCE = {"LANGUAGES": "ru", "DEFAULT_LANGUAGE": "ru"}
-"""The languages of an instance as the machine renders them (DM-46)."""
+INSTANCE = {"LANGUAGES": "ru", "DEFAULT_LANGUAGE": "ru", **FILES_ENV}
+"""An instance as the machine renders it: its languages (DM-46), and what the
+domain of the tracks needs (MX-4)."""
 
 
 def test_probe_DM_26_frontend_config_is_runtime_not_build_arg(
@@ -31,6 +32,7 @@ def test_probe_DM_26_frontend_config_is_runtime_not_build_arg(
             "API_BASE_URL": host,
             "LANGUAGES": languages,
             "DEFAULT_LANGUAGE": default,
+            **FILES_ENV,
         }
         container = run_detached(frontend_runtime, env)
         status, body = wait_http(container, "/config.json")
@@ -50,7 +52,9 @@ def test_probe_DM_26_frontend_config_is_runtime_not_build_arg(
     }
 
 
-@pytest.mark.parametrize("missing", ["API_BASE_URL", "LANGUAGES", "DEFAULT_LANGUAGE"])
+@pytest.mark.parametrize(
+    "missing", ["API_BASE_URL", "LANGUAGES", "DEFAULT_LANGUAGE", *FILES_ENV]
+)
 def test_frontend_without_a_variable_does_not_start(
     frontend_runtime: str, missing: str
 ) -> None:

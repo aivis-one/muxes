@@ -1,0 +1,252 @@
+# From VELO2026-app/velo@d69f121: docker-compose.storage.yml
+#
+# The stack `muxes-storage` of primer.yaml: the tracks of the parties. Not
+# `persistent`: they are in no backup, and `destroy` and `reinstall` take the
+# volume away. The machine names the project, the volume and the networks; values
+# come through `--env-file`, ${VAR:?}.
+#
+#   muxes-storage       the server, RustFS. No port on the host, no route: a
+#                       browser comes to it through the frontend's nginx.
+#   muxes-storage-init  the job of this stack (primer.yaml `jobs`): the bucket,
+#                       its privacy, its lifecycle and the service key, from
+#                       backend/app/core/storage_registry.yaml, on every rollout
+#                       that changes the entry; run again, it changes nothing.
+#                       Nothing depends on it. With `--check` (the verb
+#                       `storage-check`) it only reads and reports.
+#
+# The LOGIN of the storage's root is a constant of the product, not a value of a
+# server: the service keys belong to the root that made them, and a root with
+# another login does not see them. Only its SECRET is minted. The job writes the
+# login into an address, so it stays lower-case letters, digits and hyphens.
+x-storage-root-login: &root-login muxes-storage-root
+
+services:
+  muxes-storage:
+    image: rustfs/rustfs:1.0.1@sha256:1803faef57627e2d9c2e7d89d655d712ddded5389040054987163043fecb6a3c
+    environment:
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_VOLUMES: /data
+      RUSTFS_CONSOLE_ENABLE: "false"
+      # At its start it asks version.rustfs.com for a newer version. This is its
+      # own switch by the name, and 1.0.1 asks all the same (measured): what
+      # stops it is that a server has no way out.
+      RUSTFS_CHECK_UPDATES: "false"
+      RUSTFS_ACCESS_KEY: *root-login
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?}
+    volumes:
+      - music:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:9000/health > /dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    restart: unless-stopped
+
+  muxes-storage-init:
+    image: rustfs/rc:v0.1.36@sha256:ab024bfebee49a750ce886b4c70963ccd9ddaa03f491704a90710641d7a26699
+    # Read by the machine: what it brings up, healthy, before it runs the
+    # job (contract 3 rule 24). Without it the job would run first.
+    depends_on:
+      muxes-storage: { condition: service_healthy }
+    environment:
+      RUSTFS_ACCESS_KEY: *root-login
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?}
+      STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY:?}
+    volumes:
+      # The registry, read-only: the job holds no list of its own.
+      - ./backend/app/core/storage_registry.yaml:/registry.yaml:ro
+    restart: "no"
+    # KNOWN CEILING: the backend key's secret is in argv while the job runs.
+    #   1. Mechanism: `rc admin service-account create` / `update` (v0.1.36)
+    #      take the secret only as a command-line argument -- there is no
+    #      file, stdin or environment form. For the second or two the job
+    #      runs, the secret of the backend key is in the argv of an `rc`
+    #      process, and /proc/<pid>/cmdline is readable by any local user of
+    #      the host. The ROOT key does not have this problem: it reaches rc
+    #      through RC_HOST_local, an environment variable.
+    #   2. Status: acknowledged by design.
+    #   3. Card: none -- there is nothing to change here until rc offers
+    #      another channel.
+    #   4. Trigger: an rc release whose `rc admin service-account
+    #      update --help` lists a secret-from-file, -stdin or -env option.
+    #   5. Fix: pass the secret through that option and move the pinned rc
+    #      tag and digest above.
+    #   6. Rejected: calling the RustFS admin API with curl (it would mean
+    #      re-implementing the admin request encryption, and curl's argv shows
+    #      the secret just the same); running the job less often (running it
+    #      on every update is what makes rotation and reinstall work).
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -eu
+        # rc keeps its state under $$HOME; the image's user may have no writable home.
+        export HOME=/tmp
+        say() { echo "muxes-storage-init: $$*"; }
+        # The mode is an argument, not a variable: a verb of the machine runs
+        # this service with arguments and no environment of its own. No
+        # argument -- apply; exactly `--check` -- read only; anything else,
+        # an empty argument and a second argument included, is refused before
+        # the storage is touched.
+        case "$$#:$${1-}" in
+          0:) mode=apply ;;
+          1:--check) mode=check ;;
+          *) say "unknown arguments ($$# of them: '$$*') -- only --check is accepted; nothing was touched"; exit 2 ;;
+        esac
+
+        # REFUSE ON AN EMPTY ROOT SECRET, BEFORE TOUCHING ANYTHING: a bucket
+        # made with the root key and a service key made from an empty secret
+        # would leave the storage half-built and the backend holding a key
+        # that does not exist. The root LOGIN is the constant at the top of
+        # this file.
+        if [ -z "$${RUSTFS_SECRET_KEY:-}" ]; then
+          say "the root secret is empty -- nothing was touched"
+          exit 1
+        fi
+        reg=/tmp/registry.json
+        yq -o=json '.' /registry.yaml > "$$reg"
+        keys=$$(jq -r '.service_keys | keys[]' "$$reg")
+        bases=$$(jq -r '.buckets | keys[]' "$$reg")
+        if [ -z "$$keys" ] || [ -z "$$bases" ]; then
+          say "the registry names no buckets or no service keys -- nothing was touched"
+          exit 1
+        fi
+        for key in $$keys; do
+          env_name=$$(jq -r --arg k "$$key" '.service_keys[$$k].secret_env' "$$reg")
+          if [ -z "$$(printenv "$$env_name" || true)" ]; then
+            say "$$env_name (the secret of service key $$key) is empty -- nothing was touched"
+            exit 1
+          fi
+        done
+
+        # The root key reaches rc through the environment, never through argv.
+        export RC_HOST_local="http://$${RUSTFS_ACCESS_KEY}:$${RUSTFS_SECRET_KEY}@muxes-storage:9000"
+
+        # The lifecycle document a bucket must carry, canonical (sorted, compact):
+        # what `rc ilm rule import` is given in apply mode and what `rc ilm rule
+        # export` must give back in check mode. ONE builder for both.
+        want_rules() {
+          jq -cnS --argjson d "$$1" \
+            'if $$d == null then {rules: []}
+             else {rules: [{id: "muxes-expire", status: "Enabled", expiration: {days: $$d}}]} end'
+        }
+        have_rules() {
+          rc --json ilm rule export "local/$$1" > /tmp/rules.json || return 1
+          jq -cS '{rules: (.rules // [])}' /tmp/rules.json
+        }
+        # The policy of one service key: its actions over every registry bucket,
+        # nothing else.
+        policy_of() {
+          jq -c --arg k "$$1" \
+            '{Version: "2012-10-17", Statement: [{Effect: "Allow",
+              Action: .service_keys[$$k].actions,
+              Resource: [.buckets | keys[]
+                         | ("arn:aws:s3:::" + .), ("arn:aws:s3:::" + . + "/*")]}]}' "$$reg"
+        }
+
+        if [ "$$mode" = apply ]; then
+          # What was already there, so the summary can say what this run CREATED.
+          rc --json ls local > /tmp/buckets.json
+          jq -r '.items[].key | rtrimstr("/")' /tmp/buckets.json > /tmp/bucket-names
+          n=0; new=0; updated=0; created=0
+          for base in $$bases; do
+            days=$$(jq -c --arg b "$$base" '.buckets[$$b].expire_days' "$$reg")
+            for b in "$$base"; do
+              grep -qx "$$b" /tmp/bucket-names || new=$$((new + 1))
+              rc mb -p "local/$$b" > /dev/null
+              # Private, stated rather than assumed: also resets a bucket somebody
+              # opened by hand.
+              rc anonymous set private "local/$$b" > /dev/null
+              if [ "$$days" = null ]; then
+                # No rule wanted: drop whatever is there (a hand-made rule
+                # included). `remove --all` is not run on a bucket with no rules.
+                if [ "$$(have_rules "$$b")" != '{"rules":[]}' ]; then
+                  rc ilm rule remove "local/$$b" --all > /dev/null
+                fi
+              else
+                # import REPLACES the whole configuration, so a rerun leaves one
+                # rule, not one more (`rule add` appends a rule per run).
+                want_rules "$$days" > /tmp/lifecycle.json
+                rc ilm rule import "local/$$b" /tmp/lifecycle.json > /dev/null
+              fi
+              n=$$((n + 1))
+            done
+          done
+
+          # Every registry key gets its CURRENT secret and policy on every run:
+          # a reinstall, a new minted secret and a new bucket in the registry
+          # all reach the storage this way. Output goes to /dev/null --
+          # `create` prints the secret it was given.
+          for key in $$keys; do
+            env_name=$$(jq -r --arg k "$$key" '.service_keys[$$k].secret_env' "$$reg")
+            policy_of "$$key" > /tmp/policy.json
+            if rc admin service-account info local "$$key" > /dev/null 2>&1; then
+              rc admin service-account update local "$$key" \
+                --secret-key "$$(printenv "$$env_name")" --policy /tmp/policy.json > /dev/null
+              updated=$$((updated + 1))
+            else
+              rc admin service-account create local "$$key" "$$(printenv "$$env_name")" \
+                --policy /tmp/policy.json > /dev/null
+              created=$$((created + 1))
+            fi
+          done
+          # Any other service key of the root user is removed: a key that is not
+          # in the registry is a key nobody is meant to hold.
+          rc --json admin service-account ls local > /tmp/accounts.json
+          for have in $$(jq -r '.accounts[].accessKey' /tmp/accounts.json); do
+            if ! jq -e --arg k "$$have" '.service_keys | has($$k)' "$$reg" > /dev/null; then
+              rc admin service-account rm local "$$have" > /dev/null
+              say "removed service key '$$have' -- it is not in the registry"
+            fi
+          done
+          say "OK -- $$n buckets ($$new created now), service keys: $$updated found and updated, $$created created -- all match the registry"
+          exit 0
+        fi
+
+        # ---- check mode: read only, one line per finding, exit 1 on any failure ----
+        fail=0
+        rc --json ls local > /tmp/buckets.json
+        jq -r '.items[].key | rtrimstr("/")' /tmp/buckets.json > /tmp/bucket-names
+        missing=0; rules_bad=0; open_bad=0; expected=""
+        for base in $$bases; do
+          days=$$(jq -c --arg b "$$base" '.buckets[$$b].expire_days' "$$reg")
+          want=$$(want_rules "$$days")
+          for b in "$$base"; do
+            expected="$$expected $$b"
+            if ! grep -qx "$$b" /tmp/bucket-names; then
+              echo "✗ bucket '$$b' is missing"; missing=$$((missing + 1)); continue
+            fi
+            if ! have=$$(have_rules "$$b"); then
+              echo "✗ bucket '$$b': lifecycle rules could not be read"; rules_bad=$$((rules_bad + 1))
+            elif [ "$$have" != "$$want" ]; then
+              echo "✗ bucket '$$b': lifecycle is $$have, the registry wants $$want"; rules_bad=$$((rules_bad + 1))
+            fi
+            rc --json anonymous get "local/$$b" > /tmp/anon.json
+            if [ "$$(jq -r '.permission' /tmp/anon.json)" != private ]; then
+              echo "✗ bucket '$$b' is not private"; open_bad=$$((open_bad + 1))
+            fi
+          done
+        done
+        nexp=$$(echo "$$expected" | wc -w)
+        [ "$$missing" -eq 0 ] && echo "✓ buckets: all $$nexp registry buckets exist" || fail=1
+        [ "$$rules_bad" -eq 0 ] && echo "✓ lifecycle: every bucket carries exactly its registry rule" || fail=1
+        [ "$$open_bad" -eq 0 ] && echo "✓ privacy: every bucket is private" || fail=1
+        while read -r b; do
+          case " $$expected " in *" $$b "*) ;; *) echo "ℹ bucket '$$b' is not in the registry (left as it is)" ;; esac
+        done < /tmp/bucket-names
+        rc --json admin service-account ls local > /tmp/accounts.json
+        jq -r '.accounts[].accessKey' /tmp/accounts.json | sort > /tmp/keys-have
+        echo "$$keys" | tr ' ' '\n' | sed '/^$$/d' | sort > /tmp/keys-want
+        if cmp -s /tmp/keys-have /tmp/keys-want; then
+          echo "✓ service keys: exactly the registry list ($$(echo $$keys))"
+        else
+          echo "✗ service keys: the storage has [$$(echo $$(cat /tmp/keys-have))], the registry lists [$$(echo $$keys)]"
+          fail=1
+        fi
+        exit "$$fail"
+      # $0 of the script above; the arguments of `compose run` follow it.
+      - muxes-storage-init
+
+volumes:
+  music: {}

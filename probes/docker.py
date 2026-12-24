@@ -15,6 +15,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 LABEL = "pridem.probe=DM-26"
 
+# What the frontend needs for the domain of the tracks; no storage is there.
+FILES_ENV = {
+    "DOMAIN_FRONTEND": "page.probe.test",
+    "DOMAIN_FILES": "files.probe.test",
+    "STORAGE_ADDRESS": "storage.probe.test:9000",
+}
+
 
 def docker(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
     """Run ``docker args``; with ``check`` a non-zero exit raises with output."""

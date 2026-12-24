@@ -185,8 +185,21 @@ def query_scalar(url: str, statement: str) -> object:
     return asyncio.run(run())
 
 
-def settings_for(database_url: str, redis_url: str) -> Settings:
-    """Settings of a test app on the given database and Redis."""
+FILES_URL = "https://files.example.test"
+STORAGE_SECRET = "invented-secret-of-the-storage-000000001"  # noqa: S105
+# What the application needs of the storage; nothing answers at the address.
+STORAGE_ENV = {
+    "STORAGE_ENDPOINT": f"http://127.0.0.1:{UNREACHABLE_PORT}",
+    "STORAGE_PUBLIC_URL": FILES_URL,
+    "STORAGE_SECRET_KEY": STORAGE_SECRET,
+}
+
+
+def settings_for(
+    database_url: str, redis_url: str, storage: str | None = None
+) -> Settings:
+    """Settings of a test app on the given database and Redis; the storage is
+    down unless a test names an address."""
     return Settings.model_validate(
         {
             "EDITION": "core",
@@ -194,6 +207,8 @@ def settings_for(database_url: str, redis_url: str) -> Settings:
             "PRIMER_COMMIT": COMMIT,
             "DATABASE_URL": database_url,
             "REDIS_URL": redis_url,
+            **STORAGE_ENV,
+            **({"STORAGE_ENDPOINT": storage} if storage is not None else {}),
         }
     )
 

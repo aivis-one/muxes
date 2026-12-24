@@ -125,7 +125,18 @@ jobs:
           done
       - name: The brand at its pinned commit
         run: .venv/bin/python ci/clone_packages.py "$RUNNER_TEMP/packages" >> "$GITHUB_ENV"
-      - name: Probes of the built images
+      - name: The machine at its pinned commit, for the config of its nginx
+        # Its own recipe, in its own environment (the job `check` has the same).
+        run: |
+          git clone https://github.com/inzoddwetrust/primer.git "$RUNNER_TEMP/pridem"
+          cd "$RUNNER_TEMP/pridem"
+          git checkout --detach "$PRIDEM_COMMIT"
+          test "$(git rev-parse HEAD)" = "$PRIDEM_COMMIT"
+          python -m venv .venv
+          .venv/bin/pip install --no-index --find-links wheels/ --require-hashes -r requirements.lock
+          .venv/bin/pip install --no-deps -e .
+          echo "PRIDEM_PYTHON=$RUNNER_TEMP/pridem/.venv/bin/python" >> "$GITHUB_ENV"
+      - name: Probes of the built images and of the way of a track
         run: .venv/bin/python -m pytest probes -v -p no:cacheprovider
 
   check:
@@ -152,7 +163,7 @@ jobs:
         run: |
           ruff check ci
           ruff format --check ci
-          mypy --strict --disallow-any-explicit ci/check_primer_yaml.py ci/check_image_pins.py ci/check_names.py ci/clone_packages.py
+          mypy --strict --disallow-any-explicit ci/check_primer_yaml.py ci/check_image_pins.py ci/check_names.py ci/clone_packages.py ci/render_edge.py
       - name: Selftest of the checks
         run: |
           python ci/check_primer_yaml.py primer.yaml --selftest

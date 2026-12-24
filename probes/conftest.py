@@ -4,6 +4,7 @@ from collections.abc import Iterator
 
 import pytest
 
+from probes.chain import Chain
 from probes.docker import build, docker, remove_labelled
 
 RELEASE = "v0.0.0-probe"
@@ -42,3 +43,18 @@ def backend_test(daemon: None) -> str:
 @pytest.fixture(scope="session")
 def frontend_runtime(daemon: None) -> str:
     return _built("frontend", FRONTEND_RUNTIME, "runtime", BUILD_ARGS)
+
+
+@pytest.fixture(scope="session")
+def chain(
+    backend_runtime: str,
+    frontend_runtime: str,
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Iterator[Chain]:
+    """The way of a track through both proxies of a server (probes/chain.py)."""
+    made = Chain(tmp_path_factory.mktemp("chain"), backend_runtime, frontend_runtime)
+    try:
+        made.up()
+        yield made
+    finally:
+        made.down()

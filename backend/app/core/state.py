@@ -14,6 +14,7 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.config import Settings
+from app.core.storage import Storage
 
 
 @dataclass(frozen=True)
@@ -24,6 +25,7 @@ class Core:
     engine: AsyncEngine
     sessions: async_sessionmaker[AsyncSession]
     redis: Redis
+    storage: Storage
 
 
 def install(app: FastAPI, core: Core) -> None:

@@ -1,0 +1,330 @@
+"""The way of a track on a server: the storage, the application, the frontend's
+nginx and the machine's nginx in front, stood up in docker.
+
+The stacks are the product's own compose files on the images the session built;
+the networks and the names on them are the machine's: the frontend is
+``muxes-frontend`` on the network of the edge, the storage is
+``muxes-storage-muxes-storage`` on the network of its point, which only the
+services that name ``STORAGE_ADDRESS`` join. The config and the image of the
+nginx in front are the machine's (``ci/render_edge.py``). The certificate is
+made for the run and trusted by the probe alone.
+"""
+
+import http.client
+import json
+import os
+import socket
+import ssl
+import subprocess
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from uuid import UUID
+
+from probes.docker import LABEL, ROOT, docker
+
+FRONTEND = "muxes.test"
+API = "api.muxes.test"
+FILES = "files.muxes.test"
+
+EDGE_NETWORK = "muxes-probe-edge"
+POINT_NETWORK = "muxes-probe-point"
+OUT_NETWORK = "muxes-probe-out"
+EDGE = "muxes-probe-nginx"
+PRODUCT = "muxes-probe-product"
+STORAGE = "muxes-probe-storage"
+POINT = "muxes-storage-muxes-storage"
+
+STACK_ENV = {
+    "POSTGRES_PASSWORD": "probe-stand-in-postgres",
+    "REDIS_PASSWORD": "probe-stand-in-redis",
+    "EDITION": "core",
+    "API_BASE_URL": API,
+    "LANGUAGES": "ru",
+    "DEFAULT_LANGUAGE": "ru",
+    "DOMAIN_FRONTEND": FRONTEND,
+    "DOMAIN_FILES": FILES,
+    "STORAGE_ADDRESS": f"{POINT}:9000",
+    # 40 characters each, as the machine mints them
+    "STORAGE_SECRET_KEY": "probe-stand-in-of-the-backends-key-00001",
+    "RUSTFS_SECRET_KEY": "probe-stand-in-of-the-storages-root-0001",
+}
+
+PASSPORT = f"""\
+schema: 1
+version: 1
+server: {{ name: muxes-probe, role: test, os: ubuntu-24.04 }}
+edition: core
+languages: [ru]
+default_language: ru
+product: {{ repo: "git@github.com:aivis-one/muxes.git", ref: main }}
+domains: {{ frontend: {FRONTEND}, api: {API}, files: {FILES} }}
+access: {{ mode: deploy-keys }}
+asked: {{}}
+params: {{}}
+policies:
+  ssl: letsencrypt
+  host: {{ swap: 4G }}
+  gc: {{ keep_releases: 2, builder_cache_budget: 3G, journal_budget: 200M }}
+  backup: {{ enabled: true }}
+  timers: {{ gc: daily }}
+packages:
+  skin:
+    repo: "git@github.com:aivis-one/muxes-brand.git"
+    version: 0.1.0
+    subpath: skin
+  texts:
+    repo: "git@github.com:aivis-one/muxes-brand.git"
+    version: 0.1.0
+    subpath: texts
+cloud: {{}}
+"""
+
+
+@dataclass(frozen=True)
+class Answer:
+    """What came back: the status, every header, the body."""
+
+    status: int
+    headers: list[tuple[str, str]]
+    body: bytes
+
+    def all(self, name: str) -> list[str]:
+        """Every value of the header ``name``: two of one are seen as two."""
+        return [value for key, value in self.headers if key.lower() == name]
+
+
+class _To(http.client.HTTPSConnection):
+    """https to ``host`` at ``address``: the name and the certificate are the
+    host's, as a browser has them, and no DNS is asked."""
+
+    def __init__(self, host: str, address: tuple[str, int], trust: Path) -> None:
+        self._tls = ssl.create_default_context(cafile=str(trust))
+        super().__init__(host, timeout=60, context=self._tls)
+        self._address = address
+
+    def connect(self) -> None:
+        plain = socket.create_connection(self._address, timeout=60)
+        self.sock = self._tls.wrap_socket(plain, server_hostname=self.host)
+
+
+def ask(
+    address: tuple[str, int],
+    trust: Path,
+    method: str,
+    url: str,
+    headers: dict[str, str] | None = None,
+) -> Answer:
+    """One request to an ``https://`` address, by the nginx at ``address``."""
+    host, _, path = url.removeprefix("https://").partition("/")
+    connection = _To(host, address, trust)
+    try:
+        connection.request(method, f"/{path}", headers=headers or {})
+        got = connection.getresponse()
+        return Answer(got.status, got.getheaders(), got.read())
+    finally:
+        connection.close()
+
+
+def certificate(at: Path) -> None:
+    """``fullchain.pem`` and ``privkey.pem`` of the three domains, for a day."""
+    names = ",".join(f"DNS:{name}" for name in (FRONTEND, API, FILES))
+    asked = ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1"]
+    files = ("-keyout", str(at / "privkey.pem"), "-out", str(at / "fullchain.pem"))
+    subject = ("-subj", f"/CN={FRONTEND}", "-addext", f"subjectAltName={names}")
+    subprocess.run([*asked, *subject, *files], check=True, capture_output=True)
+
+
+def edge_config(at: Path) -> tuple[str, str]:
+    """The image and the config of the machine's nginx, by the machine."""
+    passport = at / "passport.yaml"
+    passport.write_text(PASSPORT, encoding="utf-8")
+    script, product = ROOT / "ci" / "render_edge.py", ROOT / "primer.yaml"
+    done = subprocess.run(
+        [os.environ["PRIDEM_PYTHON"], str(script), str(product), str(passport)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    said = json.loads(done.stdout)
+    return str(said["image"]), str(said["config"])
+
+
+class Chain:
+    """The way, stood up; what a probe does with it."""
+
+    def __init__(self, at: Path, backend: str, frontend: str) -> None:
+        self._at = at
+        self._env = at / "stack.env"
+        self._images = {"app": backend, "frontend": frontend}
+        self._address = ("", 0)
+
+    # -- standing it up --------------------------------------------------------
+
+    def _compose(self, project: str, *args: str, check: bool = True) -> str:
+        file = {
+            PRODUCT: "docker-compose.yml",
+            STORAGE: "docker-compose.storage.yml",
+        }[project]
+        done = docker(
+            *("compose", "-p", project, "--env-file", str(self._env)),
+            *("-f", str(ROOT / file), "-f", str(self._at / f"{project}.json")),
+            *args,
+            check=check,
+        )
+        return done.stdout + done.stderr
+
+    def _overrides(self) -> None:
+        """What the machine adds to a compose file: images, names, networks."""
+
+        def joined(name: str, *aliases: str) -> dict[str, object]:
+            return {name: {"aliases": list(aliases)} if aliases else None}
+
+        own: dict[str, object] = {"default": None}
+        point = joined("point")
+        served = "uvicorn --factory probes.storage_app:create --host 0.0.0.0"
+        log = "--port 8000 --log-config logging.json --proxy-headers"
+        app = {
+            "image": self._images["app"],
+            "pull_policy": "never",
+            "volumes": [f"{ROOT / 'probes'}:/probe/probes:ro"],
+            "environment": {"PYTHONPATH": "/app:/probe"},
+            "command": f"{served} {log}".split(),
+            "networks": own | point | joined("edge", "muxes-app"),
+        }
+        frontend = {
+            "image": self._images["frontend"],
+            "pull_policy": "never",
+            "networks": own | point | joined("edge", "muxes-frontend"),
+        }
+        networks = {
+            "point": {"name": POINT_NETWORK, "external": True},
+            "edge": {"name": EDGE_NETWORK, "external": True},
+        }
+        product = {
+            "services": {"app": app, "frontend": frontend},
+            "networks": networks,
+        }
+        storage = {
+            "services": {"muxes-storage": {"networks": own | joined("point", POINT)}},
+            "networks": {"point": networks["point"]},
+        }
+        for project, body in ((PRODUCT, product), (STORAGE, storage)):
+            (self._at / f"{project}.json").write_text(json.dumps(body))
+
+    def up(self) -> None:
+        self._env.write_text("".join(f"{k}={v}\n" for k, v in STACK_ENV.items()))
+        self._overrides()
+        for name in (EDGE_NETWORK, POINT_NETWORK):
+            docker("network", "create", "--internal", "--label", LABEL, name)
+        docker("network", "create", "--label", LABEL, OUT_NETWORK)
+        self.start_storage()
+        self.prepare()
+        self._compose(PRODUCT, "up", "-d", "--wait", "postgres", "redis")
+        migrate = ("python", "-m", "alembic", "upgrade", "head")
+        self._compose(PRODUCT, "run", "--rm", "--no-deps", "app", *migrate)
+        self._compose(PRODUCT, "up", "-d", "--no-build", "--wait")
+        self._edge()
+
+    def _edge(self) -> None:
+        certs, conf = self._at / "certs", self._at / "conf"
+        certs.mkdir()
+        conf.mkdir()
+        certificate(certs)
+        image, config = edge_config(self._at)
+        (conf / "pridem.conf").write_text(config, encoding="utf-8")
+        docker(
+            *("create", "--name", EDGE, "--label", LABEL, "--network", OUT_NETWORK),
+            *("-p", "127.0.0.1::443", "-v", f"{certs}:/etc/pridem/certs:ro"),
+            *("-v", f"{conf}:/etc/nginx/conf.d:ro", image),
+        )
+        docker("network", "connect", EDGE_NETWORK, EDGE)
+        docker("start", EDGE)
+        published = docker("port", EDGE, "443/tcp").stdout.split()[0]
+        host, _, port = published.rpartition(":")
+        self._address = (host, int(port))
+        self._answers()
+
+    def _answers(self) -> None:
+        """Wait for the page and the application through the nginx in front."""
+        deadline = time.monotonic() + 30
+        while True:
+            try:
+                page = self.ask("GET", f"https://{FRONTEND}/").status
+                api = self.ask("GET", f"https://{API}/no/such").status
+                said = f"page {page}, api {api}"
+            except OSError as error:  # nginx is not up yet
+                said = str(error)
+            if said == "page 200, api 404":
+                return
+            assert time.monotonic() < deadline, said
+            time.sleep(0.5)
+
+    def down(self) -> None:
+        """Everything the chain made, whatever of it there is."""
+        docker("rm", "-f", "-v", EDGE, check=False)
+        for project in (PRODUCT, STORAGE):
+            if (self._at / f"{project}.json").exists():
+                self._compose(project, "down", "-v", "--remove-orphans", check=False)
+        for name in (EDGE_NETWORK, POINT_NETWORK, OUT_NETWORK):
+            docker("network", "rm", name, check=False)
+
+    # -- the storage -----------------------------------------------------------
+
+    def start_storage(self) -> None:
+        self._compose(STORAGE, "up", "-d", "--wait", "muxes-storage")
+
+    def stop_storage(self) -> None:
+        self._compose(STORAGE, "stop", "muxes-storage")
+
+    def prepare(self, *args: str, key: str | None = None) -> str:
+        """The job, as the machine runs it; what it said. ``key`` -- another
+        secret of the backend's key, as a server that minted a new one."""
+        env = () if key is None else ("-e", f"STORAGE_SECRET_KEY={key}")
+        name = "muxes-storage-init"
+        return self._compose(STORAGE, "run", "--rm", *env, name, *args)
+
+    def prepare_fails(self, *args: str) -> bool:
+        try:
+            self.prepare(*args)
+        except RuntimeError:
+            return True
+        return False
+
+    def by_root(self, command: str) -> None:
+        """A command of ``rc`` by the storage's root: what a hand could do."""
+        secret = STACK_ENV["RUSTFS_SECRET_KEY"]
+        login = f"http://muxes-storage-root:{secret}@muxes-storage:9000"
+        run = ("run", "--rm", "-e", f"RC_HOST_local={login}", "-e", "HOME=/tmp")
+        name = "muxes-storage-init"
+        self._compose(STORAGE, *run, "--entrypoint", "/bin/sh", name, "-c", command)
+
+    # -- requests --------------------------------------------------------------
+
+    def ask(
+        self, method: str, url: str, headers: dict[str, str] | None = None
+    ) -> Answer:
+        trust = self._at / "certs" / "fullchain.pem"
+        return ask(self._address, trust, method, url, headers)
+
+    def app(self, method: str, party: UUID, track: UUID, query: str = "") -> object:
+        """The application's word on a track, by its domain."""
+        got = self.ask(method, f"https://{API}/probe/{party}/{track}?{query}")
+        assert got.status in (200, 503), (got.status, got.body)
+        return json.loads(got.body)
+
+    def put(self, party: UUID, track: UUID, size: int) -> None:
+        assert self.app("PUT", party, track, f"size={size}") is None
+
+    def link(self, party: UUID, track: UUID, seconds: int = 600) -> str:
+        return str(self.app("POST", party, track, f"seconds={seconds}"))
+
+    # -- the logs --------------------------------------------------------------
+
+    def log(self, service: str) -> str:
+        """All ``app``, ``frontend`` or ``edge`` wrote since it started."""
+        if service == "edge":
+            done = docker("logs", EDGE)
+            return done.stdout + done.stderr
+        return self._compose(PRODUCT, "logs", "--no-color", service)

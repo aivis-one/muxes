@@ -11,6 +11,10 @@ services:
       DATABASE_URL: postgresql+asyncpg://muxes:${POSTGRES_PASSWORD:?}@postgres:5432/muxes
       REDIS_URL: redis://:${REDIS_PASSWORD:?}@redis:6379/0
       EDITION: ${EDITION:?}
+      # The point of the stack muxes-storage, and the domain a browser reads it by.
+      STORAGE_ENDPOINT: http://${STORAGE_ADDRESS:?}
+      STORAGE_PUBLIC_URL: https://${DOMAIN_FILES:?}
+      STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY:?}
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
@@ -28,6 +32,9 @@ services:
       target: runtime
     environment:
       API_BASE_URL: ${API_BASE_URL:?}
+      DOMAIN_FRONTEND: ${DOMAIN_FRONTEND:?}
+      DOMAIN_FILES: ${DOMAIN_FILES:?}
+      STORAGE_ADDRESS: ${STORAGE_ADDRESS:?}
       LANGUAGES: ${LANGUAGES:?}
       DEFAULT_LANGUAGE: ${DEFAULT_LANGUAGE:?}
     healthcheck:

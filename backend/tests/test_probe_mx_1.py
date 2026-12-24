@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from app.core.database import ALEMBIC_INI
 from app.main import create_app
 from tests.conftest import (
+    STORAGE_ENV,
     alembic_config,
     client_for,
     execute,
@@ -74,6 +75,7 @@ def test_probe_MX_1_errors_are_of_one_form(
         "PRIMER_COMMIT": "0" * 40,
         "DATABASE_URL": migrated_db,
         "REDIS_URL": redis_url,
+        **STORAGE_ENV,
     }
     for name, value in values.items():
         monkeypatch.setenv(name, value)

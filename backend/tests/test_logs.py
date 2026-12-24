@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 
 from app.core.database import script_head
 from primer_report import FAILED_EVENT, JsonFormatter
-from tests.conftest import BACKEND, COMMIT, RELEASE
+from tests.conftest import BACKEND, COMMIT, RELEASE, STORAGE_ENV
 from tests.failing import FAILING_FACTORY, FAILING_MESSAGE, FAILING_PATH
 
 # Protocol 9.4, written out here and not imported from primer_report.
@@ -61,6 +61,7 @@ def _serve_and_log(
         EDITION="core",
         PRIMER_RELEASE=RELEASE,
         PRIMER_COMMIT=COMMIT,
+        **STORAGE_ENV,
     )
     proc = subprocess.Popen(
         [

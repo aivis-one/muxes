@@ -1,6 +1,7 @@
 # Rendered by the nginx image's entrypoint when the container starts
-# (/etc/nginx/templates -> /etc/nginx/conf.d), with API_BASE_URL, LANGUAGES
-# and DEFAULT_LANGUAGE only (NGINX_ENVSUBST_FILTER in the Dockerfile).
+# (/etc/nginx/templates -> /etc/nginx/conf.d), with API_BASE_URL, LANGUAGES,
+# DEFAULT_LANGUAGE, DOMAIN_FRONTEND, DOMAIN_FILES and STORAGE_ADDRESS only
+# (NGINX_ENVSUBST_FILTER in the Dockerfile).
 # API_BASE_URL is the API host (contract 3 rule 18); the page gets the origin,
 # the scheme added here. LANGUAGES -- the instance's languages, codes by commas
 # in the passport's order -- and DEFAULT_LANGUAGE, one of them (protocol
@@ -15,14 +16,22 @@
 # shared dictionary primer -- an empty skin.css and {} when no package is
 # mounted: the page keeps its built-in theme and texts. The module is loaded
 # in nginx.conf (load_module, the Dockerfile).
+#
+# Two servers: the page, and the tracks on the domain `files` (below).
+#
+# THE LOG. A signed link is a secret, and it comes to either server: to `files`
+# as it must, to the page when somebody opens it on the wrong domain. The log of
+# both has the path without the query, and no Referer: a link may stand there too.
+log_format no_query '$remote_addr [$time_local] $host "$request_method $uri" $status $body_bytes_sent upstream=$upstream_status';
 
 # Two answers, a few kilobytes each; the zone lives as long as the container.
 js_shared_dict_zone zone=primer:1m;
 
 server {
-    listen 80;
+    listen 80 default_server;
     server_name _;
     root /usr/share/nginx/html;
+    access_log /var/log/nginx/access.log no_query;
 
     js_import primer from /usr/local/lib/primer/package.js;
 
@@ -59,9 +68,62 @@ server {
         try_files $uri =404;
     }
 
-    # Every other path is a route of the single-page app.
+    # Every other path is a route of the single-page app. What the page loads
+    # is told the page's origin, not its address: a signed link opened here
+    # would go into the Referer of every request after it.
     location / {
         add_header Cache-Control "no-cache" always;
+        add_header Referrer-Policy "strict-origin" always;
         try_files $uri /index.html;
+    }
+}
+
+# The tracks: a signed link of the storage, read by the page (backend:
+# app/core/storage.py). GET of `/music/<party>/<track>` alone, two UUIDs; nothing
+# else reaches the storage. It is the storage that judges the signature, made for
+# this host: the host goes on as it is.
+server {
+    listen 80;
+    server_name ${DOMAIN_FILES};
+    access_log /var/log/nginx/access.log no_query;
+    # A line of the error log has the whole request, the signature with it, so
+    # none is written of a request: that the storage failed is in the line of
+    # the access log -- the status and `upstream=`.
+    error_log /var/log/nginx/error.log emerg;
+
+    # The storage is looked up at each request: this container starts and serves
+    # the page without it.
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    resolver_timeout 5s;
+
+    # On every answer, a refusal too: without it the page is told of a network
+    # error and cannot tell an expired link (403) from a fallen storage (502).
+    add_header Access-Control-Allow-Origin "https://${DOMAIN_FRONTEND}" always;
+    # The page holds a track in its memory; no copy stays on the disk.
+    add_header Cache-Control "no-store" always;
+
+    location / {
+        return 404;
+    }
+
+    location ~ "^/music/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$" {
+        if ($request_method != GET) {
+            return 405;
+        }
+        set $storage http://${STORAGE_ADDRESS};
+        proxy_pass $storage;
+        proxy_http_version 1.1;
+        proxy_connect_timeout 5s;
+        proxy_set_header Connection "";
+        proxy_set_header Host ${DOMAIN_FILES};
+        proxy_set_header Authorization "";
+        proxy_set_header Cookie "";
+        # The header above is the one answer to "whose page": two of them, and
+        # Chrome takes neither.
+        proxy_hide_header Access-Control-Allow-Origin;
+        proxy_hide_header Access-Control-Allow-Credentials;
+        # A track is passed on through memory: a screen that reads slowly holds
+        # a connection to the storage, not a file on the disk of the server.
+        proxy_max_temp_file_size 0;
     }
 }

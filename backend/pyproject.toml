@@ -21,6 +21,8 @@ dependencies = [
     "pydantic>=2.12,<3.0",
     "pydantic-settings>=2.10,<3.0",
     "redis>=5.3,<6.0",
+    "aiobotocore>=3.9,<4.0",
+    "pyyaml>=6.0,<7.0",
 ]
 
 [project.optional-dependencies]
@@ -30,6 +32,7 @@ dev = [
     "httpx>=0.28,<1.0",
     "ruff>=0.17,<0.18",
     "mypy>=2.4,<2.5",
+    "types-PyYAML>=6.0,<7.0",
 ]
 
 [tool.ruff]
@@ -41,6 +44,9 @@ select = ["F", "E", "W", "I", "N", "UP", "B", "SIM", "RUF", "ASYNC", "S"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S603", "S607", "N802"]
+# The arguments of the S3 client have S3's own names.
+"app/core/storage.py" = ["N803"]
+"tests/test_storage.py" = ["N803", "S101"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["app", "primer_report"]
@@ -50,6 +56,11 @@ python_version = "3.12"
 strict = true
 disallow_any_explicit = true
 plugins = ["pydantic.mypy"]
+
+# No types of their own; app/core/storage.py says what it uses (class S3).
+[[tool.mypy.overrides]]
+module = ["aiobotocore.*", "botocore.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

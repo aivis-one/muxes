@@ -6,14 +6,16 @@ address that is not one, stops the start with its name. ``PRIMER_RELEASE`` and
 ``PRIMER_COMMIT`` are build arguments the image turns into its environment
 (contract 3 rule 19).
 
-``DATABASE_URL`` and ``REDIS_URL`` carry passwords: they are ``SecretStr``,
-shown as stars in every repr, and no error shows a value it was given
-(``hide_input_in_errors``): an error of one variable would otherwise print the
+``DATABASE_URL``, ``REDIS_URL`` and ``STORAGE_SECRET_KEY`` are secrets: they are
+``SecretStr``, shown as stars in every repr, and no error shows a value it was
+given (``hide_input_in_errors``): an error of one variable would otherwise print the
 tail of the others, a piece of a password in the log.
 
 There is no module-level instance: ``create_app`` builds one and hands it to
 the request through ``app.core.state``.
 """
+
+import re
 
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -52,6 +54,14 @@ def checked_redis_url(value: str) -> str:
     return value
 
 
+def checked_origin(name: str, scheme: str, value: str) -> str:
+    """``value`` if it is ``<scheme>://<host>`` and nothing more: no path, no
+    credentials. The refusal names the variable ``name``, never the value."""
+    if not re.fullmatch(rf"{scheme}://[A-Za-z0-9.-]+(:[0-9]+)?", value):
+        raise ValueError(f"{name} is not {scheme}://<host>")
+    return value
+
+
 class Settings(BaseSettings):
     """The environment of the app container."""
 
@@ -64,6 +74,13 @@ class Settings(BaseSettings):
     commit: str = Field(validation_alias="PRIMER_COMMIT", min_length=1)
     database_url: SecretStr = Field(validation_alias="DATABASE_URL", min_length=1)
     redis_url: SecretStr = Field(validation_alias="REDIS_URL", min_length=1)
+    # The storage of the tracks: where the backend reaches it, on the network
+    # of the box, and where a browser does, the domain `files`.
+    storage_endpoint: str = Field(validation_alias="STORAGE_ENDPOINT")
+    storage_public_url: str = Field(validation_alias="STORAGE_PUBLIC_URL")
+    storage_secret_key: SecretStr = Field(
+        validation_alias="STORAGE_SECRET_KEY", min_length=1
+    )
 
     @field_validator("edition")
     @classmethod
@@ -79,6 +96,16 @@ class Settings(BaseSettings):
     def _database_address(cls, value: SecretStr) -> SecretStr:
         checked_database_url(value.get_secret_value())
         return value
+
+    @field_validator("storage_endpoint")
+    @classmethod
+    def _storage_address(cls, value: str) -> str:
+        return checked_origin("STORAGE_ENDPOINT", "http", value)
+
+    @field_validator("storage_public_url")
+    @classmethod
+    def _files_address(cls, value: str) -> str:
+        return checked_origin("STORAGE_PUBLIC_URL", "https", value)
 
     @field_validator("redis_url")
     @classmethod

@@ -2,10 +2,12 @@
 """The ASGI application: ``uvicorn --factory app.main:create_app``.
 
 The factory builds the application's state -- settings, the database engine
-and its sessions, the Redis client (``app.core.state.Core``) -- puts it on
-the app, and returns the app inside the request-id middleware of
+and its sessions, the Redis client, the storage (``app.core.state.Core``) --
+puts it on the app, and returns the app inside the request-id middleware of
 ``primer_report`` (``PrimerReport.install``), not the ``FastAPI`` object.
-The lifespan disposes of the engine and closes Redis at the end.
+The lifespan opens the clients of the storage and closes them at the end, as it
+disposes of the engine and closes Redis. The storage is no check of ``/ready``:
+without it the application answers, and only what needs a track fails.
 """
 
 import logging
@@ -27,6 +29,7 @@ from app.core.database import (
 from app.core.errors import install_error_handlers
 from app.core.redis import REDIS, make_redis, ping
 from app.core.state import Core, install
+from app.core.storage import Storage
 from app.editions import EDITIONS
 from primer_report import Limits, PrimerReport, Seams
 
@@ -44,8 +47,13 @@ def create_app(settings: Settings | None = None) -> ASGIApp:
     settings = settings or Settings()
     engine = make_engine(settings.database_url.get_secret_value())
     redis = make_redis(settings.redis_url.get_secret_value())
+    storage = Storage(settings)
     core = Core(
-        settings=settings, engine=engine, sessions=make_sessions(engine), redis=redis
+        settings=settings,
+        engine=engine,
+        sessions=make_sessions(engine),
+        redis=redis,
+        storage=storage,
     )
     head = script_head()
 
@@ -61,7 +69,8 @@ def create_app(settings: Settings | None = None) -> ASGIApp:
             },
         )
         try:
-            yield
+            async with storage.opened():
+                yield
         finally:
             await engine.dispose()
             await redis.aclose()
