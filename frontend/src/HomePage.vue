@@ -1,12 +1,17 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { RouterView, useRoute, useRouter } from 'vue-router'
 import { refusal, signInAddress, signOut, whoIsIn, type Who } from './access'
+import { dropDraftsBut, keepAddress, takeAddress } from './kept'
 import type { Texts } from './texts'
 
-// The cabinet, or the way into it. There is one page yet, so whatever address it
-// was opened by, it is `/`; and the word of a refused sign-in is read once: a page
-// loaded again does not repeat it.
+// The cabinet, or the way into it, whatever the address: signed out, a person sees
+// the door where they are, and comes back there from Telegram. The word of a refused
+// sign-in is read once: a page loaded again does not repeat it.
 const props = defineProps<{ apiOrigin: string; texts: Texts }>()
+
+const route = useRoute()
+const router = useRouter()
 
 const who = ref<Who | null>(null)
 const refused = ref<keyof Texts | null>(refusal(window.location.hash))
@@ -22,8 +27,34 @@ async function look(): Promise<void> {
   const found = await whoIsIn(props.apiOrigin)
   // A cabinet already open is not closed by a network that blinked.
   if (mine === asked && !(found.state === 'failed' && who.value?.state === 'in')) {
+    if (found.state === 'in') {
+      await entered(found.id)
+    }
     who.value = found
   }
+}
+
+// In: another's drafts go, and the address kept before the way to Telegram is
+// opened. The API brings everybody to `/`; an address the page does not know leads
+// there again.
+async function entered(id: string): Promise<void> {
+  dropDraftsBut(id)
+  const back = route.path === '/' ? takeAddress() : null
+  if (back !== null) {
+    await router.replace(back)
+  }
+}
+
+function toTelegram(): void {
+  if (route.path !== '/') {
+    keepAddress(route.path)
+  }
+}
+
+// The API told a page that nobody is in: out of term, or signed out elsewhere.
+function out(): void {
+  asked += 1
+  who.value = { state: 'out' }
 }
 
 async function retry(): Promise<void> {
@@ -35,9 +66,10 @@ async function leave(): Promise<void> {
   leaving.value = true
   stayed.value = false
   if (await signOut(props.apiOrigin)) {
-    asked += 1
+    dropDraftsBut(null)
     refused.value = null
-    who.value = { state: 'out' }
+    await router.replace('/')
+    out()
   } else {
     stayed.value = true
   }
@@ -59,7 +91,9 @@ function shown(event: PageTransitionEvent): void {
 }
 
 onMounted(() => {
-  window.history.replaceState(null, '', '/')
+  if (route.hash !== '') {
+    void router.replace(route.path)
+  }
   document.addEventListener('visibilitychange', returned)
   window.addEventListener('pageshow', shown)
   void look()
@@ -81,53 +115,36 @@ onBeforeUnmount(() => {
   <section v-else-if="who.state === 'out'" data-test="door">
     <p v-if="refused" role="alert" data-test="refusal">{{ texts[refused] }}</p>
     <p v-else>{{ texts.sign_in_lead }}</p>
-    <a class="main" :href="signInAddress(apiOrigin)" data-test="sign-in">{{ texts.sign_in }}</a>
+    <a class="main" :href="signInAddress(apiOrigin)" data-test="sign-in" @click="toTelegram">
+      {{ texts.sign_in }}
+    </a>
   </section>
 
   <section v-else data-test="cabinet">
     <div class="person">
-      <h2 data-test="name">
+      <p class="name" data-test="name">
         <bdi>{{ who.firstName ?? texts.cabinet }}</bdi>
-      </h2>
+      </p>
       <button type="button" :disabled="leaving" data-test="sign-out" @click="leave">
         {{ texts.sign_out }}
       </button>
     </div>
     <p v-if="stayed" role="alert" data-test="stayed">{{ texts.sign_out_failed }}</p>
-    <p data-test="no-parties">{{ texts.no_parties }}</p>
+    <RouterView v-slot="{ Component }">
+      <component
+        :is="Component"
+        :key="route.path"
+        :api-origin="apiOrigin"
+        :texts="texts"
+        :person="who.id"
+        @out="out"
+      />
+    </RouterView>
   </section>
 </template>
 
 <style scoped>
 /* Colors and fonts come only from the theme's custom properties. */
-.main,
-button {
-  box-sizing: border-box;
-  min-height: 3rem;
-  padding: 0.75rem 1.25rem;
-  border: 1px solid var(--color-brand-primary);
-  border-radius: 0.75rem;
-  background: transparent;
-  color: var(--color-link);
-  font: inherit;
-  font-weight: var(--font-weight-heading);
-  text-align: center;
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.main {
-  display: block;
-  width: 100%;
-  background: var(--color-brand-primary);
-  color: var(--color-brand-on-primary);
-}
-
-button:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
 .person {
   display: flex;
   align-items: center;
@@ -139,11 +156,8 @@ button:disabled {
   flex: none;
 }
 
-/* A name of any length and any script stays in its place. */
-h2 {
+.name {
   min-width: 0;
-  margin: 0;
-  font-size: 1.25rem;
-  overflow-wrap: anywhere;
+  font-weight: var(--font-weight-heading);
 }
 </style>

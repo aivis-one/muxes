@@ -36,6 +36,7 @@ from app.core.redis import REDIS, make_redis, ping
 from app.core.state import Core, install
 from app.core.storage import Storage
 from app.editions import EDITIONS
+from app.parties.router import router as parties_router
 from primer_report import Limits, PrimerReport, Seams
 
 SERVICE = "muxes"
@@ -96,6 +97,7 @@ def create_app(settings: Settings | None = None) -> ASGIApp:
     install_origin(app, settings.frontend_origin)
     app.include_router(login_router)
     app.include_router(access_router)
+    app.include_router(parties_router)
     report = PrimerReport(
         service=SERVICE,
         release=settings.release,

@@ -2,8 +2,8 @@
 
 A party with two flies on the screen, as a service: a host starts a party,
 guests send their tracks, the flies mix and joke. This is the core of the
-product; for now a person signs in through Telegram and has a cabinet with no
-parties in it. The deploy machine `pridem` installs it from `primer.yaml`.
+product; for now a person signs in through Telegram, makes parties of their own,
+changes and deletes them. The deploy machine `pridem` installs it from `primer.yaml`.
 
 ## What it is made of
 
@@ -27,7 +27,8 @@ parties in it. The deploy machine `pridem` installs it from `primer.yaml`.
   the sessions of a request (`database.py`), Redis (`redis.py`), the storage
   (`storage.py`), the one form of every error (`errors.py`), the refusal of other
   sites (`origin.py`). `app/access/` is the sign-in, the sessions and the rules of
-  access. `primer_report/` serves `/health` and `/ready` and writes JSON logs.
+  access, `app/parties/` the parties. `primer_report/` serves `/health` and
+  `/ready` and writes JSON logs.
 - `frontend/` -- the page. It reads `/config.json`, which its container renders
   from `API_BASE_URL`, `LANGUAGES` and `DEFAULT_LANGUAGE` at start; the image
   carries no instance value. Its colors, fonts and logo are CSS custom
@@ -72,6 +73,21 @@ bought**: `party.example.com` and `api.example.com`, or `example.com` and
 `api.example.com`. The browser sends the cookie of the session from the page to
 the API within one site alone. With two domains, or with two names under a shared
 one (`duckdns.org`), everybody would be signed out for ever (seen in Chrome 159).
+
+## A party
+
+A party is the border of everything: what belongs to it is its owner's, and to
+anybody else it does not exist -- `404`, the same as for one that never was. The row
+of the party is its lock: whoever changes anything of it takes that row first, by
+`hold_party` (`backend/app/parties/locks.py`), and there is no other way to take it.
+
+Its hours are those of its place. The page sends and shows them as the clock there
+has them; the API makes moments of them (`backend/app/parties/plan.py`). The zones
+are of the package `tzdata`, by the lock: a new version of it is how a change of the
+law on time gets into the product.
+
+What a person has entered and not saved lives in their tab, `sessionStorage`
+(`frontend/src/kept.ts`): it outlives a page loaded again and a sign-in.
 
 ## How a track is read
 

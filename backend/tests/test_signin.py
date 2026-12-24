@@ -74,6 +74,23 @@ def test_probe_MX_5_a_person_signs_in(
     assert query_scalar(migrated_db, USERS) == 2
 
 
+def test_the_page_tells_a_person_by_their_id(
+    browser: Browser, migrated_db: str
+) -> None:
+    """The product's own, the same at each sign-in; the Telegram number is not in
+    the answer."""
+    ids = []
+    for code in ("7000000123.Anna", "7000000123.Anya", "8.Boris"):
+        assert browser.sign_in(code) == "in"
+        answer = browser.ask("GET", ME)
+        assert set(answer.json()) == {"id", "first_name"}
+        assert "7000000123" not in answer.text
+        ids.append(answer.json()["id"])
+    assert ids[0] == ids[1] != ids[2]
+    of_anya = "SELECT id::text FROM users WHERE telegram_id = 7000000123"
+    assert query_scalar(migrated_db, of_anya) == ids[0]
+
+
 def test_comms_is_asked_as_its_contract_says(browser: Browser, comms: Double) -> None:
     state = browser.start()
     assert end(browser.back(state, "7.Anna")) == "in"

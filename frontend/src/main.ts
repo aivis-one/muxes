@@ -1,7 +1,10 @@
 import { createApp } from 'vue'
+import { createWebHistory } from 'vue-router'
 import './theme.css'
+import './controls.css'
 import App from './App.vue'
 import { loadConfig, type RuntimeConfig } from './config'
+import { createPageRouter } from './router'
 import { BUILT_IN, FALLBACK_LANGUAGE, chooseLanguage, textsOrBuiltIn } from './texts'
 
 // The instance's languages are known once /config.json is read; when it cannot
@@ -22,7 +25,11 @@ async function start(): Promise<void> {
   document.documentElement.lang = language
   const texts = await textsOrBuiltIn(language)
   document.title = texts.title
-  createApp(App, { config, texts }).mount('#app')
+  const app = createApp(App, { config, texts })
+  const router = createPageRouter(createWebHistory())
+  app.use(router)
+  await router.isReady() // the page begins at its address, not at `/`
+  app.mount('#app')
 }
 
 void start()

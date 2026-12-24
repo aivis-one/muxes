@@ -3,7 +3,11 @@
 
 FORM. Every error body is ``{"error": {"class": <class>, "message": <text>}}``
 -- the form of comms' sign-in module, so a client of both reads one shape. A
-program reads ``class``; ``message`` is for a person and is never parsed.
+program reads ``class``; ``message`` is for a person and is never parsed. When
+what a person entered cannot be taken, and then alone, there is one more key,
+``"fields": {<field>: <word>}``: every field at fault and what is wrong with it,
+never its value. A request that is not of the API's form is the fault of the page,
+not of the person, and has no ``fields``.
 
 CLASSES are a closed list (``ErrorClass``), each with its HTTP status; a new
 class is a change of this file and of its tests.
@@ -96,6 +100,7 @@ class AppError(Exception):
         message: str,
         *,
         retry_after_s: int | None = None,
+        fields: Mapping[str, str] | None = None,
     ) -> None:
         if not message:
             raise ValueError("an AppError says what went wrong: message is empty")
@@ -105,21 +110,34 @@ class AppError(Exception):
         self.error_class = error_class
         self.message = message
         self.retry_after_s = retry_after_s
+        self.fields = fields
 
     @property
     def status_code(self) -> int:
         return STATUS[self.error_class]
 
 
+def invalid_fields(fields: Mapping[str, str]) -> AppError:
+    """What a person entered cannot be taken, field by field."""
+    if not fields:
+        raise ValueError("no field is at fault")
+    message = f"These fields cannot be taken: {', '.join(sorted(fields))}"
+    return AppError(ErrorClass.INVALID, message, fields=fields)
+
+
 def error_response(
     error_class: ErrorClass,
     message: str,
     headers: Mapping[str, str] | None = None,
+    fields: Mapping[str, str] | None = None,
 ) -> JSONResponse:
     """The response of one error, in the one form."""
+    error: dict[str, object] = {"class": error_class.value, "message": message}
+    if fields is not None:
+        error["fields"] = dict(fields)
     return JSONResponse(
         status_code=STATUS[error_class],
-        content={"error": {"class": error_class.value, "message": message}},
+        content={"error": error},
         headers=headers,
     )
 
@@ -138,7 +156,7 @@ async def _app_error(_: Request, exc: Exception) -> JSONResponse:
     headers = None
     if exc.retry_after_s is not None:
         headers = {"Retry-After": str(exc.retry_after_s)}
-    return error_response(exc.error_class, exc.message, headers)
+    return error_response(exc.error_class, exc.message, headers, exc.fields)
 
 
 async def _invalid(_: Request, exc: Exception) -> JSONResponse:

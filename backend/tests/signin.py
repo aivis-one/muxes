@@ -43,10 +43,16 @@ class Browser:
     cookies: httpx.Cookies = field(default_factory=httpx.Cookies)
 
     def ask(
-        self, method: str, path: str, headers: dict[str, str] | None = None
+        self,
+        method: str,
+        path: str,
+        headers: dict[str, str] | None = None,
+        json: object = None,
     ) -> httpx.Response:
         self.client.cookies = httpx.Cookies(self.cookies)
-        answer: httpx.Response = self.client.request(method, path, headers=headers)
+        answer: httpx.Response = self.client.request(
+            method, path, headers=headers, json=json
+        )
         self.cookies = httpx.Cookies(self.client.cookies)
         self.client.cookies = httpx.Cookies()
         return answer
@@ -67,8 +73,12 @@ class Browser:
         return end(self.back(self.start(), code))
 
     def me(self) -> tuple[int, object]:
+        """The answer without the person's ``id``, which is made anew each time;
+        what it is, ``test_the_page_tells_a_person_by_their_id``."""
         answer = self.ask("GET", ME)
-        return answer.status_code, answer.json()
+        said = answer.json()
+        said.pop("id", None)
+        return answer.status_code, said
 
 
 @pytest.fixture

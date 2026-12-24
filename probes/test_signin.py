@@ -2,6 +2,7 @@
 browser keeps, and a session that outlives a restart. comms is a stand-in: the
 live sign-in needs a bot."""
 
+import json
 from urllib.parse import parse_qs, urlsplit
 
 from probes.chain import API, FRONTEND, Answer, Chain
@@ -37,10 +38,13 @@ class Browser:
         (location,) = self.ask("GET", back).all("location")
         return location
 
-    def me(self) -> tuple[int, bytes]:
+    def me(self) -> tuple[int, str | None]:
+        """The status, and the name of whoever is in."""
         got = self.ask("GET", ME)
         assert got.all("access-control-allow-origin") == [PAGE]
-        return got.status, got.body
+        name = json.loads(got.body).get("first_name")
+        assert name is None or isinstance(name, str)
+        return got.status, name
 
 
 def test_probe_MX_5_a_person_signs_in_on_a_server(chain: Chain) -> None:
@@ -48,7 +52,7 @@ def test_probe_MX_5_a_person_signs_in_on_a_server(chain: Chain) -> None:
     assert browser.me()[0] == 401
     assert browser.sign_in("7000000001.Invented-Anna") == f"{PAGE}/"
     assert list(browser.cookies) == ["__Host-muxes_session"]
-    assert browser.me() == (200, b'{"first_name":"Invented-Anna"}')
+    assert browser.me() == (200, "Invented-Anna")
     assert browser.sign_in("") == f"{PAGE}/#login=cancelled"
     assert browser.me()[0] == 200
     # neither comes from the page: nothing is changed
@@ -76,6 +80,6 @@ def test_probe_MX_5_a_session_outlives_a_restart(chain: Chain) -> None:
     leaves.cookies = kept
     assert leaves.me()[0] == 401
     chain.restart()
-    assert stays.me() == (200, b'{"first_name":"Boris"}')
+    assert stays.me() == (200, "Boris")
     assert leaves.me()[0] == 401
     assert leaves.sign_in("7000000002.Boris") == f"{PAGE}/"

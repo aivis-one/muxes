@@ -26,9 +26,12 @@ COPY alembic.ini logging.json ./
 COPY migrations/ ./migrations/
 COPY primer_report/ ./primer_report/
 COPY app/ ./app/
+# PYTHONTZPATH: no zones of the system. They are those of the package tzdata, of
+# the lock: the system's leave out the old names browsers still send.
 ENV PATH="/opt/venv/bin:$PATH" \
     PYTHONPATH="/app" \
     PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONTZPATH="" \
     PRIMER_RELEASE="${PRIMER_RELEASE}" \
     PRIMER_COMMIT="${PRIMER_COMMIT}"
 

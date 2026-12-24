@@ -47,5 +47,5 @@ def install_origin(app: FastAPI, origin: str) -> None:
         CORSMiddleware,
         allow_origins=[origin],
         allow_credentials=True,
-        allow_methods=["GET", "POST"],
+        allow_methods=["GET", "POST", "PUT", "DELETE"],
     )

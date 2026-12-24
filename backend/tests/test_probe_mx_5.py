@@ -115,7 +115,7 @@ def test_probe_MX_5_no_value_in_a_log_or_an_answer(
         hidden.append(token)
         cookie = f"{SESSION}={token}"
         mine = httpx.get(url + ME, headers={"Cookie": cookie})
-        assert mine.json() == {"first_name": NAME}  # the pair: it is there
+        assert mine.json()["first_name"] == NAME  # the pair: it is there
         assert ask("POST", LOGOUT, cookie).status_code == 204
 
         comms.answers["complete"] = (422, refusal("provider_refused"))

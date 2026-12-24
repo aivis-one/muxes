@@ -36,6 +36,56 @@ export interface Texts {
   no_parties: string
   sign_out: string
   sign_out_failed: string
+  new_party: string
+  new_party_title: string
+  all_parties: string
+  parties_failed: string
+  party_failed: string
+  party_missing: string
+  upcoming: string
+  live: string
+  ended: string
+  name: string
+  zone: string
+  starts: string
+  ends: string
+  time_hint: string
+  zones_russia: string
+  zones_other: string
+  create: string
+  save: string
+  saved: string
+  save_failed: string
+  too_many: string
+  party_over: string
+  remove: string
+  remove_ask: string
+  remove_ask_live: string
+  remove_yes: string
+  remove_no: string
+  remove_failed: string
+  name_empty: string
+  name_too_long: string
+  zone_unknown: string
+  time_missing: string
+  time_skipped: string
+  start_too_far: string
+  end_before_start: string
+  end_too_short: string
+  end_too_long: string
+  end_past: string
+  field_wrong: string
+  city_kaliningrad: string
+  city_moscow: string
+  city_samara: string
+  city_yekaterinburg: string
+  city_omsk: string
+  city_krasnoyarsk: string
+  city_irkutsk: string
+  city_yakutsk: string
+  city_vladivostok: string
+  city_magadan: string
+  city_kamchatka: string
 }
 
 export const BUILT_IN: Readonly<Record<string, Texts>> = { ru }

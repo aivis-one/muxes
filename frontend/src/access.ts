@@ -9,13 +9,23 @@ import type { Texts } from './texts'
 
 // `out` -- the API says nobody is signed in; `failed` -- it says nothing one can
 // use, and who is signed in is not known.
-export type Who = { state: 'in'; firstName: string | null } | { state: 'out' } | { state: 'failed' }
+export type Who =
+  { state: 'in'; id: string; firstName: string | null } | { state: 'out' } | { state: 'failed' }
 
 const ANSWER_MS = 15_000
 
-function ask(apiOrigin: string, method: string, path: string): Promise<Response> {
+// A call of the API with the session's cookie; `body` goes as JSON.
+export function ask(
+  apiOrigin: string,
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<Response> {
   return fetch(apiOrigin + path, {
     method,
+    ...(body === undefined
+      ? {}
+      : { body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } }),
     credentials: 'include',
     cache: 'no-store',
     signal: AbortSignal.timeout(ANSWER_MS),
@@ -29,9 +39,9 @@ export async function whoIsIn(apiOrigin: string): Promise<Who> {
       return { state: 'out' }
     }
     if (answer.ok) {
-      const { first_name: name } = (await answer.json()) as { first_name?: unknown }
-      if (typeof name === 'string' || name === null) {
-        return { state: 'in', firstName: name }
+      const { id, first_name: name } = (await answer.json()) as Record<string, unknown>
+      if (typeof id === 'string' && (typeof name === 'string' || name === null)) {
+        return { state: 'in', id, firstName: name }
       }
     }
     console.error(`the API answered ${answer.status} to who is signed in`)

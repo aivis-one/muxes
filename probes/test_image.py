@@ -77,6 +77,17 @@ def test_the_backend_image_carries_release_commit_and_json_logs(
     assert cmd[cmd.index("--log-config") + 1] == "logging.json"
 
 
+def test_the_zones_of_the_image_are_those_of_its_lock(backend_runtime: str) -> None:
+    """No zones of the system, and an old name a browser sends is known."""
+    code = (
+        "import zoneinfo; from app.parties.plan import ZONES; "
+        "zoneinfo.ZoneInfo('Asia/Calcutta'); "
+        "print(zoneinfo.TZPATH, 'Asia/Calcutta' in ZONES)"
+    )
+    run = ("run", "--rm", "--label", LABEL, "--entrypoint", "python")
+    assert docker(*run, backend_runtime, "-c", code).stdout.strip() == "() True"
+
+
 def test_a_build_without_release_or_commit_stops_by_name(daemon: None) -> None:
     for missing in BUILD_ARGS:
         args = {k: v for k, v in BUILD_ARGS.items() if k != missing}

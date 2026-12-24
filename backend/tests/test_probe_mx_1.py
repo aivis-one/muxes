@@ -109,15 +109,20 @@ PERSON = (
     "VALUES ('x', '11111111-1111-4111-8111-111111111111', now())",
 )
 
+PARTY = (
+    "INSERT INTO parties (id, owner_id, name, zone, starts_at, ends_at, attempt) "
+    "SELECT id, id, 'x', 'UTC', now(), now() + interval '2 hours', id FROM users"
+)
+
 
 def test_probe_MX_1_migrations_go_up_down_and_up(clean_db: str) -> None:
     """One head; the product's tables and alembic's, no other; one step down and
     up, on an empty database and on one with people; a table that is not ours
     keeps its rows. Changed by MX-5: the first tables of the product."""
     script = ScriptDirectory.from_config(Config(str(ALEMBIC_INI)))
-    assert script.get_heads() == ["0002"]
+    assert script.get_heads() == ["0003"]
     command.upgrade(alembic_config(), "head")
-    assert query_scalar(clean_db, TABLES) == "alembic_version,sessions,users"
+    assert query_scalar(clean_db, TABLES) == "alembic_version,parties,sessions,users"
     execute(
         clean_db,
         "CREATE TABLE of_another (id integer)",
@@ -126,13 +131,24 @@ def test_probe_MX_1_migrations_go_up_down_and_up(clean_db: str) -> None:
     version = "SELECT string_agg(version_num, ',') FROM alembic_version"
     for people in ((), PERSON):
         execute(clean_db, *people)
-        command.downgrade(alembic_config(), "-1")
+        command.downgrade(alembic_config(), "0001")
         assert query_scalar(clean_db, version) == "0001"
         assert query_scalar(clean_db, TABLES) == "alembic_version,of_another"
         command.upgrade(alembic_config(), "head")
-        assert query_scalar(clean_db, version) == "0002"
+        assert query_scalar(clean_db, version) == "0003"
         assert query_scalar(clean_db, "SELECT count(*) FROM users") == 0
     assert query_scalar(clean_db, "SELECT count(*) FROM of_another") == 2
+
+
+def test_the_step_of_the_parties_keeps_the_people(clean_db: str) -> None:
+    """Down and up again with a party in the database: it goes, its owner stays."""
+    command.upgrade(alembic_config(), "head")
+    execute(clean_db, *PERSON, PARTY)
+    command.downgrade(alembic_config(), "0002")
+    assert query_scalar(clean_db, TABLES) == "alembic_version,sessions,users"
+    command.upgrade(alembic_config(), "head")
+    assert query_scalar(clean_db, "SELECT count(*) FROM users") == 1
+    assert query_scalar(clean_db, "SELECT count(*) FROM parties") == 0
 
 
 def test_the_migrations_make_the_tables_of_the_models(migrated_db: str) -> None:
@@ -149,7 +165,7 @@ def test_the_migrations_make_the_tables_of_the_models(migrated_db: str) -> None:
         finally:
             await engine.dispose()
 
-    assert {"users", "sessions"} <= set(Base.metadata.tables)
+    assert {"users", "sessions", "parties"} <= set(Base.metadata.tables)
     assert asyncio.run(run()) == []
 
 

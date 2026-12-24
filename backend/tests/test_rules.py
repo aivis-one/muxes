@@ -1,6 +1,7 @@
 """Who may ask what: the rule of every route, another site, the client's address."""
 
 from collections.abc import Sequence
+from uuid import uuid4
 
 import pytest
 from fastapi import APIRouter, Depends, FastAPI, Request
@@ -9,7 +10,14 @@ from fastapi.routing import iter_route_contexts
 from fastapi.testclient import TestClient
 from starlette.routing import BaseRoute
 
-from app.access.rules import AnyPerson, Public, Rule, SessionHolder
+from app.access.rules import (
+    AnyPerson,
+    PartyRead,
+    PartyWrite,
+    Public,
+    Rule,
+    SessionHolder,
+)
 from app.core.client_ip import client_ip
 from app.main import create_app
 from tests.comms_double import Double
@@ -29,7 +37,13 @@ ROUTES = {
     "GET /auth/telegram/return": Public,
     "POST /auth/logout": SessionHolder,
     "GET /api/v1/me": AnyPerson,
+    "GET /api/v1/parties": AnyPerson,
+    "POST /api/v1/parties": AnyPerson,
+    "GET /api/v1/parties/{party_id}": PartyRead,
+    "PUT /api/v1/parties/{party_id}": PartyWrite,
+    "DELETE /api/v1/parties/{party_id}": PartyWrite,
 }
+CLOSED = (AnyPerson, PartyRead, PartyWrite)
 
 
 def _rules(of: Dependant) -> list[type[Rule]]:
@@ -59,16 +73,70 @@ def test_probe_MX_5_every_route_has_one_rule(
     found = rules_of(app.routes)
     assert found == {name: [rule] if rule else [] for name, rule in ROUTES.items()}
     # and the rule is kept: without a session, with a bad one
-    closed = [name for name, rule in ROUTES.items() if rule is AnyPerson]
-    assert closed == ["GET /api/v1/me"]
+    closed = [name for name, rule in ROUTES.items() if rule in CLOSED]
+    assert len(closed) == 6
     for name in closed:
+        method, path = name.split(" ")
+        path = path.replace("{party_id}", str(uuid4()))
         for token in (None, "x"):
             stranger = Browser(browser.client)
             if token is not None:
                 stranger.cookies.set(SESSION, token)
-            assert stranger.ask("GET", name.split(" ")[1]).status_code == 401
+            assert stranger.ask(method, path, json=FORM).status_code == 401
     assert browser.sign_in() == "in"
     assert browser.me()[0] == 200
+
+
+FORM = {
+    "name": "x",
+    "zone": "UTC",
+    "starts": "2026-12-31T22:00",
+    "ends": "2027-01-01T04:00",
+    "attempt": str(uuid4()),
+}
+"""A form in its shape: the refusal is of the person, not of the request."""
+
+
+def _without_its_owner(found: dict[str, list[type[Rule]]]) -> list[str]:
+    """The routes with a party in the address that do not ask whose it is, or that
+    change it without its lock."""
+    wrong = []
+    for name, rules in found.items():
+        method, path = name.split(" ")
+        if "/parties/{" in path:
+            asks = [PartyRead] if method == "GET" else [PartyWrite]
+            if rules != asks or "/parties/{party_id}" not in path:
+                wrong.append(name)
+    return wrong
+
+
+def test_probe_MX_6_every_party_route_asks_its_owner(
+    migrated_db: str, redis_url: str
+) -> None:
+    app = inner_app(create_app(settings_for(migrated_db, redis_url)))
+    found = rules_of(app.routes)
+    assert _without_its_owner(found) == []
+    assert sum("/parties/{party_id}" in name for name in found) == 3
+    # the defects it must catch, planted
+    router = APIRouter(prefix="/api/v1/parties/{party_id}")
+    planted = {"": None, "/any": AnyPerson(), "/read": PartyRead()}
+    for path, rule in planted.items():
+        needs = [Depends(rule)] if rule is not None else []
+
+        async def route() -> None: ...
+
+        router.add_api_route(
+            f"/tracks{path}", route, methods=["POST"], dependencies=needs
+        )
+    app.include_router(router)
+    needs = [Depends(PartyRead())]
+    app.add_api_route("/api/v1/parties/{which}", route, dependencies=needs)
+    assert sorted(_without_its_owner(rules_of(app.routes))) == [
+        "GET /api/v1/parties/{which}",
+        "POST /api/v1/parties/{party_id}/tracks",
+        "POST /api/v1/parties/{party_id}/tracks/any",
+        "POST /api/v1/parties/{party_id}/tracks/read",
+    ]
 
 
 def test_a_route_without_its_one_rule_is_seen() -> None:
@@ -160,6 +228,13 @@ def test_the_page_alone_reads_the_answers(client_db_down: TestClient) -> None:
     ask = {"Access-Control-Request-Method": "POST"}
     own = client_db_down.options(LOGOUT, headers=ask)
     assert (own.status_code, own.headers[ALLOW]) == (200, FRONTEND)
+    for method in ("PUT", "DELETE"):  # a form is sent as JSON
+        ask_with = {
+            "Access-Control-Request-Method": method,
+            "Access-Control-Request-Headers": "content-type",
+        }
+        own = client_db_down.options("/api/v1/parties/x", headers=ask_with)
+        assert (own.status_code, own.headers[ALLOW]) == (200, FRONTEND), method
     foreign = {**ask, "Origin": FOREIGN["another"]}
     refused = client_db_down.options(LOGOUT, headers=foreign)
     assert (refused.status_code, ALLOW in refused.headers) == (400, False)

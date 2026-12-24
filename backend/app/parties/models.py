@@ -1,0 +1,42 @@
+"""The party, the border of everything in the product."""
+
+import uuid
+from datetime import datetime
+
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, UniqueConstraint, func
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.database import Base
+
+
+class Party(Base):
+    """A party of one owner. ``zone`` is where it is held: its hours are entered and
+    shown by the clock of that place, and kept as moments.
+
+    Whether it is to come, going on or over is told by the time and kept nowhere.
+
+    ``attempt`` is the page's name for one press of "Create": a request sent again,
+    its answer lost, finds the party it has made. Unique for the owner alone, so
+    nobody learns by it of a party that is another's. The index of it serves the
+    list of an owner too."""
+
+    __tablename__ = "parties"
+    __table_args__ = (
+        UniqueConstraint("owner_id", "attempt", name="parties_attempt"),
+        CheckConstraint("char_length(name) BETWEEN 1 AND 80", name="parties_name"),
+        CheckConstraint(
+            "ends_at - starts_at BETWEEN interval '1 hour' AND interval '24 hours'",
+            name="parties_length",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    owner_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    name: Mapped[str]
+    zone: Mapped[str]
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    attempt: Mapped[uuid.UUID]
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
