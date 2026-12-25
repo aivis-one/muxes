@@ -149,6 +149,11 @@ export function takeScreensBack(origin: string, id: string): Promise<Outcome<tru
   return call(origin, 'DELETE', `${PATH}/${id}/screens`, undefined, async () => true as const)
 }
 
+// Another code on the screen: whoever came by the one before is to come anew.
+export function changeCode(origin: string, id: string): Promise<Outcome<true>> {
+  return call(origin, 'POST', `${PATH}/${id}/guests/code`, undefined, async () => true as const)
+}
+
 export function removeParty(origin: string, id: string): Promise<Outcome<true>> {
   return call(origin, 'DELETE', `${PATH}/${id}`, undefined, async () => true as const)
 }

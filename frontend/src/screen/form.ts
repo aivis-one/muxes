@@ -2,6 +2,8 @@
 // it comes from: that is a Source. The one of the server is ./server.ts, the probes have
 // their own.
 
+import { inviteOf } from './code'
+
 export type PartyState = 'upcoming' | 'live' | 'ended'
 
 // The names of a look, as the show has them (show/skins); one it does not know changes nothing.
@@ -41,6 +43,7 @@ export interface Snapshot {
   now: number // the server's time as this was sent, ms from 1970 UTC; good of an old snapshot too
   midnight: Midnight | null // null: the hours of the party have none
   winter: boolean // the phrases of the New Year are in season
+  invite: string | null // where the code leads a guest; null: there is none to show
   stage: number // which screen in turn has the party
 }
 
@@ -138,6 +141,7 @@ export function readSnapshot(raw: unknown): Read | null {
       now: Number.isFinite(now) ? (now as number) : NaN,
       midnight: readMidnight(midnight),
       winter: raw.winter === true,
+      invite: inviteOf(raw.invite),
       stage: Number.isSafeInteger(raw.stage) ? (raw.stage as number) : 0,
     },
     broken,

@@ -1,5 +1,8 @@
-"""The loops of the worker: two measure tracks, one tidies up, one keeps the starter
-set (``app/starter/keep.py``).
+"""The loops of the worker: two measure tracks, one tidies up, one keeps the starter set
+(``app/starter/keep.py``), and three are of the guests (``app/guests``): one reads what
+they sent the bot, one posts the answers, one brings the tracks their host took. The
+three speak with comms: while it is down they wait, no longer than ``GUESTS_PAUSE_S``,
+for a guest waits for an answer, and the others go on.
 
 A failure that is no fault of a file stops nobody for good. A file the storage does
 not give rests a minute, and the loop takes the next at once: one bad file, a hundred
@@ -13,11 +16,15 @@ import logging
 from collections.abc import Awaitable, Callable
 from tempfile import TemporaryFile
 
+from redis.asyncio import Redis
+from redis.exceptions import RedisError
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.refusals import EVERY_S, Refusals
 from app.core.state import Stores
 from app.core.storage import StorageError, TrackMissingError
+from app.guests import feed, offers, post
+from app.guests.comms import Inbound, InboundError
 from app.music import jobs
 from app.music.jobs import Job
 from app.music.measure import NoCageError, RefusedError, Sound, Verdict, measure
@@ -33,13 +40,15 @@ _not_given = Refusals(logger, "music.not_given", "a file is not given by the sto
 # The storage does not give a file, or the disk does not take it: no fault of a file.
 NOT_GIVEN = (StorageError, OSError)
 # The loop waits, and does not end.
-DOWN = (*NOT_GIVEN, SQLAlchemyError)
+DOWN = (*NOT_GIVEN, SQLAlchemyError, InboundError, RedisError)
 
 MEASURE_AT_ONCE = 2
 IDLE_S = 2.0
 TIDY_S = 60.0
 PAUSE_LEAST_S = 5.0
 PAUSE_MOST_S = 300.0
+GUESTS_IDLE_S = 1.0
+GUESTS_PAUSE_S = 15.0
 # The database's part of a step, and that of a stop.
 MARGIN_S = 60.0
 GIVE_BACK_S = 5.0
@@ -51,6 +60,8 @@ TIDY_BOUND_S = 15 * 60.0
 # The longest step of the starter set is a track measured as often as it may be; to
 # write a file, or to wait for the lock of the set, is less.
 STARTER_BOUND_S = TRIES * MEASURE_S + MARGIN_S
+# A track of a guest read and written; a page of events is much less.
+GUESTS_BOUND_S = offers.FILE_S + 2 * MARGIN_S
 
 
 async def _take(stores: Stores) -> Job | None:
@@ -143,8 +154,11 @@ async def measure_next(stores: Stores) -> bool:
     return True
 
 
-async def turn(loop: Loop, act: Callable[[], Awaitable[float]]) -> None:
-    """``act`` for ever; it says how long to rest after it."""
+async def turn(
+    loop: Loop, act: Callable[[], Awaitable[float]], most: float = PAUSE_MOST_S
+) -> None:
+    """``act`` for ever; it says how long to rest after it. When something is down it
+    waits no longer than ``most``."""
     pause = PAUSE_LEAST_S
     while True:
         loop.step()
@@ -153,9 +167,12 @@ async def turn(loop: Loop, act: Callable[[], Awaitable[float]]) -> None:
             pause = PAUSE_LEAST_S
         except DOWN:
             logger.exception(
-                "%s waits %s s", loop.name, pause, extra={"event": "worker.waits"}
+                "%s waits %s s",
+                loop.name,
+                min(pause, most),
+                extra={"event": "worker.waits"},
             )
-            rest, pause = pause, min(2 * pause, PAUSE_MOST_S)
+            rest, pause = min(pause, most), min(2 * pause, PAUSE_MOST_S)
         loop.rest(rest)
         await asyncio.sleep(rest)
 
@@ -169,8 +186,30 @@ def measuring(stores: Stores) -> Callable[[], Awaitable[float]]:
 
 def tidying(stores: Stores) -> Callable[[], Awaitable[float]]:
     async def act() -> float:
+        await feed.tidy(stores)
         if not await tidy(stores):
             raise StorageError("music: the storage is silent, and files are left")
         return TIDY_S
+
+    return act
+
+
+def reading(reader: feed.Reader) -> Callable[[], Awaitable[float]]:
+    async def act() -> float:
+        return 0 if await reader.read() else GUESTS_IDLE_S
+
+    return act
+
+
+def posting(stores: Stores, events: Redis) -> Callable[[], Awaitable[float]]:
+    async def act() -> float:
+        return 0 if await post.post(stores, events) else GUESTS_IDLE_S
+
+    return act
+
+
+def bringing(stores: Stores, comms: Inbound) -> Callable[[], Awaitable[float]]:
+    async def act() -> float:
+        return 0 if await offers.go_on(stores, comms) else GUESTS_IDLE_S
 
     return act

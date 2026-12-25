@@ -34,6 +34,7 @@ from app.access.sessions import Person
 from app.core.database import get_db_reader, get_db_session
 from app.core.errors import AppError, ErrorClass, invalid_fields
 from app.core.state import Core, get_core
+from app.guests import offers
 from app.music import places
 from app.parties.locks import Held, hold_person
 from app.parties.models import Party
@@ -206,7 +207,8 @@ async def remove(
     core: Annotated[Core, Depends(get_core)],
     after: BackgroundTasks,
 ) -> None:
-    """For good, whatever its state, and its music with it."""
+    """For good, whatever its state, its music and what its guests offer with it."""
+    await offers.drop(held)
     left = await places.forget(held)
     await held.session.delete(held.party)
     after.add_task(places.sweep_due, core, left)

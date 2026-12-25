@@ -55,7 +55,7 @@ function typography(): Tree {
 const made: string[] = []
 
 beforeAll(() => {
-  writeFileSync(RULES, JSON.stringify({ languages: ['en', 'ru'], keys: KEYS }))
+  writeFileSync(RULES, JSON.stringify({ languages: ['en', 'ru'], keys: KEYS, letters: LETTERS }))
 })
 
 afterAll(() => {
@@ -98,6 +98,18 @@ const SAID = `[untitled]
 it
 ${['track', 'between', 'near', 'after'].map((name) => `[${name}]\na ${name}\n[${name} spare]\nz ${name}`).join('\n')}
 `
+const LETTERS = { 'a.one': ['name'], 'a.two': [] }
+const SENT = `# what the bot writes
+a.one:
+  telegram:
+    title: "Hello, {name}"
+    body: "One \\"line\\"\\nand another"
+
+a.two:
+  telegram:
+    title: "Two"
+    body: "2"
+`
 const GOOD = { title: 'T', retry: 'R', room: '{used} of {most}' }
 
 function texts(change: Record<string, string | Tree | null> = {}): string {
@@ -109,6 +121,8 @@ function texts(change: Record<string, string | Tree | null> = {}): string {
     'ui/ru.json': GOOD,
     'mc/en.txt': SAID,
     'mc/ru.txt': SAID,
+    'comms/en.yaml': SENT,
+    'comms/ru.yaml': SENT,
     ...change,
   }
   Object.keys(files).forEach((file) => {
@@ -630,6 +644,48 @@ describe('checkTexts', () => {
     expect(result.texts).toEqual(served === undefined ? { en: GOOD } : { en: GOOD, ru: served })
   })
 
+  // what is planted in the letters of one language, and the whole of the problems
+  it.each<[string, string, string, string[]]>([
+    ['a letter gone', 'a.two:', 'a.ten:', ['a.two: is missing']],
+    ['a name lost', ', {name}', '', ['line 2: has no {name}']],
+    ['a name of nothing', '"2"', '"{track}"', ['line 7: {track} is nothing here']],
+    ['a brace alone', '"2"', '"{2"', ['line 10: has a brace without its pair']],
+    ['markup', '"2"', '"<b>2</b>"', ['line 10: has a sign of markup']],
+    ['an empty one', '"2"', '" "', ['line 10: is empty']],
+    ['too long', '"2"', `"${'x'.repeat(501)}"`, ['line 10: longer than 500 characters']],
+    ['a control character', '"2"', '"\\u0007"', ['line 10: has a control character']],
+    [
+      'a quote inside',
+      '"Two"',
+      '"T"w"o"',
+      ['line 9: is no line of a letter', 'line 7: has no line title'],
+    ],
+    [
+      'another way of YAML',
+      '"Two"',
+      'Two',
+      ['line 9: is no line of a letter', 'line 7: has no line title'],
+    ],
+    [
+      'one written twice',
+      '    body: "2"',
+      '    title: "2"\n    body: "2"',
+      ['line 10: is there twice'],
+    ],
+  ])('checks the letters of the bot: %s', (_name, before, after, problems) => {
+    const { problems: found } = primer.checkTexts(
+      texts({ 'comms/ru.yaml': SENT.replace(before, () => after) }),
+      RULES,
+    )
+    expect(found).toEqual(problems.map((each) => `comms/ru.yaml: ${each}`))
+  })
+
+  it('serves the page of a brand with no letters all the same', () => {
+    const { problems, texts: served } = primer.checkTexts(texts({ 'comms/ru.yaml': null }), RULES)
+    expect(problems).toEqual(['comms/ru.yaml: missing'])
+    expect(served).toEqual({ en: GOOD, ru: GOOD })
+  })
+
   it('has the other language when one is no JSON', () => {
     const result = primer.checkTexts(texts({ 'ui/ru.json': '{' }), RULES)
     expect(result.problems.join('\n')).toContain('ui/ru.json: not JSON')
@@ -656,17 +712,23 @@ describe('checkTexts', () => {
   })
 
   it("asks for this product's texts and language", () => {
-    const { languages, keys } = JSON.parse(readFileSync(OWN, 'utf-8')) as {
+    const { languages, keys, letters } = JSON.parse(readFileSync(OWN, 'utf-8')) as {
       languages: string[]
       keys: Record<string, string[]>
+      letters: Record<string, string[]>
     }
+    const none = { 'ui/en.json': null, 'mc/en.txt': null, 'comms/en.yaml': null }
     const { problems } = primer.checkTexts(
-      texts({ 'ui/en.json': null, 'mc/en.txt': null, 'ui/ru.json': {} }),
+      texts({ ...none, 'ui/ru.json': {}, 'comms/ru.yaml': '# nothing' }),
       OWN,
     )
     expect(languages).toEqual(['ru'])
     expect(Object.keys(keys).length).toBeGreaterThan(170)
-    expect(problems).toEqual(Object.keys(keys).map((key) => `ui/ru.json: ${key}: is missing`))
+    expect(Object.keys(letters).length).toBeGreaterThan(9)
+    expect(problems).toEqual([
+      ...Object.keys(letters).map((key) => `comms/ru.yaml: ${key}: is missing`),
+      ...Object.keys(keys).map((key) => `ui/ru.json: ${key}: is missing`),
+    ])
   })
 })
 

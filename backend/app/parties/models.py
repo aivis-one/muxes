@@ -10,10 +10,17 @@ from sqlalchemy import (
     ForeignKey,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
+
+NEW_CODE = (
+    "substr(translate(encode(sha256(gen_random_uuid()::text::bytea), 'base64'), "
+    "'+/=', 'xyz'), 1, 12)"
+)
+"""SQL of a new ``guest_code``: 12 signs Telegram lets into a link."""
 
 
 class Party(Base):
@@ -31,11 +38,16 @@ class Party(Base):
 
     ``version`` is of what the screen is shown, and only grows; ``mix`` -- how many
     times the queue was shuffled (``app/queue``). ``stage`` -- the number of the screen
-    that plays, ``stage_attempt`` -- by which press it was taken (``app/screens``)."""
+    that plays, ``stage_attempt`` -- by which press it was taken (``app/screens``).
+
+    ``guest_code`` -- what brings a guest here by the screen (``app/guests``): of the
+    database's own making, short, for the fewer signs the larger the squares of the code
+    on the screen, and with no order in it to guess by."""
 
     __tablename__ = "parties"
     __table_args__ = (
         UniqueConstraint("owner_id", "attempt", name="parties_attempt"),
+        UniqueConstraint("guest_code", name="parties_guest_code"),
         CheckConstraint("char_length(name) BETWEEN 1 AND 80", name="parties_name"),
         CheckConstraint(
             "ends_at - starts_at BETWEEN interval '1 hour' AND interval '24 hours'",
@@ -56,6 +68,7 @@ class Party(Base):
     stage_attempt: Mapped[uuid.UUID | None]
     look: Mapped[str] = mapped_column(server_default="new-year")
     light: Mapped[str] = mapped_column(server_default="show")
+    guest_code: Mapped[str] = mapped_column(server_default=text(NEW_CODE))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

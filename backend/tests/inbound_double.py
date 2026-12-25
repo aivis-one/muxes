@@ -1,0 +1,171 @@
+"""A stand-in of what comms has of the bot, by ``deploy/contract/openapi.json`` of comms
+``v4.7.0``: the feed with its cursor, and the copies of files, which it puts by the link
+for real. The real one is in ``probes/test_guests.py``; here it is made to fail."""
+
+import http.client
+import json
+import threading
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
+from uuid import uuid4
+
+from tests.comms_double import refusal
+
+BEGAN = datetime(2026, 12, 31, 20, 0, tzinfo=UTC)
+
+
+@dataclass
+class Bot:
+    """``events`` -- the feed; a cursor is the place in it. ``bodies`` -- the files, by
+    their reference. ``fail`` is asked before each call, by its name: an answer of its
+    own, or ``None``."""
+
+    events: list[dict[str, object]] = field(default_factory=list)
+    bodies: dict[str, bytes] = field(default_factory=dict)
+    copies: dict[str, dict[str, object]] = field(default_factory=dict)
+    links: list[str] = field(default_factory=list)
+    asked: list[str] = field(default_factory=list)
+    fail: Callable[[str], tuple[int, str] | None] = lambda _: None
+    outcome: tuple[str, str | None] = ("stored", None)
+    tells: bool = True
+    """The end of a copy comes by the feed."""
+    lost: int = 0
+    """So many first events are not kept any more."""
+    url: str = ""
+
+    def came(self, kind: str, who: int, **more: object) -> str:
+        """An event of ``who``, so many seconds (``second``) after the beginning."""
+        at = BEGAN + timedelta(seconds=float(str(more.pop("second", 0))))
+        number = str(uuid4())
+        event = {
+            "event_id": number,
+            "kind": kind,
+            "at": at.isoformat(),
+            "telegram_id": who,
+            "recipient_id": None,
+            "name": "Invented Guest",
+            "language": "ru",
+            **more,
+        }
+        self.events.append(event)
+        return number
+
+    def start(self, who: int, code: str | None, **more: object) -> str:
+        return self.came("start", who, code=code, **more)
+
+    def file(self, who: int, *bodies: bytes, **more: object) -> str:
+        """A track; its reference."""
+        body = b"".join(bodies)
+        ref = f"file-{uuid4()}"
+        self.bodies[ref] = body
+        form: dict[str, object] = {
+            "file": ref,
+            "file_unique": f"unique-{ref}",
+            "as": "audio",
+            "size": len(body),
+            "mime_type": "audio/mpeg",
+            "file_name": "x.mp3",
+            "title": "Song",
+            "performer": "Band",
+            "duration": 100,
+            "caption": None,
+        }
+        self.came("file", who, **{**form, **more})
+        return ref
+
+    def _put(self, link: str, body: bytes) -> int:
+        parts = urlsplit(link)
+        store = http.client.HTTPConnection(parts.netloc, timeout=20)
+        head = {"Content-Type": "text/html"}  # as the guest's telephone says
+        store.request("PUT", f"{parts.path}?{parts.query}", body, head)
+        status = store.getresponse().status
+        store.close()
+        return status
+
+    def _copied(self, body: dict[str, object]) -> tuple[int, str]:
+        key, file = str(body["idempotency_key"]), str(body["file"])
+        link = str(body["put_url"])
+        self.links.append(link)
+        if key in self.copies:
+            same = self.copies[key]["link"] == link
+            return (202, self._state(key)) if same else (409, refusal("conflict"))
+        if file not in self.bodies:
+            return 404, refusal("not_found")
+        outcome, why = self.outcome
+        if outcome == "stored" and self._put(link, self.bodies[file]) != 200:
+            outcome, why = "failed", "unavailable"
+        self.copies[key] = {"outcome": outcome, "class": why, "link": link}
+        if self.tells and outcome != "pending":
+            self.end(key, outcome, why)
+        return 202, self._state(key)
+
+    def end(self, key: str, outcome: str, why: str | None) -> None:
+        self.events.append(
+            {
+                "event_id": str(uuid4()),
+                "kind": "file_result",
+                "at": BEGAN.isoformat(),
+                "idempotency_key": key,
+                "outcome": outcome,
+                "class": why,
+                "size": None,
+            }
+        )
+
+    def _state(self, key: str) -> str:
+        kept = {**self.copies[key], "idempotency_key": key, "size": None}
+        kept.pop("link")
+        return json.dumps(kept)
+
+    def answer(self, method: str, path: str, body: bytes) -> tuple[int, str]:
+        parts = urlsplit(path)
+        asked = {name: value[0] for name, value in parse_qs(parts.query).items()}
+        call = f"{method} {parts.path.removeprefix('/api/v1/inbound')}".strip()
+        self.asked.append(call)
+        if (given := self.fail(call)) is not None:
+            return given
+        if call == "POST /files":
+            return self._copied(json.loads(body))
+        if call == "GET /files":
+            if asked["key"] not in self.copies:
+                return 404, refusal("not_found")
+            return 200, self._state(asked["key"])
+        at = int(asked.get("cursor", self.lost))
+        if at < self.lost:
+            return 410, refusal("cursor_expired")
+        page = self.events[at : at + int(asked["limit"])]
+        return 200, json.dumps({"items": page, "next_cursor": str(at + len(page))})
+
+
+@contextmanager
+def inbound_double() -> Iterator[Bot]:
+    bot = Bot()
+
+    class Handler(BaseHTTPRequestHandler):
+        def _answer(self) -> None:
+            size = int(self.headers.get("Content-Length") or 0)
+            status, text = bot.answer(self.command, self.path, self.rfile.read(size))
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(text.encode())
+
+        do_GET = do_POST = _answer  # noqa: N815
+
+        def log_message(self, format: str, *args: object) -> None:
+            """Nothing: the test reads ``asked``."""
+
+    running = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    bot.url = f"http://127.0.0.1:{running.server_address[1]}"
+    thread = threading.Thread(target=running.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield bot
+    finally:
+        running.shutdown()
+        running.server_close()
+        thread.join(timeout=5)

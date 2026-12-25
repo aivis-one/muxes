@@ -48,6 +48,7 @@ export interface EveningHooks {
   now(now: number): void
   midnight(midnight: Midnight | null): void
   look(look: Look): void
+  invite(link: string | null): void
   changed(): void
   refused(): void // the browser wants a press again before it lets the page sound
 }
@@ -146,6 +147,7 @@ export class Evening {
     this.resume = snapshot.playing
     for (const play of broken) if (!this.done.has(play)) this.fail({ play, link: '' }, 'file')
     this.hooks.look(snapshot.look)
+    this.hooks.invite(snapshot.invite)
     this.hooks.midnight(snapshot.midnight)
     if (!this.sounded && this.resume && this.resume.second >= this.resume.to - 1) {
       this.finishUnheard(this.resume.play)

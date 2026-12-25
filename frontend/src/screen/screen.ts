@@ -5,6 +5,7 @@
 //
 // Titles and artists are text of other people: they go in by textContent and nowhere else.
 
+import { createCode } from './code'
 import { Evening, type Trouble, type View } from './evening'
 import type { Entry, Look, Source } from './form'
 import { MidnightScene } from './midnight'
@@ -27,6 +28,7 @@ export type ScreenTexts = Pick<
   | 'title'
   | 'untitled'
   | 'screen_start'
+  | 'screen_code'
   | 'screen_now'
   | 'screen_next'
   | 'screen_full'
@@ -94,6 +96,9 @@ export function mountScreen(
     noPicture.hidden = false
   }
 
+  const code = createCode(root, texts.screen_code)
+  let invite: string | null = null
+
   const mc = createMc(root, (on) => stage?.talk(on), phrases)
 
   const troubles: Record<Trouble, string> = {
@@ -118,6 +123,7 @@ export function mountScreen(
     progress.value = view.played
     time.hidden = !start.hidden
     warning.hidden = start.hidden
+    code.show(start.hidden ? invite : null) // it comes with the show
     say(status, view.trouble && start.hidden ? troubles[view.trouble] : '')
     if (evening.analyser && view.current) stage?.hear(evening.analyser)
   }
@@ -130,6 +136,7 @@ export function mountScreen(
       if (midnight.running) waiting.look = look
       else stage?.wear(look)
     },
+    invite: (link) => (invite = link),
     changed: () => {
       render(evening.view())
       mc.look(evening, midnight)
@@ -185,7 +192,7 @@ export function mountScreen(
   }
 
   function arrange(): void {
-    const { u, now: at, bubble } = layout(innerWidth, innerHeight)
+    const { u, now: at, bubble, code: corner } = layout(innerWidth, innerHeight)
     root.style.setProperty('--u', `${u}px`)
     const { x, y, w, h } = at
     Object.assign(now.style, {
@@ -195,12 +202,15 @@ export function mountScreen(
       height: `${h}px`,
     })
     mc.arrange(bubble, u)
+    code.arrange(corner)
+    full.style.right = `${innerWidth - corner.x + 1.6 * u}px`
   }
 
   const gone = new AbortController()
   const { signal } = gone
   start.addEventListener('click', () => {
     start.hidden = true
+    render(evening.view())
     fullScreen()
     void keepAwake()
     source.begin()

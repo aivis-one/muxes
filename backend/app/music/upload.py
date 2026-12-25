@@ -73,14 +73,15 @@ async def _receive(body: AsyncIterable[bytes], place: Place, file: BinaryIO) -> 
         raise BrokenError
 
 
-def _judged(file: BinaryIO, place: Place) -> tuple[str, About]:
+def judged(file: BinaryIO, title: str, artist: str) -> tuple[str, About]:
+    """The type of the music in the file, and what is known of it: by its tags, and
+    with nothing in them ``title`` and ``artist``."""
     kind = kind_of(file)
     if isinstance(kind, NoMusic):
         raise NoMusicError(kind)
     found = about(file, kind, "")
-    # Nothing in the tags: what the name of the file said is in the row.
-    title = found.title or place.title
-    artist = found.artist or ("" if found.title else place.artist)
+    artist = found.artist or ("" if found.title else artist)
+    title = found.title or title
     file.seek(0)
     return kind, About(title=title, artist=artist, seconds=found.seconds)
 
@@ -99,7 +100,9 @@ async def upload(
                     await _receive(body, place, file)
             except TimeoutError:
                 raise BrokenError from None
-            kind, known = await asyncio.to_thread(_judged, file, place)
+            kind, known = await asyncio.to_thread(
+                judged, file, place.title, place.artist
+            )
             written = Written.PERHAPS
             try:
                 async with asyncio.timeout(places.WRITE.total_seconds()):

@@ -51,6 +51,10 @@ STACK_ENV = {
     "STORAGE_ADDRESS": f"{POINT}:9000",
     "COMMS_API_URL": "http://comms-comms-app:8000",
     "COMMS_SERVICE_TOKEN": "probe-stand-in-of-the-token-of-comms",
+    # nobody is there, but in probes/test_guests.py
+    "COMMS_EVENTS_ADDRESS": "comms-comms-redis:6379",
+    "COMMS_EVENTS_PASSWORD": "probe-stand-in-of-the-events-of-comms",
+    "TELEGRAM_BOT_URL": "https://telegram.example.test/muxes_probe_bot",
     # 40 characters each, as the machine mints them
     "STORAGE_SECRET_KEY": "probe-stand-in-of-the-backends-key-00001",
     "RUSTFS_SECRET_KEY": "probe-stand-in-of-the-storages-root-0001",
@@ -179,6 +183,7 @@ class Chain:
         self._images = {"app": backend, "frontend": frontend, "grid": grid or ""}
         self._address = ("", 0)
         self._starter: Path | None = None
+        self._comms: str | None = None
         self._brand: Path | None = brand()
 
     # -- standing it up --------------------------------------------------------
@@ -228,6 +233,8 @@ class Chain:
         }
         if not self._images["grid"]:  # the probe is of something else: it is not begun
             grid = {"image": "none", "profiles": ["grid"]}
+        if self._comms is not None:
+            worker["environment"] = {"COMMS_API_URL": self._comms}
         if self._starter is not None:  # as the machine binds a package
             bound = {"source": str(self._starter), "target": "/srv/starter"}
             worker["volumes"] = [{"type": "bind", "read_only": True, **bound}]
@@ -369,6 +376,13 @@ class Chain:
     def mount_starter(self, package: Path | None) -> None:
         """Another starter set, or none: the worker is made anew, as on a rollout."""
         self._starter = package
+        self._overrides()
+        self.start_worker()
+
+    def speak_with(self, comms: str) -> None:
+        """``worker`` with comms itself (``probes/comms.py``); people sign in through
+        the stand-in as before, for a sign-in needs Telegram's own pages."""
+        self._comms = comms
         self._overrides()
         self.start_worker()
 

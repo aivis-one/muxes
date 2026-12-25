@@ -81,6 +81,7 @@ beforeEach(() => {
     now: () => {},
     midnight: () => {},
     look: () => {},
+    invite: () => {},
     changed: () => {},
     refused: () => refused++,
   })

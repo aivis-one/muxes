@@ -1,7 +1,7 @@
 """The locks of rows: every one the product takes by hand is taken here.
 
 THE LOCK OF A PARTY is the row of the party. Whoever changes the party or anything
-of it -- its fields, its music, its queue, its screen, later its guests -- takes it
+of it -- its fields, its music, its queue, its screen, its guests -- takes it
 first, by ``hold_party``, and holds it to the end of the transaction. There is no
 second way to take it, and a test holds that (``tests/test_locks.py``): a route
 comes through the rule ``PartyWrite``, which calls it; whoever is no route, by
@@ -18,8 +18,13 @@ party any more. ``worker`` and ``app`` may sweep the same ones at once, so they 
 taken in the order of their numbers. Whoever sweeps holds nothing else; whoever removes
 tracks holds their party, or the set, before; nobody takes anything after.
 
-THE ORDER is one: the row of a person, then that of a party, then the starter set.
-Whoever holds a party takes no person after it; whoever holds the set takes nothing.
+THE LOCK OF THE FEED (``hold_feed``) is one row: whoever acts on an event of comms has
+it, so events are acted on one after another whoever reads them. THE LOCK OF A GUEST
+(``hold_guest``) is the row of the guest.
+
+THE ORDER is one: the feed, a person, a party, a guest, the starter set, the files that
+are left. Whoever holds a party takes no person after it; whoever holds the set takes
+nothing. Whoever has the feed takes no person: it is not for the host's room.
 
 WHO WRITES A PARTY today: ``POST`` (under the lock of its owner, for there is no
 row yet), ``PUT`` (under both: a party that was over counts again), ``DELETE`` (under
@@ -41,6 +46,12 @@ whoever removes a track; ``PUT``, when a party that was over is held once more. 
 version of the party and the number of its shuffles are written there too, and the
 verdict of a track the screen could not play.
 
+WHO WRITES ITS GUESTS (``app/guests``): an event of comms -- under the feed's, the
+party's and the guest's; the host's word on an offer, and the file that came by it --
+under the person's and the party's, for the room is theirs; the owner, who changes the
+code -- under the party's; ``worker``, when the party is closed -- under the party's,
+and when a guest has nothing left -- under the guest's.
+
 WHO WRITES ITS SCREEN (``app/screens``), always under the party's own: the owner, who
 gives passes and takes them back; the screen, which takes the stage and tells how far
 it is in a track; the remote, which gives it a look and a light (``wear`` of
@@ -61,6 +72,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.models import User
+from app.guests.models import Feed, Guest
 from app.music.models import Leftover
 from app.parties.models import Party
 
@@ -111,6 +123,19 @@ async def hold_person(session: AsyncSession, user_id: uuid.UUID) -> datetime:
     query = select(User.id).where(User.id == user_id).with_for_update(key_share=True)
     await session.execute(query)
     return await _now(session)
+
+
+async def hold_feed(session: AsyncSession) -> Feed:
+    """How far the feed is read, for the one who reads it."""
+    query = select(Feed).with_for_update().execution_options(populate_existing=True)
+    return (await session.scalars(query)).one()
+
+
+async def hold_guest(session: AsyncSession, telegram_id: int) -> Guest | None:
+    """The guest under their lock, if there is one."""
+    query = select(Guest).where(Guest.telegram_id == telegram_id).with_for_update()
+    query = query.execution_options(populate_existing=True)
+    return (await session.scalars(query)).one_or_none()
 
 
 async def hold_leftovers(session: AsyncSession, numbers: Collection[uuid.UUID]) -> None:

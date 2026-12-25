@@ -97,7 +97,7 @@ def begins(laptop: Laptop, queue: Queue) -> None:
     until(lambda: laptop.ask("sees", selector=START) is True)
     until(lambda: laptop.text(".screen-next") not in ("", f"{word('screen_next')}: —"))
     laptop.press(START)
-    until(lambda: laptop.second() >= 1, 30)
+    until(lambda: laptop.second() >= 1, 60)
     assert was or queue.playing()
 
 

@@ -206,6 +206,7 @@ export class Bench {
       now: await this.now(),
       midnight: null,
       winter: false,
+      invite: null,
       stage: 1,
       ...more,
     }

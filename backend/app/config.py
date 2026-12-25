@@ -6,15 +6,16 @@ address that is not one, stops the start with its name. ``PRIMER_RELEASE`` and
 ``PRIMER_COMMIT`` are build arguments the image turns into its environment
 (contract 3 rule 19).
 
-``DATABASE_URL``, ``REDIS_URL``, ``STORAGE_SECRET_KEY`` and
+``DATABASE_URL``, ``REDIS_URL``, ``COMMS_EVENTS_URL``, ``STORAGE_SECRET_KEY`` and
 ``COMMS_SERVICE_TOKEN`` are secrets: they are
 ``SecretStr``, shown as stars in every repr, and no error shows a value it was
 given (``hide_input_in_errors``): an error of one variable would otherwise print the
 tail of the others, a piece of a password in the log.
 
-Two sets: ``Common`` -- the database and the storage, all that ``worker`` has; and
-``Settings``, of ``app``. No module-level instance: ``create_app`` builds one and
-hands it to the request through ``app.core.state``, ``app/worker`` its own.
+Three sets: ``Common`` -- the database and the storage, all that ``grid`` has;
+``WorkerSettings`` -- and comms, its API and its stream; and ``Settings``, of ``app``.
+No module-level instance: ``create_app`` builds one and hands it to the request through
+``app.core.state``, ``app/worker`` its own.
 """
 
 import re
@@ -44,7 +45,7 @@ def checked_database_url(value: str) -> str:
     return value
 
 
-def checked_redis_url(value: str) -> str:
+def checked_redis_url(value: str, name: str = "REDIS_URL") -> str:
     """``value`` if it is the address of a Redis database, its number given:
     the client would take a path that is no number for database 0."""
     try:
@@ -52,7 +53,7 @@ def checked_redis_url(value: str) -> str:
     except ValueError:
         options = {}
     if "host" not in options or "db" not in options:
-        raise ValueError("REDIS_URL is not redis://<host>/<number>")
+        raise ValueError(f"{name} is not redis://<host>/<number>")
     return value
 
 
@@ -65,7 +66,7 @@ def checked_origin(name: str, scheme: str, value: str) -> str:
 
 
 class Common(BaseSettings):
-    """What the container of ``worker`` is given, and that of ``app`` too."""
+    """What the container of ``grid`` is given, and those of the others too."""
 
     model_config = SettingsConfigDict(
         populate_by_name=True, extra="ignore", hide_input_in_errors=True
@@ -99,7 +100,36 @@ class Common(BaseSettings):
         return checked_origin("STORAGE_PUBLIC_URL", "https", value)
 
 
-class Settings(Common):
+class WithComms(Common):
+    """comms: its address on the network of the server, and the token it takes."""
+
+    comms_api_url: str = Field(validation_alias="COMMS_API_URL")
+    comms_service_token: SecretStr = Field(
+        validation_alias="COMMS_SERVICE_TOKEN", min_length=1
+    )
+
+    @field_validator("comms_api_url")
+    @classmethod
+    def _comms_address(cls, value: str) -> str:
+        return checked_origin("COMMS_API_URL", "http", value)
+
+
+class WorkerSettings(WithComms):
+    """The environment of the worker container."""
+
+    # The Redis of comms, where the bot's answers are put.
+    comms_events_url: SecretStr = Field(
+        validation_alias="COMMS_EVENTS_URL", min_length=1
+    )
+
+    @field_validator("comms_events_url")
+    @classmethod
+    def _events_address(cls, value: SecretStr) -> SecretStr:
+        checked_redis_url(value.get_secret_value(), "COMMS_EVENTS_URL")
+        return value
+
+
+class Settings(WithComms):
     """The environment of the app container."""
 
     edition: str = Field(validation_alias="EDITION", min_length=1)
@@ -107,11 +137,8 @@ class Settings(Common):
     # The page and the API, as a browser has them.
     frontend_origin: str = Field(validation_alias="FRONTEND_ORIGIN")
     api_origin: str = Field(validation_alias="API_ORIGIN")
-    # comms, which signs people in: its address on the network of the server.
-    comms_api_url: str = Field(validation_alias="COMMS_API_URL")
-    comms_service_token: SecretStr = Field(
-        validation_alias="COMMS_SERVICE_TOKEN", min_length=1
-    )
+    # The bot in Telegram: the code on the screen of a party leads there.
+    telegram_bot_url: str = Field(validation_alias="TELEGRAM_BOT_URL")
 
     @field_validator("edition")
     @classmethod
@@ -132,10 +159,12 @@ class Settings(Common):
     def _api_address(cls, value: str) -> str:
         return checked_origin("API_ORIGIN", "https", value)
 
-    @field_validator("comms_api_url")
+    @field_validator("telegram_bot_url")
     @classmethod
-    def _comms_address(cls, value: str) -> str:
-        return checked_origin("COMMS_API_URL", "http", value)
+    def _bot_address(cls, value: str) -> str:
+        if not re.fullmatch(r"https://[A-Za-z0-9.-]+/[A-Za-z0-9_]{5,32}", value):
+            raise ValueError("TELEGRAM_BOT_URL is not https://<host>/<bot>")
+        return value
 
     @field_validator("redis_url")
     @classmethod

@@ -24,8 +24,8 @@ env:
   # PACKAGES_OWNER, cloned over https by its tag, its checkout checked against
   # the commit pinned beside the tag (ci/clone_packages.py).
   PACKAGES_OWNER: aivis-one
-  BRAND_TAG: v0.2.0
-  BRAND_COMMIT: 81ddbd1cd09a0df403d94be604ab6bd063cafd06
+  BRAND_TAG: v0.3.0
+  BRAND_COMMIT: 4f6db614ee4a403f6a990056f11bc519b1ddb22d
 
 jobs:
   backend:
@@ -126,6 +126,7 @@ jobs:
           - { part: light of midnight 1, files: whole, midnight: first }
           - { part: light of midnight 2, files: whole broken, midnight: second }
           - { part: the fly that leads, files: probes/mc-sound probes/mc-look }
+          - { part: the code of the guests, files: probes/code }
     defaults:
       run:
         working-directory: frontend
@@ -181,12 +182,18 @@ jobs:
           .venv/bin/pip install --no-deps -e .
           echo "PRIDEM_PYTHON=$RUNNER_TEMP/pridem/.venv/bin/python" >> "$GITHUB_ENV"
       - name: Probes of the built images and of the way of a track
-        run: .venv/bin/python -m pytest probes -v --ignore probes/test_screen.py --ignore probes/test_remote.py --ignore probes/test_mc.py --ignore probes/test_words.py --ignore probes/test_grid.py -p no:cacheprovider
+        run: .venv/bin/python -m pytest probes -v --ignore probes/test_screen.py --ignore probes/test_remote.py --ignore probes/test_mc.py --ignore probes/test_words.py --ignore probes/test_grid.py --ignore probes/test_guests.py -p no:cacheprovider
 
   show:
     # The same images as in `image`, beside it: together they are too long for one job.
-    name: The show, on a server
+    name: The show, on a server, ${{ matrix.part }}
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: the screen, files: probes/test_screen.py }
+          - { part: the remote and the fly, files: probes/test_remote.py probes/test_mc.py probes/test_words.py }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
@@ -218,7 +225,42 @@ jobs:
       - name: The Chrome of the runner
         run: google-chrome --version
       - name: Probes of a party that plays, in Chrome
-        run: .venv/bin/python -m pytest probes/test_screen.py probes/test_remote.py probes/test_mc.py probes/test_words.py -v -p no:cacheprovider
+        run: .venv/bin/python -m pytest ${{ matrix.files }} -v -p no:cacheprovider
+
+  guests:
+    # A guest of a party, with comms itself and a stand-in of Telegram behind it.
+    name: The guests, on a server
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install from the lock
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install --require-hashes -r backend/requirements-dev.lock
+      - name: The brand at its pinned commit
+        run: .venv/bin/python ci/clone_packages.py "$RUNNER_TEMP/packages" >> "$GITHUB_ENV"
+      - name: The machine at its pinned commit, for the config of its nginx
+        # Its own recipe, in its own environment (the job `check` has the same).
+        run: |
+          git clone https://github.com/inzoddwetrust/primer.git "$RUNNER_TEMP/pridem"
+          cd "$RUNNER_TEMP/pridem"
+          git checkout --detach "$PRIDEM_COMMIT"
+          test "$(git rev-parse HEAD)" = "$PRIDEM_COMMIT"
+          python -m venv .venv
+          .venv/bin/pip install --no-index --find-links wheels/ --require-hashes -r requirements.lock
+          .venv/bin/pip install --no-deps -e .
+          echo "PRIDEM_PYTHON=$RUNNER_TEMP/pridem/.venv/bin/python" >> "$GITHUB_ENV"
+      - name: comms, of primer.lock
+        run: |
+          read -r tag commit < <("$PRIDEM_PYTHON" -c "from pathlib import Path; from pridem.stacks.lock import load_primer_lock; comms = load_primer_lock(Path('primer.lock')).dependencies['comms']; print(comms.tag, comms.commit)")
+          git clone --depth 1 --branch "$tag" https://github.com/aivis-one/comms.git "$RUNNER_TEMP/comms"
+          test "$(git -C "$RUNNER_TEMP/comms" rev-parse HEAD)" = "$commit"
+          echo "MUXES_COMMS=$RUNNER_TEMP/comms" >> "$GITHUB_ENV"
+      - name: Probes of a guest, from "Start" to a track of the party
+        run: .venv/bin/python -m pytest probes/test_guests.py -v -p no:cacheprovider
 
   grid:
     # The beat of the tracks, measured by the image with the model, beside a server that
@@ -312,6 +354,9 @@ jobs:
         run: python ci/check_words.py
       - name: The brand at its pinned commit
         run: python ci/clone_packages.py "$RUNNER_TEMP/packages" >> "$GITHUB_ENV"
+      - name: The letters of the bot, by the same comms
+        # The set of texts as the machine gives it: the directory comms/ of the package.
+        run: PYTHONPATH="$RUNNER_TEMP/comms" "$RUNNER_TEMP/comms-venv/bin/python" "$RUNNER_TEMP/comms/bin/comms" validate --texts "$MUXES_BRAND/texts/comms"
       - name: The repository and the brand through pridem check
         # The directory by its absolute path: pridem check names the verdict's
         # first step by the directory's name, and "." has none.

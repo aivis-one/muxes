@@ -250,9 +250,20 @@ class Storage:
 
     async def link(self, party: UUID, track: UUID, seconds: int) -> str:
         """The link to read the track by, good for ``seconds``: 1 to seven days."""
+        return await self._signed(self._signer, "get_object", party, track, seconds)
+
+    async def link_to_put(self, party: UUID, track: UUID, seconds: int) -> str:
+        """The link to put one file by, for a service on the network of the server: it
+        is on the storage's inner address, and no browser has a use for it. The type of
+        the file is not of the signature: whoever puts it says what it likes."""
+        return await self._signed(self._inner, "put_object", party, track, seconds)
+
+    async def _signed(
+        self, client: S3 | None, act: str, party: UUID, track: UUID, seconds: int
+    ) -> str:
         key = object_key(party, track)
         if type(seconds) is not int or not 1 <= seconds <= LINK_LONGEST_S:
             raise ValueError(f"a link is good for 1 to {LINK_LONGEST_S} seconds")
-        return await self._open(self._signer).generate_presigned_url(
-            "get_object", Params={"Bucket": BUCKET, "Key": key}, ExpiresIn=seconds
+        return await self._open(client).generate_presigned_url(
+            act, Params={"Bucket": BUCKET, "Key": key}, ExpiresIn=seconds
         )

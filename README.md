@@ -3,7 +3,7 @@
 A party with two flies on the screen, as a service: a host starts a party,
 guests send their tracks, the flies mix and joke. This is the core of the
 product; for now a person signs in through Telegram, makes parties of their own,
-changes and deletes them, and brings their music. The deploy machine `pridem`
+changes and deletes them, brings their music, and guests offer theirs to the bot. The deploy machine `pridem`
 installs it from `primer.yaml`.
 
 ## What it is made of
@@ -14,10 +14,11 @@ installs it from `primer.yaml`.
   CI only.
 - `primer.lock` and `comms-profile/` -- the service beside the product, `comms`:
   its exact version, and what it must know of the product. It signs people in
-  through Telegram; the product itself goes nowhere outside.
+  through Telegram, brings what guests send the bot and sends what the bot answers; the
+  product itself goes nowhere outside.
 - `docker-compose.yml` -- `app`, `worker`, `grid`, `frontend`, `postgres`, `redis`. `worker`
   is the image of `app` with another command: it measures the tracks, removes the
-  old music and keeps the starter set. `grid`, an image of its own with a model in it,
+  old music, keeps the starter set and speaks with the guests. `grid`, an image of its own with a model in it,
   measures the beat of the tracks. Redis keeps nothing on disk, for a restart may empty it: the limits of
   requests and the attempts to sign in.
 - `docker-compose.storage.yml` -- the stack `muxes-storage`, the tracks of the
@@ -32,7 +33,8 @@ installs it from `primer.yaml`.
   other sites (`origin.py`). `app/access/` is the sign-in, the sessions and the
   rules of access, `app/parties/` the parties, `app/music/` their music,
   `app/queue/` what of it sounds and what is next, `app/screens/` the way of a screen
-  to all that, `app/remote/` the remote its owner leads the evening with,
+  to all that, `app/remote/` the remote its owner leads the evening with, `app/guests/` the
+  guests and what they offer,
   `app/starter/` the starter set,
   `app/worker/` the process `worker`, `app/grid/` the process `grid`; `model/` is the
   model it listens by.
@@ -68,9 +70,9 @@ the places (`primer_report/logs.py`).
 No state is kept at module level: `python -m tests.singletons` in `backend/`
 holds it.
 
-CI (`.github/workflows/ci.yml`) runs seven jobs: backend, frontend, screen (in six
-parts side by side), image, show (a party that plays, on a server), grid (the beat, by the
-model) and check. The button
+CI (`.github/workflows/ci.yml`) runs eight jobs: backend (in two halves), frontend, screen (in
+parts side by side), image, show (a party that plays, on a server, in two parts), guests (a
+guest, with `comms` itself), grid (the beat, by the model) and check. The button
 **starter** (`starter.yml`) checks a starter set and changes nothing.
 
 ## How a person signs in
@@ -275,13 +277,46 @@ came from `aivis-one/DJMUXES@822ef83`.
 The bounds -- eight screens of a party, five words a second -- are counted in the memory
 of `app`, and are right while it is one process.
 
+## How a guest sends a track
+
+The code on the screen leads to the bot, `<bot>?start=<code>`: the bot is of `comms`
+(`TELEGRAM_BOT_URL`), the code is of the party, twelve signs of the database's own making. It is
+there from the beginning of the show to the end of the party. The owner changes it on the page of
+the party when strangers came by it: whoever came by the one before is asked to come anew, and
+what they offered stays for the owner.
+
+`comms` alone speaks with Telegram. `worker` asks it for what people sent, once a second
+(`backend/app/guests/feed.py`), and acts on one event after another, each in a transaction of its
+own with its number and the answer; so an event that comes twice, late or in a crowd does its work
+once. The answers go through the Redis of `comms` (`post.py`). While `comms` is down they wait, and
+nothing else does.
+
+A track that is sent is an **offer**: three of one guest wait at a party, a file is offered once,
+whoever sends it. The file stays with Telegram until the host takes it (`offers.py`; the button is
+still to come). Then `comms` puts it into the storage by a link good for an hour, under a name of
+its own. **That object is of the guest's making, its type too, and no link leads a browser to it**:
+`worker` reads it, judges it as an upload, and writes a track of the party by itself. From there it
+is a track as any other. Meanwhile it holds a place of the party and 20 MB of the host's room.
+
+What is kept of a guest is a number of Telegram, one clean name and where they are
+(`models.py`). What they write is not kept, a caption neither, and is in no log. A guest with
+nothing left at a party that is not closed is forgotten in a day. `comms` is told then that they
+have no chat, and never to delete them: it forgets by the number of Telegram, and the same person
+may be a host.
+
+The bot does not answer each message (`say.py`): the same is said once in a minute, six things in a
+minute at the most, and to a sticker, or to a word of Telegram's own that comes in the same form,
+once in an hour.
+
 ## The texts
 
 **Every word a person reads is in `muxes-brand`, and none is here.** To change one is a commit
 there, a release of the brand and an update of the server; the README there says how, in
 Russian. The product has their names: `frontend/src/texts.json`, each with its placeholders.
 Of it are the type `Texts`, the check of a package in the image and that of the brand itself.
-In the specs the text of a name is the name (`standin.ts`), so no word of the brand turns them
+What the bot writes
+is there too, `texts/comms/ru.yaml`; the machine gives it to `comms`, and `letters` of the same
+`texts.json` names it. In the specs the text of a name is the name (`standin.ts`), so no word of the brand turns them
 red. `ci/check_words.py` finds a Russian letter in the code.
 
 One sentence is the product's own (`frontend/src/unread.ts`): when nothing of the brand can be
@@ -541,6 +576,9 @@ one moved is an alarm of **tag**. The releases listed as made by hand
 - The beat of a track (`backend/app/grid/`): `judge.py` is From
   aivis-one/DJMUXES@822ef83: server/grid.py; `beats.py` is From CPJKU/beat_this@b95c8ab,
   without torch; the model is `final0` of the same authors.
+- The rules of what a guest may send (`backend/app/guests/feed.py`) and the name of a guest
+  (`backend/app/mc/titles.py`): the thought of `on_track` and of `first_name`, From
+  aivis-one/DJMUXES@822ef83: server/bot.py and server/mc.py, written anew.
 - The show, `frontend/src/screen/show/`: From aivis-one/DJMUXES@822ef83, `show/`; whose
   work it is made of is in `frontend/src/screen/CREDITS.txt`.
 - The files that begin with `From inzoddwetrust/primer-panel@a8e18fe` and a

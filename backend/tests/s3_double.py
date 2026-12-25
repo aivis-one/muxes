@@ -57,6 +57,8 @@ def s3_double() -> Iterator[Double]:
             return body
 
         def _answer(self) -> None:
+            # A signed link has its signature behind the path.
+            self.path = self.path.partition("?X-Amz-")[0]
             double.bodies.append(self._body())
             double.types.append(self.headers.get("Content-Type"))
             double.asked.append((self.command, self.path))

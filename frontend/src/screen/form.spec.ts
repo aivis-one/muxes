@@ -22,6 +22,7 @@ const whole = {
   now: 1_798_000_000_000,
   midnight: { at: 1_798_750_800_000, year: 2027 },
   winter: true,
+  invite: 'https://telegram.example.com/bot?start=AbCdEf123456',
   stage: 2,
 }
 
@@ -34,9 +35,16 @@ describe('a snapshot', () => {
   })
 
   it('of a server that knows no fly yet is read as well', () => {
-    const old = { ...whole, playing: null, next: [{ ...entry, said: 5 }], winter: 1, stage: 'x' }
+    const old = {
+      ...whole,
+      playing: null,
+      next: [{ ...entry, said: 5 }],
+      winter: 1,
+      stage: 'x',
+      invite: 'http://x',
+    }
     expect(readSnapshot(old)?.snapshot).toEqual({
-      ...{ ...old, winter: false, stage: 0 },
+      ...{ ...old, winter: false, stage: 0, invite: null },
       next: [{ ...entry, said: '' }],
     })
   })

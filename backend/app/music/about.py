@@ -108,6 +108,13 @@ def _of_tag(text: str | None) -> str:
     return _kept(mended((text or "")[: LONGEST * 5]))
 
 
+def by_words(title: str, artist: str, name: str) -> tuple[str, str]:
+    """The title and the artist of a file that is not here, by what is said of it."""
+    given = _of_tag(title)
+    of_name = ("", "") if given else by_name(name)
+    return given or of_name[0], _of_tag(artist) or of_name[1]
+
+
 def by_name(name: str) -> tuple[str, str]:
     """The title and the artist in the name of a file: without its folder, its
     kind, its number and the site it is from. The version stays: a song and its

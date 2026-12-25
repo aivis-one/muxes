@@ -6,6 +6,7 @@
   stream, and what comes later in it is newer. The page counts them itself. ``stage``
   -- the number of the stage now, for whoever will take it. ``said`` of a track -- its
   name as the fly may say it; ``winter`` -- the phrases of the New Year are in season;
+  ``invite`` -- where the code on the screen leads a guest, none when the party is over;
 - ``skip`` -- ``{play}``: to leave that playing; after every snapshot until the screen
   has left it, so a line that was down has lost nothing;
 - ``rehearse`` -- ``{id, at}``: the scene of midnight, once for an ``id``, to the screen
@@ -121,6 +122,7 @@ class Mark:
     state: State
     midnight: Midnight | None
     winter: bool
+    guest_code: str | None
     stage: int
     second: float | None
 
@@ -155,6 +157,7 @@ async def _mark(
         state=state,
         midnight=midnight_of(party),
         winter=is_winter(now, party.zone),
+        guest_code=None if state is State.ENDED else party.guest_code,
         stage=party.stage,
         second=second if stage is None else None,
     )
@@ -213,6 +216,9 @@ async def _snapshot(
         "next": [await _entry(core, files, each) for each in view.next],
         "midnight": midnight,
         "winter": mark.winter,
+        "invite": None
+        if mark.guest_code is None
+        else f"{core.settings.telegram_bot_url}?start={mark.guest_code}",
         "stage": mark.stage,
         "now": time.time_ns() // 1_000_000,
     }

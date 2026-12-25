@@ -11,6 +11,7 @@ from alembic import context
 from sqlalchemy.engine import Connection
 
 import app.access.models
+import app.guests.models
 import app.music.models
 import app.parties.models
 import app.queue.models

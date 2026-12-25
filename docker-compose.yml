@@ -20,6 +20,7 @@ services:
       API_ORIGIN: https://${API_BASE_URL:?}
       COMMS_API_URL: ${COMMS_API_URL:?}
       COMMS_SERVICE_TOKEN: ${COMMS_SERVICE_TOKEN:?}
+      TELEGRAM_BOT_URL: ${TELEGRAM_BOT_URL:?}
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
@@ -31,8 +32,9 @@ services:
       start_period: 15s
     restart: unless-stopped
 
-  # Measures the tracks and removes the music out of its term: the image of `app`,
-  # another command. It asks for less: neither Redis nor comms.
+  # Measures the tracks, removes the music out of its term and speaks with the guests
+  # through comms: the image of `app`, another command. It has no Redis of the product, and
+  # that of comms, where the answers are put.
   worker:
     build:
       context: ./backend
@@ -43,6 +45,9 @@ services:
       STORAGE_ENDPOINT: http://${STORAGE_ADDRESS:?}
       STORAGE_PUBLIC_URL: https://${DOMAIN_FILES:?}
       STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY:?}
+      COMMS_API_URL: ${COMMS_API_URL:?}
+      COMMS_SERVICE_TOKEN: ${COMMS_SERVICE_TOKEN:?}
+      COMMS_EVENTS_URL: redis://:${COMMS_EVENTS_PASSWORD:?}@${COMMS_EVENTS_ADDRESS:?}/0
     depends_on:
       postgres: { condition: service_healthy }
     # Between SIGTERM and SIGKILL: ffmpeg is killed, the tracks are given back

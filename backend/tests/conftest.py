@@ -225,6 +225,7 @@ STORAGE_ENV = {
 
 FRONTEND = "https://party.example.test"
 API = "https://api.example.test"
+BOT = "https://telegram.example.test/muxes_bot"
 COMMS_TOKEN = "invented-token-of-comms-000000000000001"  # noqa: S105
 # The page, the API, and comms: nothing answers at its address either.
 SIGN_IN_ENV = {
@@ -232,6 +233,7 @@ SIGN_IN_ENV = {
     "API_ORIGIN": API,
     "COMMS_API_URL": f"http://127.0.0.1:{UNREACHABLE_PORT}",
     "COMMS_SERVICE_TOKEN": COMMS_TOKEN,
+    "TELEGRAM_BOT_URL": BOT,
 }
 
 

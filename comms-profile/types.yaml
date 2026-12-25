@@ -1,9 +1,13 @@
 # The product's profile for comms: the types of messages it knows here. Form:
 # version 2 of comms' profile loader, checked by `comms validate --profile`.
 #
-# The product sends nothing through comms yet, it signs people in. These three
-# are comms' own, of its chats: it refuses a profile without any of them, or
-# without its category.
+# What the bot writes to a guest: an answer to what they have just sent it, so it goes at
+# any hour, is of no category -- there is nothing to mute -- and is of no use in an hour.
+# Their words are of the brand (`letters` of frontend/src/texts.json names them), their
+# names are those of backend/app/guests/say.py; tests hold the three to each other.
+#
+# The three `msg.` are comms' own, of its chats: it refuses a profile without any of them,
+# or without its category.
 
 version: 2
 
@@ -16,3 +20,15 @@ types:
 
   msg.thread_closed:
     category: msg_threads
+
+  guest.welcome: { channels: [telegram], recipient_schedule: bypass, expires_after: 1h }
+  guest.welcome_nameless: { channels: [telegram], recipient_schedule: bypass, expires_after: 1h }
+  guest.no_party: { channels: [telegram], recipient_schedule: bypass, expires_after: 1h }
+  offer.taken: { channels: [telegram], recipient_schedule: bypass, expires_after: 1h }
+  offer.taken_early: { channels: [telegram], recipient_schedule: bypass, expires_after: 1h }
+  offer.same: { channels: [telegram], recipient_schedule: bypass, expires_after: 1h }
+  offer.too_many: { channels: [telegram], recipient_schedule: bypass, expires_after: 1h }
+  offer.too_large: { channels: [telegram], recipient_schedule: bypass, expires_after: 1h }
+  offer.not_music: { channels: [telegram], recipient_schedule: bypass, expires_after: 1h }
+  offer.over: { channels: [telegram], recipient_schedule: bypass, expires_after: 1h }
+  offer.deleted: { channels: [telegram], recipient_schedule: bypass, expires_after: 1h }

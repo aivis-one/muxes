@@ -17,7 +17,16 @@ from app.core.storage import StorageError
 from app.music import places
 from app.worker import pulse, work
 from app.worker.pulse import STALE_S, STUCK, Loop, Pulse, is_alive
-from tests.conftest import BACKEND, COMMIT, RELEASE, STORAGE_ENV, execute, query_scalar
+from tests.conftest import (
+    BACKEND,
+    COMMIT,
+    COMMS_TOKEN,
+    RELEASE,
+    STORAGE_ENV,
+    UNREACHABLE_PORT,
+    execute,
+    query_scalar,
+)
 from tests.heard import heard
 from tests.music import known
 from tests.s3_double import Double, s3_double
@@ -52,6 +61,9 @@ def worker(
         **STORAGE_ENV,
         "STORAGE_ENDPOINT": storage,
         "DATABASE_URL": database,
+        "COMMS_API_URL": f"http://127.0.0.1:{UNREACHABLE_PORT}",
+        "COMMS_SERVICE_TOKEN": COMMS_TOKEN,
+        "COMMS_EVENTS_URL": f"redis://127.0.0.1:{UNREACHABLE_PORT}/0",
         "PRIMER_RELEASE": RELEASE,
         "PRIMER_COMMIT": COMMIT,
         "PATH": "",

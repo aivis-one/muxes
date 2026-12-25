@@ -11,6 +11,7 @@ const LICENSES = [
   'node_modules/three/LICENSE',
   'node_modules/fireworks-js/LICENSE',
   'src/screen/show/skins/LICENSE.christmas-scene.txt',
+  'src/screen/show/vendor/LICENSE.qrcode.txt',
   'src/screen/show/fly/parts.NOTICE.txt',
   'src/screen/show/fly/parts.LICENSE.txt',
 ]

@@ -18,6 +18,11 @@ fireworks-js
   The package fireworks-js 2.10.8, unchanged, by Vitalij Ryndin: the fireworks of midnight. MIT
   License, Copyright (c) 2021-2023 Vitalij Ryndin; its own LICENSE.
 
+QR Code Generator for JavaScript
+  show/vendor/qrcode.js, by Kazuhiko Arase, as DJMUXES has it: the code that brings a guest to the
+  bot. MIT License, Copyright (c) 2009 Kazuhiko Arase; show/vendor/LICENSE.qrcode.txt. The word
+  "QR Code" is a registered trademark of DENSO WAVE INCORPORATED.
+
 christmas-scene
   The fir in show/skins/winter.js follows the tiered pine of christmas-scene by Chrysovalantis
   Constantinou (scalloped, drooping frills, rows of bulbs under them, a star), rebuilt for this

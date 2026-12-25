@@ -1,5 +1,5 @@
 # From aivis-one/DJMUXES@822ef83: server/mc.py (its check of names)
-"""The name of a track as the fly may say it before all the guests.
+"""The name of a track as the fly may say it before all the guests, and that of a guest.
 
 A title and an artist are text of other people: of a file somebody uploaded. ``said``
 gives the name with no address of a site, no telephone and no coarse word, on one line
@@ -20,6 +20,7 @@ import re
 import unicodedata
 
 MOST = 50
+NAME_MOST = 20
 
 LINK = re.compile(
     r"(?i)(?:https?://|www\.|t\.me/)[^\s\])}]*|\bt\s*\.\s*me\b|\bточка\s*(?:ру|ком|рф|орг)\b|"
@@ -147,6 +148,16 @@ def _clean(name: str) -> str:
     text = NUMBER.sub("", _visible(name.replace("_", " ")))
     text = LINK.sub(" ", INITIAL.sub(r"\1. ", text))
     return " ".join(EMPTY_BRACKETS.sub(" ", text).split()).strip(" -–—.")
+
+
+def first_name(name: str) -> str:
+    """The name of a guest as all the guests may see it: one word of what Telegram has,
+    the first with a letter or a digit in it. ``""`` -- it may not be shown, or there is
+    none: the brand has a word for that."""
+    for word in _visible(name).split():
+        if any(unicodedata.category(c)[0] in "LN" for c in word):
+            return "" if unsafe(word) else word[:NAME_MOST]
+    return ""
 
 
 def said(artist: str, title: str) -> str:

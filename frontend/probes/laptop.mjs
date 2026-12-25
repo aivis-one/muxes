@@ -38,7 +38,7 @@ const COMMANDS = {
     const context = await chrome.newContext({ ignoreHTTPSErrors: true, viewport })
     if (!picture) await context.addInitScript(noPicture)
     await context.addCookies(cookies)
-    const laptop = { context, said: [] }
+    const laptop = { context, picture, said: [] }
     watch(laptop, await context.newPage())
     laptops.set(name, laptop)
   },
@@ -56,7 +56,13 @@ const COMMANDS = {
   async press({ name, selector, tab }) {
     const laptop = laptops.get(name)
     const opened = tab ? laptop.context.waitForEvent('page') : null
-    await laptop.page.click(selector, { timeout: 20_000 })
+    // Before a click Playwright waits for two frames in a row with the button in one place. A
+    // laptop that draws has a frame in some seconds, or in none while the shaders of a look are
+    // made, and the wait ran out (seen in CI). There the mouse is pressed at once: by the same
+    // events, so it is a press of a person to the page; and a button that something covers does
+    // not get it.
+    const how = laptop.picture ? { force: true, timeout: 120_000 } : { timeout: 20_000 }
+    await laptop.page.click(selector, how)
     if (opened) watch(laptop, await opened)
   },
   text: ({ name, selector }) =>

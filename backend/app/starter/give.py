@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.music.measure import Verdict
 from app.music.models import StarterFile, Track
-from app.music.places import TRACKS_MOST, File, forget
+from app.music.places import TRACKS_MOST, File, count, forget
 from app.parties.locks import Held, share_set
 from app.parties.models import Party
 from app.queue import store as queue
@@ -62,7 +62,7 @@ async def give(held: Held) -> Given:
         .where(StarterFile.place.is_not(None))
         .order_by(StarterFile.place)
     )
-    free, taken, lacked = TRACKS_MOST - len(mine), [], 0
+    free, taken, lacked = TRACKS_MOST - await count(session, party.id), [], 0
     for file in files:
         if mine.get(file.sha256):
             continue

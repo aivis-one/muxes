@@ -1,10 +1,12 @@
 """Images built once per probe session, removed at its end."""
 
+import os
 from collections.abc import Iterator
 
 import pytest
 
 from probes.chain import Chain
+from probes.comms import Bot
 from probes.docker import build, docker, remove_labelled
 
 RELEASE = "v0.0.0-probe"
@@ -15,6 +17,7 @@ BACKEND_RUNTIME = "muxes-probe/backend:runtime"
 BACKEND_GRID = "muxes-probe/backend:grid"
 BACKEND_TEST = "muxes-probe/backend:test"
 FRONTEND_RUNTIME = "muxes-probe/frontend:runtime"
+COMMS_RUNTIME = "muxes-probe/comms:runtime"
 
 
 @pytest.fixture(scope="session")
@@ -49,6 +52,27 @@ def backend_grid(daemon: None) -> str:
 @pytest.fixture(scope="session")
 def frontend_runtime(daemon: None) -> str:
     return _built("frontend", FRONTEND_RUNTIME, "runtime", BUILD_ARGS)
+
+
+@pytest.fixture(scope="session")
+def comms_image(daemon: None) -> str:
+    """comms itself, of the commit ``primer.lock`` names: CI clones it."""
+    release = {"PRIMER_RELEASE": "v0.0.0", "PRIMER_COMMIT": COMMIT}
+    return _built(os.environ["MUXES_COMMS"], COMMS_RUNTIME, "runtime", release)
+
+
+@pytest.fixture(scope="session")
+def bot(
+    chain: Chain, comms_image: str, tmp_path_factory: pytest.TempPathFactory
+) -> Iterator[Bot]:
+    """The bot of the product: comms, and a stand-in of Telegram behind it."""
+    made = Bot(tmp_path_factory.mktemp("comms"), comms_image)
+    try:
+        made.up()
+        chain.speak_with(made.URL)
+        yield made
+    finally:
+        made.down()
 
 
 @pytest.fixture(scope="session")

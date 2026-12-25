@@ -3,16 +3,18 @@ name: muxes                           # the name of its repository (contract 3 r
 kind: product
 
 dependencies:                         # services on the product's server; the exact version -- primer.lock
-  # comms signs people in through Telegram. Its profile is this repository's
-  # comms-profile/, checked by comms' own validator (CI; the machine again).
-  comms: { repo: git@github.com:aivis-one/comms.git, version: ">=4.6,<5", data: { profile: comms-profile } }
+  # comms signs people in through Telegram, brings what guests send the bot and what the
+  # bot answers. Its profile is this repository's comms-profile/, checked by comms' own
+  # validator (CI; the machine again).
+  comms: { repo: git@github.com:aivis-one/comms.git, version: ">=4.7,<5", data: { profile: comms-profile } }
 
 editions:                             # the backend checks the passport's choice again at start (rule 11)
   core: { services: [comms] }
 
-# Both are required: the sign-in is Telegram's alone, and it is the bot's.
-options: [telegram, login]
-options_required: [telegram, login]
+# All are required: the sign-in is Telegram's alone, and it is the bot's; and the code on
+# the screen of a party leads to the bot, which must hear.
+options: [telegram, login, telegram_inbound]
+options_required: [telegram, login, telegram_inbound]
 
 languages: [ru]                       # every language the product has (frontend/src/texts.json)
 
@@ -51,9 +53,17 @@ env:
   STORAGE_SECRET_KEY: { source: minted, length: 40 }               # the backend's own key
   RUSTFS_SECRET_KEY:  { source: minted, length: 40 }               # the root's
 
-  # comms' address on the network of the server, and the token it takes
-  COMMS_API_URL:       { source: seam, from: comms }
-  COMMS_SERVICE_TOKEN: { source: seam, from: comms }
+  # comms' address on the network of the server, and the token it takes; its Redis, where
+  # the answers to guests are put; and the bot, where the code on the screen leads
+  COMMS_API_URL:         { source: seam, from: comms }
+  COMMS_SERVICE_TOKEN:   { source: seam, from: comms }
+  COMMS_EVENTS_ADDRESS:  { source: seam, from: comms }
+  COMMS_EVENTS_PASSWORD: { source: seam, from: comms }
+  TELEGRAM_BOT_URL:      { source: seam, from: comms }
+
+# comms puts the tracks of guests there, by links the product signs.
+provides:
+  INBOUND_STORAGE_ADDRESS: { stack: muxes-storage, endpoint: files }
 
 packages:
   skin:
@@ -62,12 +72,15 @@ packages:
     validate: validate-skin <dir>
     mount:
       - { service: frontend, path: /srv/skin }
-  texts:                              # every word a person reads: there are none in the product
-    contract: ">=2,<3"
+  # Every word a person reads: there are none in the product. The page's go to the
+  # frontend, the bot's -- its directory comms/, since 2.1 -- to comms, which checks them.
+  texts:
+    contract: ">=2.1,<3"
     apply: runtime
     validate: validate-texts <dir>
     mount:
       - { service: frontend, path: /srv/texts }
+      - { dependency: comms, from: comms, env: TEMPLATES_TEXTS_DIR }
   # The starter set of music, for those who have none of their own: `worker` checks it
   # once more, lays it in the storage and keeps it there (backend/app/starter). The
   # machine only warns of a package that is refused, and mounts it. `optional`: with no

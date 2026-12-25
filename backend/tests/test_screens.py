@@ -24,7 +24,7 @@ from app.screens import passes, stream
 from app.screens.crowd import Crowd
 from app.screens.models import PassRow
 from app.worker.__main__ import Own
-from tests.conftest import execute, query_scalar
+from tests.conftest import execute, query_scalar, settings_for
 from tests.evening import evening, good, held_do, kept, playing, see, tell
 from tests.parties import make
 from tests.relay import relay_to
@@ -494,7 +494,7 @@ def test_a_snapshot_is_whole(migrated_db: str, tmp_path: Path) -> None:
                 shown = (await heard.event("snapshot")).data
             assert set(shown) == {
                 *("state", "look", "playing", "next"),
-                *("now", "midnight", "winter", "stage"),
+                *("now", "midnight", "winter", "stage", "invite"),
             }
             assert shown["state"] == "live"
             assert shown["look"] == {
@@ -769,6 +769,7 @@ class _Core:
 
     def __init__(self, own: Own, crowd: Crowd) -> None:
         self.sessions, self.storage, self.crowd = own.sessions, own.storage, crowd
+        self.settings = settings_for("postgresql+asyncpg://m@db/m", "redis://r/0")
 
 
 def test_the_database_falls_and_comes_back(migrated_db: str, tmp_path: Path) -> None:

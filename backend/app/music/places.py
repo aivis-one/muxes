@@ -44,6 +44,10 @@ two sweeps of the same files do not stop each other for ever.
 ON THEIR WAY AT ONCE a person has ``AWAITED_MOST`` files: here their rows are counted,
 and ``app/music/arriving.py`` counts the bodies, which may outlive their rows.
 
+A FILE OF A GUEST (``app/guests/offers.py``) the host took has no row here until it has
+come and is judged. Till then its offer holds a place and ``RESERVED`` of the room, as a
+row would (``_offered``).
+
 THE STARTER SET (``app/starter``). A track of it is a row as any other and takes a
 place, but its file is the set's, one for all: it is not of anybody's room, and a row
 of it that goes leaves no leftover (``forget``, the one place where a row becomes a
@@ -65,6 +69,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.refusals import Refusals
 from app.core.state import Stores
 from app.core.storage import StorageError
+from app.guests.models import UNDER_WAY, Offer
 from app.music.about import About, by_name
 from app.music.models import Leftover, StarterFile, Track
 from app.parties.locks import Held, hold_leftovers
@@ -86,6 +91,8 @@ FILE_LARGEST = 50 * 2**20
 AWAITED_MOST = 8
 """So many files of a person are on their way at once, over all their parties."""
 ROOM = 10 * 2**30
+RESERVED = 20 * 2**20
+"""The largest file a guest may send: the most Telegram gives a bot."""
 
 START = timedelta(minutes=2)
 BODY = timedelta(minutes=30)
@@ -146,6 +153,25 @@ def _counts(now: datetime | ColumnElement[datetime]) -> ColumnElement[bool]:
     return or_(Track.until.is_(None), Track.until > now)
 
 
+async def _offered(session: AsyncSession, *of: ColumnElement[bool]) -> int:
+    """So many files of guests are on their way to the parties that are ``of``."""
+    found = await session.scalar(
+        select(func.count())
+        .select_from(Offer)
+        .join(Party, Party.id == Offer.party_id)
+        .where(Offer.status.in_(UNDER_WAY), *of)
+    )
+    return int(found or 0)
+
+
+async def count(session: AsyncSession, party_id: uuid.UUID) -> int:
+    """The places of the party that are not free."""
+    rows = await session.scalar(
+        select(func.count()).select_from(Track).where(Track.party_id == party_id)
+    )
+    return int(rows or 0) + await _offered(session, Party.id == party_id)
+
+
 async def used(session: AsyncSession, owner_id: uuid.UUID) -> int:
     """The bytes the person's own music takes, that of every party of theirs."""
     found = await session.scalar(
@@ -157,7 +183,8 @@ async def used(session: AsyncSession, owner_id: uuid.UUID) -> int:
             Track.starter_id.is_(None),
         )
     )
-    return int(found or 0)
+    coming = await _offered(session, Party.owner_id == owner_id)
+    return int(found or 0) + coming * RESERVED
 
 
 async def _awaited(session: AsyncSession, owner_id: uuid.UUID) -> int:
@@ -234,8 +261,7 @@ async def take(
     if disk_is_low:
         return Refusal.NO_DISK
     await forget(held, same)
-    count = await session.scalar(select(func.count()).select_from(Track).where(mine))
-    if (count or 0) >= TRACKS_MOST:
+    if await count(session, party.id) >= TRACKS_MOST:
         return Refusal.TOO_MANY
     if await used(session, party.owner_id) + size > ROOM:
         return Refusal.NO_ROOM
@@ -253,10 +279,10 @@ async def take(
         claimed=False,
     )
     session.add(track)
-    return _place(track)
+    return place_of(track)
 
 
-def _place(track: Track) -> Place:
+def place_of(track: Track) -> Place:
     return Place(
         party_id=track.party_id,
         track_id=track.id,
@@ -283,7 +309,7 @@ async def claim(held: Held, track_id: uuid.UUID) -> Place | bool | None:
     if track.claimed or track.until is None or track.until <= held.now:
         return False
     track.claimed, track.until = True, held.now + HOLD
-    return _place(track)
+    return place_of(track)
 
 
 async def finish(held: Held, track_id: uuid.UUID, about: About) -> Track | None:

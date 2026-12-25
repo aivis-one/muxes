@@ -42,7 +42,10 @@ def test_probe_MX_1_health_of_a_whole_stack(client_at_head: TestClient) -> None:
     assert body["service"] == "muxes"
     assert body["status"] == "ok"
     assert body["checks"] == {"db": "ok", "schema": "ok", "redis": "ok"}
-    assert body["seams"] == {"provides": [], "requires_satisfied": True}
+    assert body["seams"] == {
+        "provides": ["INBOUND_STORAGE_ADDRESS"],
+        "requires_satisfied": True,
+    }
 
 
 def test_probe_MX_1_redis_falls_and_rises(migrated_db: str, redis_url: str) -> None:
@@ -121,11 +124,11 @@ def test_probe_MX_1_migrations_go_up_down_and_up(clean_db: str) -> None:
     up, on an empty database and on one with people; a table that is not ours
     keeps its rows. Changed by MX-5: the first tables of the product."""
     script = ScriptDirectory.from_config(Config(str(ALEMBIC_INI)))
-    assert script.get_heads() == ["0011"]
+    assert script.get_heads() == ["0012"]
     command.upgrade(alembic_config(), "head")
     assert query_scalar(clean_db, TABLES) == (
-        "alembic_version,grid_words,leftovers,parties,passes,playing,sessions,"
-        "starter,starter_files,tracks,turns,users"
+        "alembic_version,events_seen,feed,grid_words,guests,leftovers,letters,offers,"
+        "parties,passes,playing,sessions,starter,starter_files,tracks,turns,users"
     )
     execute(
         clean_db,
@@ -139,7 +142,7 @@ def test_probe_MX_1_migrations_go_up_down_and_up(clean_db: str) -> None:
         assert query_scalar(clean_db, version) == "0001"
         assert query_scalar(clean_db, TABLES) == "alembic_version,of_another"
         command.upgrade(alembic_config(), "head")
-        assert query_scalar(clean_db, version) == "0011"
+        assert query_scalar(clean_db, version) == "0012"
         assert query_scalar(clean_db, "SELECT count(*) FROM users") == 0
     assert query_scalar(clean_db, "SELECT count(*) FROM of_another") == 2
 
@@ -239,6 +242,36 @@ def test_the_step_of_the_screens_keeps_the_queue(clean_db: str) -> None:
     assert query_scalar(clean_db, "SELECT count(*) FROM passes") == 0
     fresh = "SELECT stage = 0 AND stage_attempt IS NULL FROM parties"
     assert query_scalar(clean_db, fresh) is True
+
+
+def test_the_step_of_the_guests_keeps_the_parties(clean_db: str) -> None:
+    """Up with parties there already: each has a code of its own. Down and up again with
+    a guest and an offer: they go, the parties stay, their codes are others."""
+    command.upgrade(alembic_config(), "0011")
+    more = (
+        "INSERT INTO parties (id, owner_id, name, zone, starts_at, ends_at, attempt) "
+        "SELECT gen_random_uuid(), owner_id, name, zone, starts_at, ends_at, "
+        "gen_random_uuid() FROM parties"
+    )
+    execute(clean_db, *PERSON, PARTY, more)
+    codes = "SELECT string_agg(guest_code, ' ') FROM parties"
+    command.upgrade(alembic_config(), "head")
+    first = str(query_scalar(clean_db, codes)).split()
+    assert len(set(first)) == 2
+    assert {len(each) for each in first} == {12}
+    execute(
+        clean_db,
+        "INSERT INTO guests (id, telegram_id, name, seen_at) "
+        "VALUES (gen_random_uuid(), 7000000001, '', now())",
+        "INSERT INTO offers (id, party_id, guest_id, file, file_unique, title, artist, "
+        "status) SELECT gen_random_uuid(), parties.id, guests.id, 'f', 'u', '', '', "
+        "'waiting' FROM parties, guests",
+    )
+    command.downgrade(alembic_config(), "0011")
+    assert query_scalar(clean_db, "SELECT count(*) FROM parties") == 2
+    command.upgrade(alembic_config(), "head")
+    assert query_scalar(clean_db, "SELECT count(*) FROM guests") == 0
+    assert not set(first) & set(str(query_scalar(clean_db, codes)).split())
 
 
 @pytest.mark.parametrize(

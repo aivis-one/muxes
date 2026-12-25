@@ -83,7 +83,10 @@ def test_probe_DM_26_health_matches_schema_11(
     assert body["commit"] == COMMIT
     assert type(body["uptime_s"]) is int
     assert body["uptime_s"] >= 0
-    assert body["seams"] == {"provides": [], "requires_satisfied": True}
+    assert body["seams"] == {
+        "provides": ["INBOUND_STORAGE_ADDRESS"],
+        "requires_satisfied": True,
+    }
     assert body["limits"] == {"max_upload_mb": MAX_UPLOAD_MB}
     assert body["edition"] == "core"
     assert body["modules"] == []

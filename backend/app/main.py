@@ -41,6 +41,7 @@ from app.core.redis import REDIS, make_redis, ping
 from app.core.state import Core, install
 from app.core.storage import Storage
 from app.editions import EDITIONS
+from app.guests.router import router as guests_router
 from app.music.arriving import Arriving
 from app.music.models import GridWords, Starter
 from app.music.router import router as music_router
@@ -151,6 +152,7 @@ def create_app(settings: Settings | None = None) -> ASGIApp:
     app.include_router(access_router)
     app.include_router(parties_router)
     app.include_router(music_router)
+    app.include_router(guests_router)
     app.include_router(remote_router)
     app.include_router(screens_router)
     report = PrimerReport(
@@ -160,8 +162,9 @@ def create_app(settings: Settings | None = None) -> ASGIApp:
         edition=settings.edition,
         modules=list(EDITIONS[settings.edition]),
         limits=Limits(max_upload_mb=MAX_UPLOAD_MB),
-        # It gives comms nothing, and does not start without what it takes of it.
-        seams=Seams(provides=[], requires_satisfied=True),
+        # comms puts the tracks of guests into the storage. The product does not start
+        # without what it takes of comms.
+        seams=Seams(provides=["INBOUND_STORAGE_ADDRESS"], requires_satisfied=True),
         db=measured.revision,
         head_checks={"schema": at_head(head)},
         checks={REDIS: partial(ping, redis)},
