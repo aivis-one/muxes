@@ -70,9 +70,13 @@ describe('midnight', () => {
     const track = bench.entry('tone', { body: tone(PITCH, 90, -20) }, { to: 90, loudness: -20 })
     const following = bench.entry('next', { body: tone(PITCH, 20, -20) }, { to: 20 })
     await bench.start()
-    await bench.tell([track, following], { midnight: await bench.midnight(18) })
+    const midnight = await bench.midnight(18)
+    await bench.tell([track, following], { midnight })
     await bench.until({ type: 'started', play: track.play })
-    const from = await bench.page.evaluate(() => performance.now() / 1000)
+    // by the page's own clock, both: `until` sees it late, and the page was some seconds old
+    // when midnight was set, more of them on a busy machine
+    const from = (await bench.events()).find(({ type }) => type === 'started')?.at ?? NaN
+    const moment = (midnight.at - NOON) / 1000
     await bench.pause(53_000)
     expect(await bench.story()).toEqual([`started ${track.play}`]) // the same track goes on
     const { parts, rate } = await heard()
@@ -80,14 +84,17 @@ describe('midnight', () => {
     const all = tenthsOf(parts, rate)
     if (process.env.SCREEN_KEEP) keep(parts, rate)
     // a second that is counted from midnight -> the tenth of the recording
-    const zero = Math.round((18 - from) * 10) + music.findIndex((e) => e !== null && db(e) > -30)
+    const zero =
+      Math.round((moment - from) * 10) + music.findIndex((e) => e !== null && db(e) > -30)
     const level = (tenths: (number | null)[], a: number, b: number): number => {
       const some = tenths.slice(zero + a * 10, zero + b * 10).filter((each) => each !== null)
       expect(some.length).toBeGreaterThan((b - a) * 5)
       return db(some.reduce((x, y) => x + y, 0) / some.length)
     }
     const before = level(music, -15, -13)
-    expect(level(music, -9, 24)).toBeLessThan(before - 40)
+    const silence = level(music, -9, 24) - before
+    console.log(`the music in its silence: ${silence.toFixed(1)} dB`)
+    expect(silence).toBeLessThan(-40)
     expect(Math.abs(level(music, 31, 34) - before)).toBeLessThan(1)
     expect(level(all, -10, 0)).toBeGreaterThan(-40) // the ticks
     expect(level(all, 0.5, 4)).toBeGreaterThan(-25) // the bell
