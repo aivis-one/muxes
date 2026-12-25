@@ -55,7 +55,6 @@ from starlette.types import Receive, Scope, Send
 from app.core.state import Core
 from app.mc import titles
 from app.music import places
-from app.music.models import Track
 from app.parties.looks import LOOKS
 from app.parties.models import Party
 from app.parties.term import State, state_of
@@ -171,12 +170,8 @@ async def _read(core: Core, party_id: uuid.UUID) -> tuple[View | None, Files]:
         if view is None:
             return None, {}
         shown = [*view.next, *([view.playing] if view.playing else [])]
-        tracks = await session.scalars(
-            select(Track).where(
-                Track.party_id == party_id, Track.id.in_([each.track for each in shown])
-            )
-        )
-        return view, {track.id: places.file_of(track) for track in tracks}
+        tracks = [each.track for each in shown]
+        return view, await places.files_of(session, party_id, tracks)
 
 
 async def _entry(core: Core, files: Files, item: Item) -> dict[str, object]:

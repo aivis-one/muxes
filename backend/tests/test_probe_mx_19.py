@@ -776,7 +776,7 @@ def test_what_is_said_of_the_disk_hides_nothing_else(
 
     said_ = asyncio.run(run())
     assert (len(said_), said_[1:]) == (10, [str(number) for number in range(9)])
-    assert keeping.SAID_MOST + 2 + 1 == 10
+    assert keeping.SAID_MOST + 2 + 2 == 10
 
 
 def test_the_disk_is_that_of_the_temporary_files(

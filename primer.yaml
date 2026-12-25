@@ -22,7 +22,7 @@ stacks:
     app:      { service: app, port: 8000, health: /health, ready: /ready }
     frontend: { service: frontend, port: 80 }
     migrate:  python -m alembic upgrade head
-    stop_for_migrate: [worker]        # it writes by itself, and not on a schema that is being changed
+    stop_for_migrate: [worker, grid]  # they write by themselves, and not on a schema that is being changed
     # No `test`: the suite empties its Redis and its database, and the one
     # server there is is the live one; the suite runs in CI.
   # The tracks of the parties: RustFS. Not `persistent`, on purpose: music is in

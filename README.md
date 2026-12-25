@@ -15,9 +15,10 @@ installs it from `primer.yaml`.
 - `primer.lock` and `comms-profile/` -- the service beside the product, `comms`:
   its exact version, and what it must know of the product. It signs people in
   through Telegram; the product itself goes nowhere outside.
-- `docker-compose.yml` -- `app`, `worker`, `frontend`, `postgres`, `redis`. `worker`
+- `docker-compose.yml` -- `app`, `worker`, `grid`, `frontend`, `postgres`, `redis`. `worker`
   is the image of `app` with another command: it measures the tracks, removes the
-  old music and keeps the starter set. Redis keeps nothing on disk, for a restart may empty it: the limits of
+  old music and keeps the starter set. `grid`, an image of its own with a model in it,
+  measures the beat of the tracks. Redis keeps nothing on disk, for a restart may empty it: the limits of
   requests and the attempts to sign in.
 - `docker-compose.storage.yml` -- the stack `muxes-storage`, the tracks of the
   parties: RustFS, closed, and the job that prepares it from
@@ -33,7 +34,8 @@ installs it from `primer.yaml`.
   `app/queue/` what of it sounds and what is next, `app/screens/` the way of a screen
   to all that, `app/remote/` the remote its owner leads the evening with,
   `app/starter/` the starter set,
-  `app/worker/` the process `worker`.
+  `app/worker/` the process `worker`, `app/grid/` the process `grid`; `model/` is the
+  model it listens by.
   `primer_report/` serves `/health` and `/ready` and writes JSON logs.
 - `frontend/` -- the page. It reads `/config.json`, which its container renders
   from `API_BASE_URL`, `LANGUAGES` and `DEFAULT_LANGUAGE` at start; the image
@@ -66,8 +68,9 @@ the places (`primer_report/logs.py`).
 No state is kept at module level: `python -m tests.singletons` in `backend/`
 holds it.
 
-CI (`.github/workflows/ci.yml`) runs six jobs: backend, frontend, screen (in six
-parts side by side), image, show (a party that plays, on a server) and check. The button
+CI (`.github/workflows/ci.yml`) runs seven jobs: backend, frontend, screen (in six
+parts side by side), image, show (a party that plays, on a server), grid (the beat, by the
+model) and check. The button
 **starter** (`starter.yml`) checks a starter set and changes nothing.
 
 ## How a person signs in
@@ -196,7 +199,47 @@ then on**, though `worker` could: remove it and upload it again. Three such refu
 running, `queue.refused` in the log of `app` with no `queue.started` between them, mean
 that the screen is broken, not the files.
 
-The `version` of a party grows when what the screen is shown changes, and only then.
+The `version` of a party grows when what the screen is shown changes, and only then: the
+queue, the look, and the beat or the file of a track (below), of whichever of its own.
+
+## The beat of a track
+
+To mix two tracks on the beat the screen must know the tempo of both, where their beats
+are and where a phrase begins: the grid of a track (`backend/app/grid/`). `grid` measures
+it in the background, one track at a time: those of the parties that go on now by their
+queue, then the starter set, once for everybody, then the parties to come. **Nothing waits
+for it**: a track plays as soon as `worker` finds it good, and with no grid, or with one
+that is not sure, it is mixed by the plain fade.
+
+`ffmpeg` in its cage makes the samples, the model `beat_this` hears the beats in them, and
+the formulas of the show make the grid (`judge.py`): the numbers are the show's own, held by
+`backend/tests/grids.json`. A track of four minutes takes some twenty seconds of one
+processor. Of a longer one than ten minutes the first ten are measured. The columns of a
+track, and of a file of the set: `grid` (the fields the show reads, or `reasons` why there
+is no tempo), `grid_version`, `exact`. Another `VERSION` in `judge.py` measures every track
+anew by itself.
+
+**A file Chrome cannot seek in gives way to one it can** (`exact.py` has the numbers): an mp3
+or an aac with a sure grid is put into an mp4, not a frame encoded anew. The first file is
+left only after the new one was read back from the storage, is what was put, plays, and is
+as long; it lies there an hour more, for a screen may hold its link. The track, its `sha256`
+and the page of the host stay as they were. A grid, the new file (`file_id`), `exact` and the
+ends of the sound come at once, by one transaction that raises the `version` of the party.
+With under 20 GB of the disk free no file is replaced: under ten hosts are refused, and `grid`
+never brings it to that.
+
+The machine takes no limits of memory and processor from compose, so `grid` takes them on
+itself: one thread; a process for each track, with an end to its memory, which gives all of it
+back; and the kernel kills that one first when the server has none left. **Where it cannot
+measure** -- the model is not the one of this version, or `ffmpeg` cannot be shut in -- it
+says so in `warnings` of `/health` and in its log (`grid.off`), and everything plays.
+
+**The model**, `backend/model/final0.onnx`, is made of the authors' weights by
+`ci/beat_model.py`, by hand; its sum is in `app/grid/model.py`, and an image with another is
+not built. Nothing is downloaded by a server. The code and the weights are under the MIT
+License (`app/grid/LICENSE.beat_this.txt`); the authors add that some of the recordings the
+model was taught on are under full copyright or limited Creative Commons licenses, and leave
+it to the user to judge whether that touches their case.
 
 ## How a screen is connected
 
@@ -490,6 +533,9 @@ one moved is an alarm of **tag**. The releases listed as made by hand
   From aivis-one/DJMUXES@822ef83: server/library.py; the life of the worker
   (`backend/app/worker/pulse.py`): the thought of From aivis-one/comms@a481d80:
   app/core/liveness.py. Both written anew.
+- The beat of a track (`backend/app/grid/`): `judge.py` is From
+  aivis-one/DJMUXES@822ef83: server/grid.py; `beats.py` is From CPJKU/beat_this@b95c8ab,
+  without torch; the model is `final0` of the same authors.
 - The show, `frontend/src/screen/show/`: From aivis-one/DJMUXES@822ef83, `show/`; whose
   work it is made of is in `frontend/src/screen/CREDITS.txt`.
 - The files that begin with `From inzoddwetrust/primer-panel@a8e18fe` and a

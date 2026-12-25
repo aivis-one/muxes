@@ -152,8 +152,8 @@ def test_a_bad_first_set_is_no_set(
     listed = [entry(at, "x", license=...) for at in range(1, 21)]
     keep(migrated_db, s3.url, write(tmp_path / "set", listed, {}))
     said = str(query_scalar(migrated_db, SAID)).split("|")
-    assert len(said) == 9  # what /health takes, and one for the disk
-    assert said[-1] == "and 33 more"
+    assert len(said) == 8  # of ten: one is for the disk, one for ``grid``
+    assert said[-1] == "and 34 more"
     assert s3.there == {}
     assert query_scalar(migrated_db, "SELECT count(*) FROM starter_files") == 0
 

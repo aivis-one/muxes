@@ -90,4 +90,23 @@ def test_the_worker_is_the_image_of_app_with_another_command() -> None:
     # `ffmpeg` is killed and the tracks given back in less
     assert worker["stop_grace_period"] == "15s"
     stopped = _entry(_primer(), "stacks", "muxes", "stop_for_migrate")
-    assert stopped == ["worker"]
+    assert stopped == ["worker", "grid"]
+
+
+def test_grid_is_an_image_of_its_own_and_is_given_no_more_than_the_worker() -> None:
+    """The model is in no other image, and the image is not made with another model."""
+    text = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    compose: object = yaml.safe_load(text)
+    worker = _entry(compose, "services", "worker")
+    grid = _entry(compose, "services", "grid")
+    assert isinstance(worker, dict)
+    assert isinstance(grid, dict)
+    assert grid["build"] == {"context": "./backend", "target": "grid"}
+    assert grid["command"] == ["python", "-m", "app.grid"]
+    for same in ("environment", "restart", "stop_grace_period", "depends_on"):
+        assert grid[same] == worker[same]
+    assert grid["healthcheck"]["test"] == worker["healthcheck"]["test"]
+    stages = (ROOT / "backend" / "Dockerfile").read_text(encoding="utf-8").split("FROM")
+    (made,) = [each for each in stages if "COPY model/" in each]
+    assert made.startswith(" base AS grid")
+    assert "RUN python -m app.grid.model\n" in made

@@ -1,0 +1,522 @@
+{
+ "by hand": {
+  "a waltz": {
+   "confidence": 0.255,
+   "measures": {
+    "beats": 328,
+    "errorMs": 9.101932869464235,
+    "kickRatio": 721.3954563356323,
+    "onLine": 1.0,
+    "tempo": 131.99999928177965,
+    "vote": 0.2545454545454545
+   },
+   "reasons": [
+    "first beat of the bar unsure: 25% of the votes"
+   ]
+  },
+  "drifting": {
+   "confidence": 0.228,
+   "measures": {
+    "beats": 364,
+    "errorMs": 223.60302913870808,
+    "kickRatio": 2.448691794779886,
+    "onLine": 0.22802197802197802,
+    "tempo": 124.65699929728846,
+    "vote": 0.26373626373626374
+   },
+   "reasons": [
+    "beats leave one steady tempo: 95th percentile 224 ms",
+    "first beat of the bar unsure: 26% of the votes"
+   ]
+  },
+  "no drums": {
+   "barInterval": 2.181815,
+   "beatInterval": 0.545454,
+   "bpm": 110.0,
+   "confidence": 1.0,
+   "downbeat": 0.4971,
+   "firstBeat": 0.4971,
+   "inBorders": [
+    0.4971,
+    17.9516,
+    35.4061,
+    52.8607,
+    70.3152,
+    87.7697,
+    105.2242,
+    122.6788
+   ],
+   "measures": {
+    "beats": 274,
+    "errorMs": 9.13229835857532,
+    "kickRatio": 34.449602330650954,
+    "onLine": 1.0,
+    "tempo": 110.00014705508815,
+    "vote": 1.0
+   },
+   "outBorders": [
+    0.4971,
+    17.9516,
+    35.4061,
+    52.8607,
+    70.3152,
+    87.7697,
+    105.2242,
+    122.6788
+   ],
+   "phraseAnchor": 0.4971,
+   "phraseInterval": 17.454522,
+   "reasons": []
+  },
+  "nothing": {
+   "confidence": 0.0,
+   "measures": {},
+   "reasons": [
+    "only 0 beats found"
+   ]
+  },
+  "quiet in the middle": {
+   "barInterval": 1.967213,
+   "beatInterval": 0.491803,
+   "bpm": 122.0,
+   "confidence": 1.0,
+   "downbeat": 0.5,
+   "firstBeat": 0.0082,
+   "inBorders": [
+    2.4672,
+    18.2049,
+    33.9426,
+    49.6803,
+    65.418,
+    96.8934,
+    112.6311,
+    128.3688,
+    144.1065,
+    159.8442
+   ],
+   "measures": {
+    "beats": 364,
+    "errorMs": 9.503877940244365,
+    "kickRatio": 676.3022641097795,
+    "onLine": 1.0,
+    "tempo": 122.00001444931333,
+    "vote": 1.0
+   },
+   "outBorders": [
+    2.4672,
+    18.2049,
+    33.9426,
+    49.6803,
+    65.418,
+    112.6311,
+    128.3688,
+    144.1065,
+    159.8442
+   ],
+   "phraseAnchor": 2.4672,
+   "phraseInterval": 15.737703,
+   "reasons": []
+  },
+  "short": {
+   "confidence": 0.0,
+   "measures": {},
+   "reasons": [
+    "only 8 beats found"
+   ]
+  },
+  "steady": {
+   "barInterval": 1.935481,
+   "beatInterval": 0.48387,
+   "bpm": 124.0,
+   "confidence": 1.0,
+   "downbeat": 0.5001,
+   "firstBeat": 0.0162,
+   "inBorders": [
+    0.5001,
+    15.984,
+    31.4678,
+    46.9517,
+    62.4355,
+    77.9194,
+    93.4032,
+    108.8871,
+    124.3709,
+    139.8548,
+    155.3386
+   ],
+   "measures": {
+    "beats": 370,
+    "errorMs": 9.608689302023654,
+    "kickRatio": 625.3323310727958,
+    "onLine": 1.0,
+    "tempo": 124.00016016120935,
+    "vote": 1.0
+   },
+   "outBorders": [
+    0.5001,
+    15.984,
+    31.4678,
+    46.9517,
+    62.4355,
+    77.9194,
+    93.4032,
+    108.8871,
+    124.3709,
+    139.8548,
+    155.3386
+   ],
+   "phraseAnchor": 0.5001,
+   "phraseInterval": 15.483851,
+   "reasons": []
+  },
+  "steady, slow": {
+   "barInterval": 2.742857,
+   "beatInterval": 0.685714,
+   "bpm": 87.5,
+   "confidence": 1.0,
+   "downbeat": 0.5,
+   "firstBeat": 0.5,
+   "inBorders": [
+    0.5,
+    22.4429,
+    44.3857,
+    66.3286,
+    88.2714,
+    110.2143
+   ],
+   "measures": {
+    "beats": 218,
+    "errorMs": 8.571428571443107,
+    "kickRatio": 486.3183079641743,
+    "onLine": 1.0,
+    "tempo": 87.5,
+    "vote": 1.0
+   },
+   "outBorders": [
+    0.5,
+    22.4429,
+    44.3857,
+    66.3286,
+    88.2714,
+    110.2143
+   ],
+   "phraseAnchor": 0.5,
+   "phraseInterval": 21.942857,
+   "reasons": []
+  },
+  "two speeds": {
+   "confidence": 0.556,
+   "entry": {
+    "barInterval": 1.999959,
+    "beatInterval": 0.49999,
+    "bpm": 120.002,
+    "confidence": 0.952,
+    "downbeat": 0.5008,
+    "firstBeat": 0.5008,
+    "from": 0.5,
+    "inBorders": [
+     0.5008,
+     16.5005,
+     32.5001,
+     48.4998,
+     64.4995,
+     80.4992,
+     96.4988
+    ],
+    "phraseAnchor": 0.5008,
+    "phraseInterval": 15.999672,
+    "to": 125.12
+   },
+   "exit": {
+    "barInterval": 1.999959,
+    "beatInterval": 0.49999,
+    "bpm": 120.002,
+    "confidence": 0.952,
+    "downbeat": 0.5008,
+    "firstBeat": 0.5008,
+    "from": 0.5,
+    "outBorders": [
+     0.5008,
+     16.5005,
+     32.5001,
+     48.4998,
+     64.4995,
+     80.4992,
+     96.4988
+    ],
+    "phraseAnchor": 96.4988,
+    "phraseInterval": 15.999672,
+    "to": 125.12
+   },
+   "measures": {
+    "beats": 494,
+    "errorMs": 207.92549309080746,
+    "kickRatio": 8.021819805440796,
+    "onLine": 0.5789473684210527,
+    "tempo": 128.01021635842662,
+    "vote": 0.5564516129032258
+   },
+   "reasons": [
+    "beats leave one steady tempo: 95th percentile 208 ms"
+   ]
+  }
+ },
+ "by the model": {
+  "a waltz": {
+   "confidence": 0.262,
+   "measures": {
+    "beats": 330,
+    "errorMs": 12.150034658185051,
+    "kickRatio": 788.6662965170915,
+    "onLine": 1.0,
+    "tempo": 132.00136245081583,
+    "vote": 0.26198083067092653
+   },
+   "reasons": [
+    "first beat of the bar unsure: 26% of the votes"
+   ]
+  },
+  "drifting": {
+   "confidence": 0.202,
+   "measures": {
+    "beats": 367,
+    "errorMs": 224.19547587561863,
+    "kickRatio": 2.0066717844620885,
+    "onLine": 0.2016348773841962,
+    "tempo": 124.26753689913025,
+    "vote": 0.23157894736842105
+   },
+   "reasons": [
+    "beats leave one steady tempo: 95th percentile 224 ms",
+    "first beat of the bar unsure: 23% of the votes"
+   ]
+  },
+  "no drums": {
+   "barInterval": 2.181773,
+   "beatInterval": 0.545443,
+   "bpm": 110.002,
+   "confidence": 0.519,
+   "downbeat": 1.0444,
+   "firstBeat": 0.4989,
+   "inBorders": [
+    16.3168,
+    33.771,
+    51.2252,
+    68.6793,
+    86.1335,
+    103.5877,
+    121.0419
+   ],
+   "measures": {
+    "beats": 276,
+    "errorMs": 20.17398248694846,
+    "kickRatio": 46.04554561262191,
+    "onLine": 0.9963768115942029,
+    "tempo": 110.00229869293663,
+    "vote": 0.518796992481203
+   },
+   "outBorders": [
+    16.3168,
+    33.771,
+    51.2252,
+    68.6793,
+    86.1335,
+    103.5877,
+    121.0419
+   ],
+   "phraseAnchor": 16.3168,
+   "phraseInterval": 17.454181,
+   "reasons": []
+  },
+  "nothing": {
+   "confidence": 0.0,
+   "measures": {},
+   "reasons": [
+    "only 0 beats found"
+   ]
+  },
+  "quiet in the middle": {
+   "barInterval": 1.967179,
+   "beatInterval": 0.491795,
+   "bpm": 122.002,
+   "confidence": 0.974,
+   "downbeat": 0.9935,
+   "firstBeat": 0.0099,
+   "inBorders": [
+    0.9935,
+    16.7309,
+    32.4684,
+    48.2058,
+    63.9432,
+    95.4181,
+    111.1555,
+    126.893,
+    142.6304,
+    158.3678
+   ],
+   "measures": {
+    "beats": 341,
+    "errorMs": 19.787606236235433,
+    "kickRatio": 745.8075994943229,
+    "onLine": 0.9736070381231672,
+    "tempo": 122.0021149217538,
+    "vote": 1.0
+   },
+   "outBorders": [
+    0.9935,
+    16.7309,
+    32.4684,
+    48.2058,
+    63.9432,
+    111.1555,
+    126.893,
+    142.6304,
+    158.3678
+   ],
+   "phraseAnchor": 0.9935,
+   "phraseInterval": 15.737432,
+   "reasons": []
+  },
+  "short": {
+   "confidence": 0.0,
+   "measures": {},
+   "reasons": [
+    "only 9 beats found"
+   ]
+  },
+  "steady": {
+   "barInterval": 1.935456,
+   "beatInterval": 0.483864,
+   "bpm": 124.002,
+   "confidence": 0.921,
+   "downbeat": 0.9847,
+   "firstBeat": 0.017,
+   "inBorders": [
+    0.9847,
+    16.4683,
+    31.952,
+    47.4356,
+    62.9193,
+    78.4029,
+    93.8866,
+    109.3702,
+    124.8539,
+    140.3375,
+    155.8212
+   ],
+   "measures": {
+    "beats": 373,
+    "errorMs": 15.837351389575357,
+    "kickRatio": 696.3312507267425,
+    "onLine": 1.0,
+    "tempo": 124.00178607419356,
+    "vote": 0.9207920792079208
+   },
+   "outBorders": [
+    0.9847,
+    16.4683,
+    31.952,
+    47.4356,
+    62.9193,
+    78.4029,
+    93.8866,
+    109.3702,
+    124.8539,
+    140.3375,
+    155.8212
+   ],
+   "phraseAnchor": 0.9847,
+   "phraseInterval": 15.483648,
+   "reasons": []
+  },
+  "steady, slow": {
+   "barInterval": 2.742858,
+   "beatInterval": 0.685714,
+   "bpm": 87.5,
+   "confidence": 0.684,
+   "downbeat": 2.5565,
+   "firstBeat": 0.4993,
+   "inBorders": [
+    21.7565,
+    43.6994,
+    65.6422,
+    87.5851,
+    109.528
+   ],
+   "measures": {
+    "beats": 218,
+    "errorMs": 13.66571126255387,
+    "kickRatio": 645.6309668707588,
+    "onLine": 1.0,
+    "tempo": 87.49997782942748,
+    "vote": 0.6835443037974683
+   },
+   "outBorders": [
+    21.7565,
+    43.6994,
+    65.6422,
+    87.5851,
+    109.528
+   ],
+   "phraseAnchor": 21.7565,
+   "phraseInterval": 21.942863,
+   "reasons": []
+  },
+  "two speeds": {
+   "confidence": 0.559,
+   "entry": {
+    "barInterval": 1.999923,
+    "beatInterval": 0.499981,
+    "bpm": 120.005,
+    "confidence": 0.952,
+    "downbeat": 1.0018,
+    "firstBeat": 0.5018,
+    "from": 0.02,
+    "inBorders": [
+     1.0018,
+     17.0012,
+     33.0006,
+     49.0,
+     64.9993,
+     80.9987,
+     96.9981
+    ],
+    "phraseAnchor": 1.0018,
+    "phraseInterval": 15.999387,
+    "to": 124.66
+   },
+   "exit": {
+    "barInterval": 1.999923,
+    "beatInterval": 0.499981,
+    "bpm": 120.005,
+    "confidence": 0.952,
+    "downbeat": 1.0018,
+    "firstBeat": 0.5018,
+    "from": 0.02,
+    "outBorders": [
+     1.0018,
+     17.0012,
+     33.0006,
+     49.0,
+     64.9993,
+     80.9987,
+     96.9981
+    ],
+    "phraseAnchor": 96.9981,
+    "phraseInterval": 15.999387,
+    "to": 124.66
+   },
+   "measures": {
+    "beats": 497,
+    "errorMs": 211.60606049742228,
+    "kickRatio": 7.838448606421241,
+    "onLine": 0.579476861167002,
+    "tempo": 128.01122480060047,
+    "vote": 0.5590551181102362
+   },
+   "reasons": [
+    "beats leave one steady tempo: 95th percentile 212 ms"
+   ]
+  }
+ }
+}

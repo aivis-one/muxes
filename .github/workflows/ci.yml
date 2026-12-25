@@ -173,7 +173,7 @@ jobs:
           .venv/bin/pip install --no-deps -e .
           echo "PRIDEM_PYTHON=$RUNNER_TEMP/pridem/.venv/bin/python" >> "$GITHUB_ENV"
       - name: Probes of the built images and of the way of a track
-        run: .venv/bin/python -m pytest probes -v --ignore probes/test_screen.py --ignore probes/test_remote.py --ignore probes/test_mc.py --ignore probes/test_words.py -p no:cacheprovider
+        run: .venv/bin/python -m pytest probes -v --ignore probes/test_screen.py --ignore probes/test_remote.py --ignore probes/test_mc.py --ignore probes/test_words.py --ignore probes/test_grid.py -p no:cacheprovider
 
   show:
     # The same images as in `image`, beside it: together they are too long for one job.
@@ -211,6 +211,46 @@ jobs:
         run: google-chrome --version
       - name: Probes of a party that plays, in Chrome
         run: .venv/bin/python -m pytest probes/test_screen.py probes/test_remote.py probes/test_mc.py probes/test_words.py -v -p no:cacheprovider
+
+  grid:
+    # The beat of the tracks, measured by the image with the model, beside a server that
+    # answers: long by itself, so it is beside the others.
+    name: Grid
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: "22"
+      - name: What leads Chrome
+        run: npm ci --no-audit --no-fund
+        working-directory: frontend
+      - name: Install from the lock
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install --require-hashes -r backend/requirements-dev.lock
+      - name: The brand at its pinned commit
+        run: .venv/bin/python ci/clone_packages.py "$RUNNER_TEMP/packages" >> "$GITHUB_ENV"
+      - name: The machine at its pinned commit, for the config of its nginx
+        # Its own recipe, in its own environment (the job `check` has the same).
+        run: |
+          git clone https://github.com/inzoddwetrust/primer.git "$RUNNER_TEMP/pridem"
+          cd "$RUNNER_TEMP/pridem"
+          git checkout --detach "$PRIDEM_COMMIT"
+          test "$(git rev-parse HEAD)" = "$PRIDEM_COMMIT"
+          python -m venv .venv
+          .venv/bin/pip install --no-index --find-links wheels/ --require-hashes -r requirements.lock
+          .venv/bin/pip install --no-deps -e .
+          echo "PRIDEM_PYTHON=$RUNNER_TEMP/pridem/.venv/bin/python" >> "$GITHUB_ENV"
+      - name: The Chrome of the runner
+        run: google-chrome --version
+      - name: Probes of the beat, against the numbers of the show, and of a seek in Chrome
+        run: .venv/bin/python -m pytest probes/test_grid.py -v -p no:cacheprovider
+        env:
+          PYTHONPATH: backend  # the tunes are those of its tests
 
   check:
     name: primer.yaml through pridem

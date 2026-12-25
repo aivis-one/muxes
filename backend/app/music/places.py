@@ -24,6 +24,11 @@ written or not by then -- the storage may finish one a second after its client
 has gone (seen). Rows out of term count for nothing; the next ``take`` in the party
 clears them.
 
+ANOTHER FILE IN ITS PLACE (``app/grid``). A file the screen cannot seek in gives way
+to one it can: that one has a name of its own (``Track.file_id``), which is a leftover
+before it is written and the track's after it was read back and found the same. The
+first is a leftover then, for as long as a screen may hold its link.
+
 WHAT IS LEFT is asked to go from the storage twice: right after the answer that left
 it, by ``app``, and every minute by ``worker`` (``app/worker/tidy.py``), which also
 clears the rows out of term of the parties nobody comes to. A file that does not go
@@ -61,7 +66,7 @@ from app.core.refusals import Refusals
 from app.core.state import Stores
 from app.core.storage import StorageError
 from app.music.about import About, by_name
-from app.music.models import Leftover, Track
+from app.music.models import Leftover, StarterFile, Track
 from app.parties.locks import Held, hold_leftovers
 from app.parties.models import Party
 from app.queue import store as queue
@@ -117,11 +122,24 @@ class Place:
     artist: str
 
 
-def file_of(track: Track) -> File:
-    """Where the file of the track is."""
+def file_of(track: Track, starter_file: uuid.UUID | None = None) -> File:
+    """Where the file of the track is; ``starter_file`` -- ``StarterFile.file_id`` of a
+    track of the set, if there is one."""
     if track.starter_id is not None:
-        return SET, track.starter_id
-    return track.party_id, track.id
+        return SET, starter_file or track.starter_id
+    return track.party_id, track.file_id or track.id
+
+
+async def files_of(
+    session: AsyncSession, party_id: uuid.UUID, tracks: Collection[uuid.UUID]
+) -> dict[uuid.UUID, File]:
+    """Where the files of these tracks of the party are, of those there are."""
+    found = await session.execute(
+        select(Track, StarterFile.file_id)
+        .outerjoin(StarterFile, StarterFile.id == Track.starter_id)
+        .where(Track.party_id == party_id, Track.id.in_(tracks))
+    )
+    return {track.id: file_of(track, other) for track, other in found}
 
 
 def _counts(now: datetime | ColumnElement[datetime]) -> ColumnElement[bool]:
@@ -153,17 +171,39 @@ async def _awaited(session: AsyncSession, owner_id: uuid.UUID) -> int:
     return int(found or 0)
 
 
+async def hurry(
+    session: AsyncSession, gone: Collection[uuid.UUID], now: datetime
+) -> None:
+    """The files that were those of ``gone`` before others took their place lie there no
+    longer."""
+    if not gone:
+        return
+    query = select(Leftover.track_id).where(Leftover.was.in_(gone))
+    numbers = list(await session.scalars(query))
+    await hold_leftovers(session, numbers)
+    await session.execute(
+        update(Leftover)
+        .where(Leftover.track_id.in_(numbers))
+        .values(not_before=func.least(Leftover.not_before, now))
+        .execution_options(synchronize_session=False)
+    )
+
+
 async def forget(held: Held, *which: ColumnElement[bool]) -> list[File]:
     """Remove the rows of the party that are ``which``; the files there may be of
     them, each a leftover now, but for those of the starter set, which are not the
-    party's. Those that were measured leave the queue first."""
+    party's. Those that were measured leave the queue first. A file another was put in
+    the place of goes with its track, however long it was to lie."""
     mine = (Track.party_id == held.party.id, *which)
     measured = select(Track.id).where(*mine, Track.verdict.is_not(None))
     if tracks := list(await held.session.scalars(measured)):
         await queue.leave(held, tracks)
-    found = select(
-        Track.id, Track.party_id, func.coalesce(Track.until, held.now)
-    ).where(*mine, Track.claimed, Track.starter_id.is_(None))
+    replaced = select(Track.id).where(*mine, Track.file_id.is_not(None))
+    await hurry(held.session, list(await held.session.scalars(replaced)), held.now)
+    file = func.coalesce(Track.file_id, Track.id)
+    found = select(file, Track.party_id, func.coalesce(Track.until, held.now)).where(
+        *mine, Track.claimed, Track.starter_id.is_(None)
+    )
     columns = ["track_id", "party_id", "not_before"]
     kept = await held.session.scalars(
         insert(Leftover).from_select(columns, found).returning(Leftover.track_id)

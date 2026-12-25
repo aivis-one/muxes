@@ -15,8 +15,8 @@ of them, and ``lock_timeout`` did not end it). This lock has a queue.
 
 THE LOCK OF FILES THAT ARE LEFT (``hold_leftovers``) is theirs alone: they are of no
 party any more. ``worker`` and ``app`` may sweep the same ones at once, so they are
-taken in the order of their numbers, by whoever holds nothing else and takes nothing
-after.
+taken in the order of their numbers. Whoever sweeps holds nothing else; whoever removes
+tracks holds their party, or the set, before; nobody takes anything after.
 
 THE ORDER is one: the row of a person, then that of a party, then the starter set.
 Whoever holds a party takes no person after it; whoever holds the set takes nothing.
@@ -30,6 +30,9 @@ the beginning and the end of an upload, a removal, the starter set taken (under 
 set's too, shared) -- under the party's own. So does
 the worker (``app/worker``), by itself: it takes a track to measure and writes what came
 of it, removes the music of a party that is closed, clears uploads out of term.
+
+So does ``grid`` (``app/grid/jobs.py``): it takes a good track, writes its grid and puts
+another file in the place of its first; those of the starter set under the set's own.
 
 WHO WRITES ITS QUEUE (``app/queue/store.py``), always under the party's own: the
 commands of the screen and of the remote; the worker, when a track is found good;

@@ -1,7 +1,9 @@
-# Backend image, three stages; the last one is the default target.
+# Backend image; the last stage is the default target.
 #
 #   builder  runtime dependencies from requirements.lock, hashes required
+#   listens  the same and what the model needs, from requirements-grid.lock
 #   test     runtime + dev dependencies + tests/: built by the probes only
+#   grid     what measures the beat (app/grid): its own dependencies and the model
 #   runtime  what runs on a box: no tests, no dev tools, no documents
 #
 # PRIMER_RELEASE and PRIMER_COMMIT are build arguments the machine passes to
@@ -13,6 +15,12 @@ WORKDIR /build
 COPY requirements.lock ./
 RUN python -m venv /opt/venv \
  && /opt/venv/bin/pip install --no-cache-dir --require-hashes -r requirements.lock
+
+FROM python:3.12-slim@sha256:a0f57064cbdcd6285fa45f51237ab0b35ea8ebaed06a1f5973e89e19dfb86704 AS listens
+WORKDIR /build
+COPY requirements-grid.lock ./
+RUN python -m venv /opt/venv \
+ && /opt/venv/bin/pip install --no-cache-dir --require-hashes -r requirements-grid.lock
 
 FROM python:3.12-slim@sha256:a0f57064cbdcd6285fa45f51237ab0b35ea8ebaed06a1f5973e89e19dfb86704 AS base
 ARG PRIMER_RELEASE
@@ -43,6 +51,15 @@ COPY requirements-dev.lock pyproject.toml ./
 RUN pip install --no-cache-dir --require-hashes -r requirements-dev.lock
 COPY tests/ ./tests/
 USER muxes
+
+FROM base AS grid
+RUN rm -r /opt/venv
+COPY --from=listens /opt/venv /opt/venv
+COPY model/ ./model/
+# The file is the one this version was measured with, or there is no image.
+RUN python -m app.grid.model
+USER muxes
+CMD ["python", "-m", "app.grid"]
 
 FROM base AS runtime
 USER muxes

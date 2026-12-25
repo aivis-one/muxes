@@ -45,7 +45,7 @@ from app.core.state import Stores
 from app.core.storage import StorageError
 from app.music.measure import NoCageError, Sound
 from app.music.models import Leftover, Starter, StarterFile, Track
-from app.music.places import SET, WRITE
+from app.music.places import SET, WRITE, hurry
 from app.parties.locks import hold_set
 from app.starter.package import Entry, Problem, listen, read
 from app.worker.pulse import Loop
@@ -56,9 +56,9 @@ DIRECTORY = Path("/srv/starter")
 """Where the machine mounts the package (primer.yaml ``packages.starter``)."""
 
 REST_S = 300.0
-# What /health takes: ten lines, one of them kept for the disk, the first of ours and
-# the last saying what they are.
-SAID_MOST = 7
+# What /health takes: ten lines, two of them kept for the disk and for ``grid``, the
+# first of ours and the last saying what they are.
+SAID_MOST = 6
 SAID_LONGEST = 250
 
 NONE = (
@@ -98,19 +98,21 @@ async def say(session: AsyncSession, lines: list[str]) -> None:
 async def _drop(session: AsyncSession, now: datetime) -> int:
     """The files of no set that no party has are left over. One may still be on its way
     from a worker that was cut off: they wait as long as a file is written."""
-    unused = await session.scalars(
+    unused = await session.execute(
         delete(StarterFile)
         .where(
             StarterFile.place.is_(None),
             ~exists().where(Track.starter_id == StarterFile.id),
         )
-        .returning(StarterFile.id)
+        .returning(StarterFile.id, StarterFile.file_id)
         .execution_options(synchronize_session=False)
     )
-    rows = [
-        {"track_id": each, "party_id": SET, "not_before": now + WRITE}
-        for each in unused
-    ]
+    rows, gone = [], []
+    for number, other in unused:
+        gone.append(number)
+        file = other or number
+        rows.append({"track_id": file, "party_id": SET, "not_before": now + WRITE})
+    await hurry(session, gone, now)
     if rows:
         await session.execute(insert(Leftover), rows)
     return len(rows)
@@ -125,8 +127,10 @@ async def _rows(stores: Stores, goods: Sequence[Good]) -> dict[str, UUID]:
     """The number of every file by its fingerprint, each with a row."""
     async with stores.sessions.begin() as session:
         await hold_set(session)
-        found = await session.execute(select(StarterFile.sha256, StarterFile.id))
-        numbers = {sha256: number for sha256, number in found}
+        found = await session.execute(
+            select(StarterFile.sha256, StarterFile.id, StarterFile.file_id)
+        )
+        numbers = {sha256: other or number for sha256, number, other in found}
         for good in goods:
             entry, sound = good.entry, good.sound
             if entry.sha256 in numbers:
@@ -151,16 +155,39 @@ async def _rows(stores: Stores, goods: Sequence[Good]) -> dict[str, UUID]:
     return numbers
 
 
+async def _name(stores: Stores, number: UUID, entry: Entry) -> UUID | None:
+    """What to put the package's own file as, when ``number`` is not in the storage. A
+    file that was put in the place of another (``app/grid``) went: it takes a new name,
+    for the first one may be still to be deleted, and is made exact once more. ``None``
+    -- another took its place this very moment."""
+    async with stores.sessions.begin() as session:
+        now = await hold_set(session)
+        row = await session.scalar(
+            select(StarterFile).where(StarterFile.sha256 == entry.sha256)
+        )
+        if row is None or (row.file_id or row.id) != number:
+            return None
+        if row.file_id is not None:
+            gone = Leftover(track_id=number, party_id=SET, not_before=now + WRITE)
+            session.add(gone)
+            row.file_id, row.exact, row.size = uuid4(), None, entry.size
+            row.grid_again_at = None
+        return row.file_id or row.id
+
+
 async def _put(stores: Stores, number: UUID, entry: Entry) -> bool:
     """The file is in the storage; ``True`` -- it was not."""
     if await stores.storage.exists(SET, number):
         return False
     if disk.is_low():
         raise DiskLowError("music: too little of the disk is free")
+    name = await _name(stores, number, entry)
+    if name is None:
+        return False
     try:
         async with asyncio.timeout(WRITE.total_seconds()):
             with entry.file.open("rb") as file:
-                await stores.storage.put(SET, number, file, entry.kind)
+                await stores.storage.put(SET, name, file, entry.kind)
     except TimeoutError:
         raise StorageError("music: too long to write") from None
     return True

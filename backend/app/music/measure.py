@@ -168,12 +168,35 @@ async def _lines(stream: asyncio.StreamReader, take: Callable[[bytes], None]) ->
     take(left)
 
 
+def caged(*command: str) -> tuple[str, ...]:
+    """``command`` as it is run in the cage."""
+    return (sys.executable, "-I", "-S", str(cage.__file__), str(os.getpid()), *command)
+
+
+def reading(kind: str, fd: int) -> tuple[str, ...]:
+    """``ffmpeg`` with the open file ``fd`` of ``kind`` for its input."""
+    return (
+        *(ffmpeg(), "-hide_banner", "-nostdin", "-nostats", "-threads", "1"),
+        *("-protocol_whitelist", "fd", "-f", FORMATS[kind], "-fd", str(fd)),
+        *("-i", "fd:", "-map", "0:a:0", "-map_metadata", "-1", "-map_chapters", "-1"),
+    )
+
+
+def from_its_beginning(file: BinaryIO) -> int:
+    """The descriptor of ``file``, all of it written down. ffmpeg reads on from where
+    the descriptor stands, and ``file.seek`` may only move inside the buffer of
+    Python."""
+    file.flush()
+    fd = file.fileno()
+    os.lseek(fd, 0, os.SEEK_SET)
+    return fd
+
+
 async def _caged(*command: str, fd: int | None, heard: _Heard) -> int:
     """The code ``command`` ends with, in the cage. However this ends -- cancelled,
     out of time -- its whole group is killed and waited for."""
     process = await asyncio.create_subprocess_exec(
-        *(sys.executable, "-I", "-S", str(cage.__file__), str(os.getpid())),
-        *command,
+        *caged(*command),
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
@@ -224,16 +247,10 @@ async def measure(file: BinaryIO, within: float) -> Sound | Verdict:
     kind = await asyncio.to_thread(kind_of, file)
     if isinstance(kind, NoMusic):
         raise RefusedError
-    file.flush()
-    fd = file.fileno()
-    # ffmpeg reads on from where the descriptor stands, and `file.seek` may only move
-    # inside the buffer of Python.
-    os.lseek(fd, 0, os.SEEK_SET)
+    fd = from_its_beginning(file)
     heard = _Heard()
     command = (
-        *(ffmpeg(), "-hide_banner", "-nostdin", "-nostats", "-threads", "1"),
-        *("-protocol_whitelist", "fd", "-f", FORMATS[kind], "-fd", str(fd)),
-        *("-i", "fd:", "-map", "0:a:0", "-map_metadata", "-1", "-map_chapters", "-1"),
+        *reading(kind, fd),
         *("-af", _FILTERS, "-t", str(LONGEST_S + 1), "-progress", "pipe:1"),
         *("-f", "null", "-"),
     )

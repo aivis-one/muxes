@@ -12,6 +12,7 @@ COMMIT = "fedcba9876543210fedcba9876543210fedcba98"
 BUILD_ARGS = {"PRIMER_RELEASE": RELEASE, "PRIMER_COMMIT": COMMIT}
 
 BACKEND_RUNTIME = "muxes-probe/backend:runtime"
+BACKEND_GRID = "muxes-probe/backend:grid"
 BACKEND_TEST = "muxes-probe/backend:test"
 FRONTEND_RUNTIME = "muxes-probe/frontend:runtime"
 
@@ -38,6 +39,11 @@ def backend_runtime(daemon: None) -> str:
 @pytest.fixture(scope="session")
 def backend_test(daemon: None) -> str:
     return _built("backend", BACKEND_TEST, "test", BUILD_ARGS)
+
+
+@pytest.fixture(scope="session")
+def backend_grid(daemon: None) -> str:
+    return _built("backend", BACKEND_GRID, "grid", BUILD_ARGS)
 
 
 @pytest.fixture(scope="session")

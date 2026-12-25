@@ -1,4 +1,5 @@
-"""The launcher of ``ffmpeg``: ``python -I -S cage.py <parent> <command...>``.
+"""The launcher of ``ffmpeg``: ``python -I -S cage.py <parent> [writes=<bytes>]
+<command...>``.
 
 A track is somebody's file, and a decoder is where such a file does harm. Compose
 has no limits to give (the machine takes none), so the process takes them on itself,
@@ -7,7 +8,9 @@ for good, and only then becomes ``ffmpeg``:
 - it dies with ``parent``, whatever ends that;
 - it has no rights of root, whoever runs it, and can gain none; it gives way to
   everybody (``nice``);
-- so much of memory, of the processor and of open files; not a byte to a file;
+- so much of memory, of the processor and of open files; not a byte to a file, but where
+  ``writes=`` says how many: a file it was given open, for it can open none of its own
+  that anybody will find;
 - **nobody's memory** and nobody's environment, where the secrets are: neither the
   parent's, nor of the ``ffmpeg`` beside it, nor of the healthcheck, a process of its
   own every ten seconds with every secret of the container. ``/proc`` is read as any
@@ -65,6 +68,8 @@ REFUSED = {
     "process_vm_writev": 311,
     "pidfd_getfd": 438,
 }
+WRITES = "writes="
+
 _X32 = 0x40000000  # the same calls once more, for programs of 32-bit pointers
 
 _LOAD, _EQUAL, _AT_LEAST, _RETURN = 0x20, 0x15, 0x35, 0x06
@@ -130,7 +135,7 @@ def is_hidden() -> bool:
     return bool(ctypes.CDLL(None).prctl(_PR_GET_DUMPABLE, 0, 0, 0, 0) == 0)
 
 
-def shut(parent: int) -> None:
+def shut(parent: int, writes: int = 0) -> None:
     """Everything above, for this process and whatever it becomes."""
     if platform.machine() != "x86_64":
         raise NotShutError(f"seccomp: no numbers for {platform.machine()}")
@@ -142,7 +147,7 @@ def shut(parent: int) -> None:
         (resource.RLIMIT_AS, MEMORY),
         (resource.RLIMIT_CPU, CPU_S),
         (resource.RLIMIT_NOFILE, FILES),
-        (resource.RLIMIT_FSIZE, 0),
+        (resource.RLIMIT_FSIZE, writes),
         (resource.RLIMIT_CORE, 0),
     ):
         resource.setrlimit(what, (most, most))
@@ -172,8 +177,11 @@ def tried(parent: int) -> None:
 
 
 def main(parent: str, *command: str) -> int:
+    writes = 0
+    if command[0].startswith(WRITES):
+        writes, command = int(command[0].removeprefix(WRITES)), command[1:]
     try:
-        shut(int(parent))
+        shut(int(parent), writes)
         if command == ("check",):
             tried(int(parent))
             return 0

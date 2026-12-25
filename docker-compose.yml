@@ -58,6 +58,31 @@ services:
       start_period: 15s
     restart: unless-stopped
 
+  # Measures the beat of the tracks (backend/app/grid): an image of its own, with the
+  # model. The machine takes no limits of memory and processor, so it takes them on
+  # itself: one track at a time, on one thread, in a process that is killed first.
+  grid:
+    build:
+      context: ./backend
+      target: grid
+    command: ["python", "-m", "app.grid"]
+    environment:
+      DATABASE_URL: postgresql+asyncpg://muxes:${POSTGRES_PASSWORD:?}@postgres:5432/muxes
+      STORAGE_ENDPOINT: http://${STORAGE_ADDRESS:?}
+      STORAGE_PUBLIC_URL: https://${DOMAIN_FILES:?}
+      STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY:?}
+    depends_on:
+      postgres: { condition: service_healthy }
+    # As that of `worker`: the model is killed, the track is given back.
+    stop_grace_period: 15s
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.worker.pulse"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+
   frontend:
     build:
       context: ./frontend

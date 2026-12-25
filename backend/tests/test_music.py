@@ -541,7 +541,7 @@ def test_the_database_holds_the_limits_of_a_track(
     execute(migrated_db, rows(party, 2))
     for wrong_one in (
         "size = 0",
-        "size = 52428801",
+        "size = 62914561",
         "sha256 = 'x'",
         "sha256 = repeat('a', 64)",  # two alike in one party
         "title = repeat('a', 201)",

@@ -14,14 +14,37 @@ from sqlalchemy import (
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
 
 
-class Track(Base):
-    """A track of one party; its file is ``<party_id>/<id>`` of the storage, that of a
-    track of the starter set (``starter_id``) is the set's: ``places.file_of``.
+class Gridded:
+    """What of a file ``grid`` measures and keeps (``app/grid/jobs.py``): of a track, or
+    of a file of the starter set, which its tracks read from there.
+
+    ``grid`` -- the fields of the show, or why there is no sure tempo; ``grid_version``
+    -- of the way it was measured by, another than the one of now is no measure.
+    ``grid_again_at`` and ``grid_tries`` are as ``again_at`` and ``tries`` of a track.
+
+    ``file_id`` -- the name of the file in the storage, when it is not the first one:
+    that was put in the place of the first. ``exact`` -- the screen seeks in it to the
+    sample; ``None`` -- not known yet, or still to be made so."""
+
+    grid: Mapped[dict[str, object] | None] = mapped_column(JSONB(none_as_null=True))
+    grid_version: Mapped[int | None]
+    grid_again_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    grid_tries: Mapped[int] = mapped_column(server_default="0")
+    file_id: Mapped[uuid.UUID | None]
+    exact: Mapped[bool | None]
+
+
+class Track(Gridded, Base):
+    """A track of one party; its file is ``<party_id>/<id>`` of the storage, or another
+    name there (``file_id``); that of a track of the starter set (``starter_id``) is the
+    set's: ``places.file_of``. ``sha256`` is of the file as it was uploaded, whatever
+    was put in its place.
 
     A row is there before its file is (``app/music/places.py``). ``until`` is set
     while the file is awaited: then the row holds a place and room, to that moment
@@ -40,7 +63,7 @@ class Track(Base):
     __tablename__ = "tracks"
     __table_args__ = (
         UniqueConstraint("party_id", "sha256", name="tracks_once"),
-        CheckConstraint("size BETWEEN 1 AND 52428800", name="tracks_size"),
+        CheckConstraint("size BETWEEN 1 AND 62914560", name="tracks_size"),
         CheckConstraint("sha256 ~ '^[0-9a-f]{64}$'", name="tracks_sha256"),
         CheckConstraint(
             "char_length(title) <= 200 AND char_length(artist) <= 200",
@@ -95,9 +118,10 @@ class Track(Base):
     )
 
 
-class StarterFile(Base):
+class StarterFile(Gridded, Base):
     """A file of the starter set, one for all the parties: ``<SET>/<id>`` of the
-    storage (``places.SET``). It is measured before its row is there.
+    storage (``places.SET``), or ``<SET>/<file_id>``. It is measured before its row is
+    there.
 
     ``place`` is its place in the set there is now; none -- it is of a set before, or
     of one that is still being laid, and stays while a party has it. A file that went
@@ -143,16 +167,35 @@ class Starter(Base):
     said: Mapped[list[str]] = mapped_column(ARRAY(String))
 
 
+class GridWords(Base):
+    """The one row of why no tempo is measured, for the administrator: ``grid`` writes
+    it when it starts, ``app`` says it in ``/health``."""
+
+    __tablename__ = "grid_words"
+    __table_args__ = (CheckConstraint("id = 1", name="grid_words_one"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    said: Mapped[list[str]] = mapped_column(ARRAY(String))
+
+
 class Leftover(Base):
     """A file that may lie in the storage and is no track any more. No key leads
     to the party: it may be gone.
 
     Before ``not_before`` the row stays, whatever the storage says of a deletion:
     an upload may still be on its way, and a file it writes after the deletion
-    would be nobody's."""
+    would be nobody's.
+
+    ``was`` -- the track whose file it was before another took its place: it lies there
+    for the screens that hold its link, and no longer than the track itself."""
 
     __tablename__ = "leftovers"
+
+    __table_args__ = (
+        Index("leftovers_was", "was", postgresql_where=text("was IS NOT NULL")),
+    )
 
     track_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
     party_id: Mapped[uuid.UUID]
     not_before: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    was: Mapped[uuid.UUID | None]

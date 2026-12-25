@@ -93,6 +93,8 @@ cloud: {{}}
 DISK_MB = 10 * 1024 + 160
 OVER_MB = 200
 TMP = [f"/tmp:size={DISK_MB}m,mode=1777"]  # noqa: S108 -- the container's own
+# `grid` leaves ten gigabytes more for the files that lie an hour.
+GRID_TMP = [f"/tmp:size={2 * DISK_MB}m,mode=1777"]  # noqa: S108
 
 
 @dataclass(frozen=True)
@@ -169,10 +171,12 @@ def edge_config(at: Path) -> tuple[str, str]:
 class Chain:
     """The way, stood up; what a probe does with it."""
 
-    def __init__(self, at: Path, backend: str, frontend: str) -> None:
+    def __init__(
+        self, at: Path, backend: str, frontend: str, grid: str | None = None
+    ) -> None:
         self._at = at
         self._env = at / "stack.env"
-        self._images = {"app": backend, "frontend": frontend}
+        self._images = {"app": backend, "frontend": frontend, "grid": grid or ""}
         self._address = ("", 0)
         self._starter: Path | None = None
         self._brand: Path | None = brand()
@@ -217,6 +221,13 @@ class Chain:
             "pull_policy": "never",
             "networks": own | point,
         }
+        grid: dict[str, object] = {
+            **worker,
+            "image": self._images["grid"],
+            "tmpfs": GRID_TMP,
+        }
+        if not self._images["grid"]:  # the probe is of something else: it is not begun
+            grid = {"image": "none", "profiles": ["grid"]}
         if self._starter is not None:  # as the machine binds a package
             bound = {"source": str(self._starter), "target": "/srv/starter"}
             worker["volumes"] = [{"type": "bind", "read_only": True, **bound}]
@@ -240,7 +251,12 @@ class Chain:
             "edge": {"name": EDGE_NETWORK, "external": True},
         }
         product = {
-            "services": {"app": app, "worker": worker, "frontend": frontend},
+            "services": {
+                "app": app,
+                "worker": worker,
+                "grid": grid,
+                "frontend": frontend,
+            },
             "networks": networks,
         }
         storage = {
@@ -356,7 +372,25 @@ class Chain:
         self._overrides()
         self.start_worker()
 
-    worker_pid = 1
+    worker_pid = grid_pid = 1
+
+    # -- grid ------------------------------------------------------------------
+
+    def in_grid(self, code: str) -> str:
+        """What ``code`` of Python prints in the container of ``grid``."""
+        return self._python("grid", code)
+
+    def kill_grid(self) -> None:
+        self._compose(PRODUCT, "kill", "-s", "KILL", "grid")
+
+    def start_grid(self) -> None:
+        up = ("up", "-d", "--no-build", "--no-deps", "--wait")
+        self._compose(PRODUCT, *up, "grid")
+
+    def memory(self, service: str) -> int:
+        """The bytes the container has now, as the kernel counts them."""
+        code = "print(open('/sys/fs/cgroup/memory.current').read())"
+        return int(self._python(service, code))
 
     def _python(self, service: str, code: str) -> str:
         done = self._compose(PRODUCT, "exec", "-T", service, "python", "-c", code)

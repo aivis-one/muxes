@@ -42,7 +42,7 @@ from app.core.state import Core, install
 from app.core.storage import Storage
 from app.editions import EDITIONS
 from app.music.arriving import Arriving
-from app.music.models import Starter
+from app.music.models import GridWords, Starter
 from app.music.router import router as music_router
 from app.parties.router import router as parties_router
 from app.remote.rehearsal import Rehearsals
@@ -60,7 +60,7 @@ SERVICE = "muxes"
 # the uploads has a limit of its own there; the machine compares the route's alone.
 MAX_UPLOAD_MB = 1
 
-# What /health waits for the words of the starter set, of the two seconds it has.
+# What /health waits for the words of the two processes beside, of its two seconds.
 SAID_S = 0.5
 
 logger = logging.getLogger(__name__)
@@ -68,7 +68,8 @@ logger = logging.getLogger(__name__)
 
 class Measured:
     """The revision of the database, for the check ``db``, and with it what ``worker``
-    says of the starter set: ``warnings`` are built from memory, after the checks. A
+    says of the starter set and ``grid`` of itself: ``warnings`` are built from memory,
+    after the checks. A
     failure to read the second is no failure of the database: the words stay as they
     were."""
 
@@ -80,9 +81,13 @@ class Measured:
         found = await read_revision(self._core.engine)
         try:
             async with asyncio.timeout(SAID_S), self._core.sessions() as session:
-                self._said = await session.scalar(select(Starter.said)) or []
+                grid = await session.scalar(select(GridWords.said)) or []
+                self._said = [
+                    *grid,
+                    *(await session.scalar(select(Starter.said)) or []),
+                ]
         except (SQLAlchemyError, OSError, TimeoutError):
-            logger.exception("what is said of the starter set is not read")
+            logger.exception("what is said by the processes beside is not read")
         return found
 
     def said(self) -> list[str]:

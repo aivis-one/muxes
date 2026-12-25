@@ -14,12 +14,13 @@ party under its lock. Whoever comes there:
 order, and moves no version.
 
 ``wear`` changes no queue but what the screen is shown beside it, so the version is its
-too.
+too; and it is that of ``app/grid/jobs.py``, when a track has a beat to be mixed on, or
+another file.
 
 A read, ``look``, takes no lock and writes nothing: whatever it shows was made by the
 last change.
 
-THE VERSION of a party grows when what ``look`` shows is another, and only then; it
+THE VERSION of a party grows when what the screen is shown is another, and only then; it
 never goes back. A shuffle beyond the nearest three leaves it as it is.
 
 KNOWN CEILING: one ``file`` of a screen, and the track is no good for ever.

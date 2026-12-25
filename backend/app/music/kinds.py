@@ -188,6 +188,14 @@ class _Boxes:
         return b""
 
 
+def is_opus(file: BinaryIO) -> bool:
+    """Is it Opus alone, of what an ``OGG`` may be."""
+    file.seek(0)
+    head = file.read(27)
+    first = file.read(sum(file.read(head[26]))) if len(head) == 27 else b""
+    return first.startswith(b"OpusHead")
+
+
 def _m4a(file: BinaryIO) -> str | NoMusic:
     boxes = _Boxes(file)
     codecs = []
