@@ -14,6 +14,10 @@ import { layout } from './show/stage/layout.js'
 import { createStage, type Stage } from './show/stage/stage.js'
 import type { Texts } from '../texts'
 
+// The source of the server (./server.ts) has the time by the same clock and is of another
+// piece of the build. What it takes from this one is to be exported here by its name: else
+// the build cuts the screen in two files, and the probes play one (vite.config.ts).
+export { ServerClock } from './clock'
 export type { Entry, Listener, Look, Midnight, ScreenEvent, Snapshot, Source, Why } from './form'
 
 export type ScreenTexts = Pick<
