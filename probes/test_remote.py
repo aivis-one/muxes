@@ -84,9 +84,14 @@ def colours(screen: Laptop) -> tuple[int, int, int]:
     return red, green, blue
 
 
-def is_golden(screen: Laptop) -> bool:
+def warmth(screen: Laptop) -> int:
+    """The golden hall has some sixty, the winter some fifteen below nothing."""
     red, _, blue = colours(screen)
-    return red - blue > 30
+    return red - blue
+
+
+def is_golden(screen: Laptop) -> bool:
+    return warmth(screen) > 30
 
 
 def test_probe_MX_12_every_button_is_seen_on_the_screen(
@@ -130,13 +135,13 @@ def test_probe_MX_12_every_button_is_seen_on_the_screen(
     assert words(hall, ".screen-next") == f"Дальше: {coming}"
 
     # the look and the light
-    assert not is_golden(hall)
+    assert warmth(hall) < 15
     phone.press(choice("looks", "Золото"))
     until(lambda: is_golden(hall), DRAWN_S)
     time.sleep(3)  # one look goes over into the other
-    lit = max(sum(colours(hall)) for _ in range(5))
+    lit = min(sum(colours(hall)) for _ in range(5))
     phone.press(choice("lights", "Спокойный"))
-    until(lambda: sum(colours(hall)) < lit - 12, DRAWN_S)
+    until(lambda: max(sum(colours(hall)) for _ in range(5)) < lit - 5, DRAWN_S)
 
     # the rehearsal: asked about once more, and one for however many presses
     phone.press(at("rehearse"))

@@ -67,7 +67,8 @@ const COMMANDS = {
       .textContent({ timeout: 100 })
       .catch(() => null),
   sees: ({ name, selector }) => laptops.get(name).page.locator(selector).first().isVisible(),
-  // the middle colour of what is seen: red, green and blue, 0..255
+  // The mean colour of what is seen: red, green and blue, 0..255. Every point is counted here:
+  // a picture drawn into one point may be, by the Chrome, the mean of it or its very middle.
   async colour({ name }) {
     const { page } = laptops.get(name)
     const shot = (await page.screenshot({ timeout: 60_000 })).toString('base64')
@@ -75,10 +76,16 @@ const COMMANDS = {
       const image = new Image()
       image.src = `data:image/png;base64,${shot}`
       await image.decode()
-      const canvas = Object.assign(document.createElement('canvas'), { width: 1, height: 1 })
+      const { width, height } = image
+      const canvas = Object.assign(document.createElement('canvas'), { width, height })
       const context = canvas.getContext('2d')
-      context.drawImage(image, 0, 0, 1, 1)
-      return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3)
+      context.drawImage(image, 0, 0)
+      const { data } = context.getImageData(0, 0, width, height)
+      const sums = [0, 0, 0]
+      for (let at = 0; at < data.length; at += 4) {
+        for (const each of [0, 1, 2]) sums[each] += data[at + each]
+      }
+      return sums.map((sum) => Math.round(sum / (width * height)))
     }, shot)
   },
   run: ({ name, code }) => laptops.get(name).page.evaluate(code),
