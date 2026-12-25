@@ -45,6 +45,7 @@ export interface Texts {
   upcoming: string
   live: string
   ended: string
+  closed: string
   name: string
   zone: string
   starts: string
@@ -83,7 +84,14 @@ export interface Texts {
   music_room: string
   music_failed: string
   no_tracks: string
+  music_kept: string
+  music_gone: string
   untitled: string
+  track_waiting: string
+  track_unplayable: string
+  track_silent: string
+  track_short: string
+  track_lost: string
   track_remove: string
   track_remove_failed: string
   file_waiting: string

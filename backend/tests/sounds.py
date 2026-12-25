@@ -4,10 +4,14 @@ CI has no encoder. Each is of its kind by the form; what it sounds like is silen
 ``salt`` makes a file unlike another of its kind; ``tags`` are its title and artist.
 """
 
+import random
 import struct
 
 FRAME = b"\xff\xfb\x90\x00" + bytes(413)
 """MPEG 1, Layer III, 128 kbit/s, 44100 Hz: 417 bytes, 1152 samples."""
+
+NOISE = FRAME * 3 + random.Random(8).randbytes(200_000)  # noqa: S311 -- no secret
+"""It begins as a track, and no more of it plays."""
 
 Tags = tuple[str, str]
 

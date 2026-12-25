@@ -44,6 +44,7 @@ export const PARTY: Party = {
   zone: 'Asia/Omsk',
   starts: '2026-12-31T22:00',
   ends: '2027-01-01T04:00',
+  kept: '2027-01-08T04:00',
   state: 'upcoming',
 }
 
@@ -52,6 +53,7 @@ export const track = (id: string, given: Partial<Track> = {}): Track => ({
   title: id,
   artist: '',
   seconds: null,
+  verdict: 'ok',
   ...given,
 })
 export const music = (tracks: Track[] = [], given: Partial<Music> = {}): Music => ({

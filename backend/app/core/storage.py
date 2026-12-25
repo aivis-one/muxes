@@ -1,6 +1,6 @@
 # From VELO2026-app/velo@d69f121: backend/app/core/storage.py
 # From aivis-one/aivis@323e35f: backend/app/core/storage.py (the public signer)
-"""The storage of the tracks: put, look, delete, and a link to read by.
+"""The storage of the tracks: put, get, look, delete, and a link to read by.
 
 A track lies in the bucket ``music`` under ``<party>/<track>``, two UUIDs: no
 name a person gave is in it, and a track of one party is not there under
@@ -18,22 +18,25 @@ answers nobody, a link on a made one 0.2 ms. Making them needs no storage: the
 application starts without it.
 
 FAILURES are told by their kind, by S3's code and never by a message:
-``StorageUnavailableError``, ``BucketMissingError``, ``StorageRefusedError``,
-else ``StorageError``. No failure has an address, a link or a secret in its
-text. A request is tried once: a fast clear answer beats a minute of silence.
+``StorageUnavailableError``, ``BucketMissingError``, ``TrackMissingError``,
+``StorageRefusedError``, else ``StorageError``. No failure has an address, a link or
+a secret in its text. A request is tried once: a fast clear answer beats a minute of
+silence.
 """
 
+import asyncio
 import io
 from collections.abc import AsyncIterator, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
-from typing import BinaryIO, Protocol, cast
+from typing import BinaryIO, Protocol, TypedDict, cast
 from uuid import UUID
 
 from aiobotocore.config import AioConfig
 from aiobotocore.session import get_session
+from aiohttp import ClientError as BrokenBodyError
 from botocore.exceptions import BotoCoreError, ClientError
 
-from app.config import Settings
+from app.config import Common
 from app.core.storage_registry import load_registry
 
 BUCKET = "music"
@@ -48,12 +51,32 @@ CONNECT_TIMEOUT_S = 3
 READ_TIMEOUT_S = 30
 
 
+# How much of a track is in memory at once while it is read.
+PIECE = 2**20
+
+
+class Body(Protocol):
+    """The body of an object, as it comes."""
+
+    async def __aenter__(self) -> object: ...
+
+    async def __aexit__(self, *error: object) -> object: ...
+
+    async def read(self, amt: int) -> bytes: ...
+
+
+class Found(TypedDict):
+    Body: Body
+
+
 class S3(Protocol):
     """What of the S3 client is used; the library has no types of its own."""
 
     async def put_object(
         self, *, Bucket: str, Key: str, Body: BinaryIO, ContentType: str
     ) -> object: ...
+
+    async def get_object(self, *, Bucket: str, Key: str) -> Found: ...
 
     async def head_object(self, *, Bucket: str, Key: str) -> object: ...
 
@@ -81,6 +104,10 @@ class BucketMissingError(StorageError):
     """The bucket is not there: the storage was not prepared."""
 
 
+class TrackMissingError(StorageError):
+    """The bucket is there, and the track is not in it."""
+
+
 class StorageRefusedError(StorageError):
     """The storage does not take the backend's key."""
 
@@ -104,6 +131,8 @@ def _failure(error: Exception) -> StorageError:
     code = str(error.response.get("Error", {}).get("Code", "")) or str(status)
     if code == "NoSuchBucket":
         return BucketMissingError(BUCKET)
+    if code == "NoSuchKey":
+        return TrackMissingError(BUCKET)
     if status >= 500:
         return StorageUnavailableError(f"{BUCKET}: {code}")
     if status == 403:
@@ -116,14 +145,15 @@ async def _told() -> AsyncIterator[None]:
     """A failure of the library as one of ours."""
     try:
         yield
-    except (ClientError, BotoCoreError) as error:
+    # A body cut off half-way is told by the library of http itself.
+    except (ClientError, BotoCoreError, BrokenBodyError, TimeoutError) as error:
         raise _failure(error) from None
 
 
 class Storage:
     """The storage as one application sees it; ``opened`` for its lifetime."""
 
-    def __init__(self, settings: Settings) -> None:
+    def __init__(self, settings: Common) -> None:
         self._inner_url = settings.storage_endpoint
         self._public_url = settings.storage_public_url
         self._secret = settings.storage_secret_key
@@ -180,6 +210,16 @@ class Storage:
             await self._open(self._inner).put_object(
                 Bucket=BUCKET, Key=key, Body=file, ContentType=content_type
             )
+
+    async def get(self, party: UUID, track: UUID, file: BinaryIO) -> None:
+        """Write the track to ``file``, as it comes."""
+        key = object_key(party, track)
+        async with _told():
+            found = await self._open(self._inner).get_object(Bucket=BUCKET, Key=key)
+            body = found["Body"]
+            async with body:
+                while piece := await body.read(PIECE):
+                    await asyncio.to_thread(file.write, piece)
 
     async def exists(self, party: UUID, track: UUID) -> bool:
         """Is the track there. HEAD says a bare 404 of a missing track and of a

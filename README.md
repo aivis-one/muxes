@@ -15,9 +15,10 @@ installs it from `primer.yaml`.
 - `primer.lock` and `comms-profile/` -- the service beside the product, `comms`:
   its exact version, and what it must know of the product. It signs people in
   through Telegram; the product itself goes nowhere outside.
-- `docker-compose.yml` -- `app`, `frontend`, `postgres`, `redis`. Redis keeps
-  nothing on disk, for a restart may empty it: the limits of requests and the
-  attempts to sign in.
+- `docker-compose.yml` -- `app`, `worker`, `frontend`, `postgres`, `redis`. `worker`
+  is the image of `app` with another command: it measures the tracks and removes the
+  old music. Redis keeps nothing on disk, for a restart may empty it: the limits of
+  requests and the attempts to sign in.
 - `docker-compose.storage.yml` -- the stack `muxes-storage`, the tracks of the
   parties: RustFS, closed, and the job that prepares it from
   `backend/app/core/storage_registry.yaml`. It is in no backup, and a reinstall
@@ -28,7 +29,8 @@ installs it from `primer.yaml`.
   the sessions of a request (`database.py`), Redis (`redis.py`), the storage
   (`storage.py`), the one form of every error (`errors.py`), the refusal of
   other sites (`origin.py`). `app/access/` is the sign-in, the sessions and the
-  rules of access, `app/parties/` the parties, `app/music/` their music.
+  rules of access, `app/parties/` the parties, `app/music/` their music,
+  `app/worker/` the process `worker`.
   `primer_report/` serves `/health` and `/ready` and writes JSON logs.
 - `frontend/` -- the page. It reads `/config.json`, which its container renders
   from `API_BASE_URL`, `LANGUAGES` and `DEFAULT_LANGUAGE` at start; the image
@@ -82,8 +84,8 @@ anybody else it does not exist -- `404`, the same as for one that never was. The
 of the party is its lock: whoever changes anything of it takes that row first, by
 `hold_party` (`backend/app/parties/locks.py`), and there is no other way to take it.
 
-A party that is over keeps its music, and comes again with it: its owner gives it
-new hours. A person has twenty parties that are not over, and no more.
+A party that is over keeps its music for seven days, and comes again with it: its
+owner gives it new hours. A person has twenty parties that are not over, and no more.
 
 Its hours are those of its place. The page sends and shows them as the clock there
 has them; the API makes moments of them (`backend/app/parties/plan.py`). The zones
@@ -112,7 +114,46 @@ of their parties; two minutes to begin an upload, thirty to end it.
 **No file lies in the storage that the database does not know.** The row of a track
 is there before its file. What is removed is written into `leftovers` first, then
 deleted from the storage, then struck out; what the storage did not delete stays
-written down.
+written down, and `worker` deletes it later.
+
+## How a track is measured
+
+A track that is there waits for `worker`, which looks every two seconds: the parties
+that are not over first, the nearest above. It takes a track for six minutes, reads the
+file and has `ffmpeg` listen to all of it (`backend/app/music/measure.py`): how loud it
+is, where its sound begins and ends, how long it is. The owner sees the length, or why
+the track is not played: it does not play, nothing is heard in it, there is less than
+five seconds of sound, the file is lost. Such a track keeps its place until it is
+removed, and holds up nobody.
+
+A worker that died leaves its track to the next one, once the six minutes are out; one
+that was asked to stop gives it back at once. A storage or a database that is down is
+no fault of a track: the worker waits and tries for ever. A file no try of which came
+to any end is given up after the fifth (`jobs.py`).
+
+`ffmpeg` runs shut in (`cage.py`): no network, no writing, so much memory and time and
+no more, and it dies with the worker. **Where docker does not let the worker shut it in
+nothing is measured**, and the log of `worker` says `worker.no_cage`; so it is on any
+processor but x86-64.
+
+**The program `ffmpeg` is of the package `imageio-ffmpeg`**, by the lock, and nothing
+tells of a hole in it by itself. New versions: `pypi.org/project/imageio-ffmpeg`, and
+what is in them, the releases of `github.com/imageio/imageio-ffmpeg`; which `ffmpeg` it
+is says the name of its file, `imageio_ffmpeg/binaries/ffmpeg-linux-x86_64-v9.0.2` now;
+what was mended in `ffmpeg` itself: `ffmpeg.org/security.html`.
+To take one: the version in `backend/pyproject.toml`, both locks by `pip-compile
+--strip-extras --generate-hashes --allow-unsafe` (`--extra dev` for the second), then
+`python -m pytest tests/test_measure.py tests/test_jobs.py` in `backend/` -- the
+measure reads the words `ffmpeg` prints, and these tests hold them -- and `pytest
+probes/test_worker.py`, the same in the image.
+
+## How long the music is kept
+
+Seven days after the end of its party (`backend/app/parties/term.py`): the page says till
+when. Until then the owner may give the party new hours, and its music stays. After that
+the party is closed: it is read and deleted, and not changed. `worker` removes the music
+every minute, and with it the uploads that never came and the files that are left in the
+storage; after a storage that was down it goes on by itself.
 
 ## How a track is read
 
@@ -158,5 +199,9 @@ one moved is an alarm of **tag**. The releases listed as made by hand
   files name their paths.
 - The reading of a file's name (`backend/app/music/about.py`): the thought of
   `bare`, From aivis-one/DJMUXES@822ef83: server/library.py, written anew.
+- The measure of a track (`backend/app/music/measure.py`): the thought of `analyse`,
+  From aivis-one/DJMUXES@822ef83: server/library.py; the life of the worker
+  (`backend/app/worker/pulse.py`): the thought of From aivis-one/comms@a481d80:
+  app/core/liveness.py. Both written anew.
 - The files that begin with `From inzoddwetrust/primer-panel@a8e18fe` and a
   path, and the service `redis` of `docker-compose.yml`: from there, copied once.

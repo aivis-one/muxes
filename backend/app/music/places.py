@@ -24,6 +24,10 @@ written or not by then -- the storage may finish one a second after its client
 has gone (seen). Rows out of term count for nothing; the next ``take`` in the party
 clears them.
 
+WHAT IS LEFT goes from the storage twice: right after the answer that left it, by
+``app``, and every minute by ``worker`` (``app/worker/tidy.py``), which also clears the
+rows out of term of the parties nobody comes to.
+
 EVERY function that writes a track is given ``Held``, the party under its lock.
 ``take`` needs the person's lock too, taken before the party's: the room is of all
 their parties. A leftover is written by whoever deletes the file, with no lock:
@@ -41,7 +45,7 @@ from sqlalchemy import ColumnElement, delete, func, insert, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.state import Core
+from app.core.state import Stores
 from app.core.storage import StorageError
 from app.music.about import About, by_name
 from app.music.models import Leftover, Track
@@ -49,6 +53,9 @@ from app.parties.locks import Held
 from app.parties.models import Party
 
 logger = logging.getLogger(__name__)
+
+File = tuple[uuid.UUID, uuid.UUID]
+"""A file of the storage: the party and the track."""
 
 TRACKS_MOST = 200
 FILE_LARGEST = 50 * 2**20
@@ -96,9 +103,9 @@ async def used(session: AsyncSession, owner_id: uuid.UUID) -> int:
     return int(found or 0)
 
 
-async def forget(held: Held, *which: ColumnElement[bool]) -> list[uuid.UUID]:
-    """Remove the rows of the party that are ``which``; the numbers of those that
-    may have a file, each a leftover now."""
+async def forget(held: Held, *which: ColumnElement[bool]) -> list[File]:
+    """Remove the rows of the party that are ``which``; the files there may be of
+    them, each a leftover now."""
     mine = (Track.party_id == held.party.id, *which)
     found = select(
         Track.id, Track.party_id, func.coalesce(Track.until, held.now)
@@ -107,7 +114,7 @@ async def forget(held: Held, *which: ColumnElement[bool]) -> list[uuid.UUID]:
     kept = await held.session.scalars(
         insert(Leftover).from_select(columns, found).returning(Leftover.track_id)
     )
-    left = list(kept)
+    left = [(held.party.id, track_id) for track_id in kept]
     await held.session.execute(
         delete(Track).where(*mine).execution_options(synchronize_session=False)
     )
@@ -198,56 +205,56 @@ async def has(held: Held, sha256: str) -> bool:
     return await held.session.scalar(query) is not None
 
 
-async def strike(session: AsyncSession, track_ids: Collection[uuid.UUID]) -> None:
+async def strike(session: AsyncSession, files: Collection[File]) -> None:
     """These files are not in the storage, and will not be."""
-    await session.execute(delete(Leftover).where(Leftover.track_id.in_(track_ids)))
+    numbers = [track_id for _, track_id in files]
+    await session.execute(delete(Leftover).where(Leftover.track_id.in_(numbers)))
 
 
-async def sweep(
-    core: Core, party_id: uuid.UUID, track_ids: Collection[uuid.UUID]
-) -> None:
-    """Delete the files of ``track_ids``, then what says they are left. The first
-    failure stops it: the rest stays written down."""
+async def sweep(stores: Stores, files: Collection[File]) -> bool:
+    """Delete ``files``, then what says they are left. The first failure stops it:
+    the rest stays written down, and the answer is ``False``."""
     gone = []
     try:
-        for track_id in track_ids:
-            await core.storage.delete(party_id, track_id)
-            gone.append(track_id)
+        for party_id, track_id in files:
+            await stores.storage.delete(party_id, track_id)
+            gone.append((party_id, track_id))
     except StorageError:
         logger.exception(
             "%s files are left in the storage",
-            len(track_ids) - len(gone),
+            len(files) - len(gone),
             extra={"event": "music.left"},
         )
     try:
-        async with core.sessions.begin() as session:
+        async with stores.sessions.begin() as session:
             await strike(session, gone)
     except (SQLAlchemyError, OSError):
         logger.exception("deleted files are still written down")
+        return False
+    return len(gone) == len(files)
 
 
 async def due(
-    session: AsyncSession, track_ids: Collection[uuid.UUID]
-) -> list[uuid.UUID]:
-    """Those of ``track_ids`` no upload is on its way to."""
-    found = await session.scalars(
-        select(Leftover.track_id).where(
-            Leftover.track_id.in_(track_ids), Leftover.not_before <= func.now()
-        )
+    session: AsyncSession, most: int, files: Collection[File] | None = None
+) -> list[File]:
+    """What is left and no upload is on its way to: of ``files``, or of all."""
+    query = select(Leftover.party_id, Leftover.track_id).where(
+        Leftover.not_before <= func.now()
     )
-    return list(found)
+    if files is not None:
+        query = query.where(Leftover.track_id.in_([track_id for _, track_id in files]))
+    found = await session.execute(query.order_by(Leftover.not_before).limit(most))
+    return [(party_id, track_id) for party_id, track_id in found]
 
 
-async def sweep_due(
-    core: Core, party_id: uuid.UUID, track_ids: Collection[uuid.UUID]
-) -> None:
+async def sweep_due(stores: Stores, files: Collection[File]) -> None:
     """``sweep`` after an answer: of what no upload is on its way to."""
-    if not track_ids:
+    if not files:
         return
     try:
-        async with core.sessions() as session:
-            ready = await due(session, track_ids)
+        async with stores.sessions() as session:
+            ready = await due(session, len(files), files)
     except (SQLAlchemyError, OSError):
         logger.exception("the files left are not looked at")
         return
-    await sweep(core, party_id, ready)
+    await sweep(stores, ready)

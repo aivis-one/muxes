@@ -59,12 +59,14 @@ class Taken(BaseModel):
 
 class TrackView(BaseModel):
     """A track as the owner sees it. No title -- nothing said it; no length -- the
-    file does not say."""
+    file does not say. ``verdict`` -- what the measure found (``Verdict``); none -- it
+    is still to come."""
 
     id: uuid.UUID
     title: str
     artist: str
     seconds: float | None
+    verdict: str | None
 
 
 class Music(BaseModel):
@@ -79,7 +81,11 @@ class Music(BaseModel):
 
 def _view(track: Track) -> TrackView:
     return TrackView(
-        id=track.id, title=track.title, artist=track.artist, seconds=track.seconds
+        id=track.id,
+        title=track.title,
+        artist=track.artist,
+        seconds=track.seconds,
+        verdict=track.verdict,
     )
 
 
@@ -166,4 +172,4 @@ async def remove(
     if there is None:
         raise _not_found()
     left = await places.forget(held, Track.id == number)
-    after.add_task(places.sweep_due, core, held.party.id, left)
+    after.add_task(places.sweep_due, core, left)

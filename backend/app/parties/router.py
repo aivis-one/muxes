@@ -3,7 +3,9 @@
 The whole form goes in ``PUT``: the zone and the two hours are judged together. Of
 two changes at once the last one stands. A party that is over is changed as any
 other, and with new hours it is to come again, its music with it: then it counts
-among those that are not over. Its name alone is changed without new hours.
+among those that are not over. Its name alone is changed without new hours. Seven
+days after its end its music goes and it is closed (``app/parties/term.py``): it is
+read and deleted, and nothing of it is changed.
 
 KNOWN CEILING: the list is given whole.
 1. Mechanism: the ended parties of a person are never cleared by themselves; the
@@ -36,6 +38,7 @@ from app.music import places
 from app.parties.locks import Held, hold_person
 from app.parties.models import Party
 from app.parties.plan import Fault, Plan, checked_name, clock_of, make_plan
+from app.parties.term import is_closed, kept_until
 
 UNFINISHED_MOST = 20
 
@@ -66,16 +69,19 @@ class State(StrEnum):
     UPCOMING = "upcoming"
     LIVE = "live"
     ENDED = "ended"
+    CLOSED = "closed"
 
 
 class View(BaseModel):
-    """A party as its owner sees it, the hours by the clock of its zone."""
+    """A party as its owner sees it, the hours by the clock of its zone; ``kept`` --
+    how long its music is."""
 
     id: uuid.UUID
     name: str
     zone: str
     starts: str
     ends: str
+    kept: str
     state: State
 
 
@@ -86,7 +92,9 @@ class Views(BaseModel):
 def _state(party: Party, now: datetime) -> State:
     if now < party.starts_at:
         return State.UPCOMING
-    return State.LIVE if now < party.ends_at else State.ENDED
+    if now < party.ends_at:
+        return State.LIVE
+    return State.CLOSED if is_closed(party, now) else State.ENDED
 
 
 def _view(party: Party, now: datetime) -> View:
@@ -97,6 +105,7 @@ def _view(party: Party, now: datetime) -> View:
         zone=party.zone,
         starts=clock_of(party.starts_at, place),
         ends=clock_of(party.ends_at, place),
+        kept=clock_of(kept_until(party), place),
         state=_state(party, now),
     )
 
@@ -138,8 +147,9 @@ async def every(
         )
     ).all()
     views = [_view(party, now) for party, now in rows]
-    ahead = [each for each in views if each.state is not State.ENDED]
-    ended = [each for each in views if each.state is State.ENDED]
+    over = (State.ENDED, State.CLOSED)
+    ahead = [each for each in views if each.state not in over]
+    ended = [each for each in views if each.state in over]
     return Views(parties=ahead + ended[::-1])
 
 
@@ -184,6 +194,8 @@ async def change(
 ) -> View:
     party = held.party
     before = _view(party, held.now)
+    if before.state is State.CLOSED:
+        raise AppError(ErrorClass.CONFLICT, "The music of the party is gone")
     if (form.zone, form.starts, form.ends) == (before.zone, before.starts, before.ends):
         name = checked_name(form.name)
         if isinstance(name, Fault):
@@ -209,4 +221,4 @@ async def remove(
     """For good, whatever its state, and its music with it."""
     left = await places.forget(held)
     await held.session.delete(held.party)
-    after.add_task(places.sweep_due, core, held.party.id, left)
+    after.add_task(places.sweep_due, core, left)

@@ -12,8 +12,9 @@ address that is not one, stops the start with its name. ``PRIMER_RELEASE`` and
 given (``hide_input_in_errors``): an error of one variable would otherwise print the
 tail of the others, a piece of a password in the log.
 
-There is no module-level instance: ``create_app`` builds one and hands it to
-the request through ``app.core.state``.
+Two sets: ``Common`` -- the database and the storage, all that ``worker`` has; and
+``Settings``, of ``app``. No module-level instance: ``create_app`` builds one and
+hands it to the request through ``app.core.state``, ``app/worker`` its own.
 """
 
 import re
@@ -63,18 +64,16 @@ def checked_origin(name: str, scheme: str, value: str) -> str:
     return value
 
 
-class Settings(BaseSettings):
-    """The environment of the app container."""
+class Common(BaseSettings):
+    """What the container of ``worker`` is given, and that of ``app`` too."""
 
     model_config = SettingsConfigDict(
         populate_by_name=True, extra="ignore", hide_input_in_errors=True
     )
 
-    edition: str = Field(validation_alias="EDITION", min_length=1)
     release: str = Field(validation_alias="PRIMER_RELEASE", min_length=1)
     commit: str = Field(validation_alias="PRIMER_COMMIT", min_length=1)
     database_url: SecretStr = Field(validation_alias="DATABASE_URL", min_length=1)
-    redis_url: SecretStr = Field(validation_alias="REDIS_URL", min_length=1)
     # The storage of the tracks: where the backend reaches it, on the network
     # of the box, and where a browser does, the domain `files`.
     storage_endpoint: str = Field(validation_alias="STORAGE_ENDPOINT")
@@ -83,6 +82,28 @@ class Settings(BaseSettings):
         validation_alias="STORAGE_SECRET_KEY", min_length=1
     )
 
+    @field_validator("database_url")
+    @classmethod
+    def _database_address(cls, value: SecretStr) -> SecretStr:
+        checked_database_url(value.get_secret_value())
+        return value
+
+    @field_validator("storage_endpoint")
+    @classmethod
+    def _storage_address(cls, value: str) -> str:
+        return checked_origin("STORAGE_ENDPOINT", "http", value)
+
+    @field_validator("storage_public_url")
+    @classmethod
+    def _files_address(cls, value: str) -> str:
+        return checked_origin("STORAGE_PUBLIC_URL", "https", value)
+
+
+class Settings(Common):
+    """The environment of the app container."""
+
+    edition: str = Field(validation_alias="EDITION", min_length=1)
+    redis_url: SecretStr = Field(validation_alias="REDIS_URL", min_length=1)
     # The page and the API, as a browser has them.
     frontend_origin: str = Field(validation_alias="FRONTEND_ORIGIN")
     api_origin: str = Field(validation_alias="API_ORIGIN")
@@ -100,22 +121,6 @@ class Settings(BaseSettings):
                 f"EDITION {value!r} is not one of {sorted(EDITIONS)} of this backend"
             )
         return value
-
-    @field_validator("database_url")
-    @classmethod
-    def _database_address(cls, value: SecretStr) -> SecretStr:
-        checked_database_url(value.get_secret_value())
-        return value
-
-    @field_validator("storage_endpoint")
-    @classmethod
-    def _storage_address(cls, value: str) -> str:
-        return checked_origin("STORAGE_ENDPOINT", "http", value)
-
-    @field_validator("storage_public_url")
-    @classmethod
-    def _files_address(cls, value: str) -> str:
-        return checked_origin("STORAGE_PUBLIC_URL", "https", value)
 
     @field_validator("frontend_origin")
     @classmethod

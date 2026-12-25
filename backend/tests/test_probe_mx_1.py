@@ -14,6 +14,7 @@ from alembic.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from fastapi.testclient import TestClient
 from sqlalchemy.engine import Connection
+from sqlalchemy.exc import IntegrityError
 
 from app.core.database import ALEMBIC_INI, Base, make_engine
 from app.main import create_app
@@ -120,7 +121,7 @@ def test_probe_MX_1_migrations_go_up_down_and_up(clean_db: str) -> None:
     up, on an empty database and on one with people; a table that is not ours
     keeps its rows. Changed by MX-5: the first tables of the product."""
     script = ScriptDirectory.from_config(Config(str(ALEMBIC_INI)))
-    assert script.get_heads() == ["0004"]
+    assert script.get_heads() == ["0005"]
     command.upgrade(alembic_config(), "head")
     assert query_scalar(clean_db, TABLES) == (
         "alembic_version,leftovers,parties,sessions,tracks,users"
@@ -137,7 +138,7 @@ def test_probe_MX_1_migrations_go_up_down_and_up(clean_db: str) -> None:
         assert query_scalar(clean_db, version) == "0001"
         assert query_scalar(clean_db, TABLES) == "alembic_version,of_another"
         command.upgrade(alembic_config(), "head")
-        assert query_scalar(clean_db, version) == "0004"
+        assert query_scalar(clean_db, version) == "0005"
         assert query_scalar(clean_db, "SELECT count(*) FROM users") == 0
     assert query_scalar(clean_db, "SELECT count(*) FROM of_another") == 2
 
@@ -162,11 +163,57 @@ def test_the_step_of_the_music_keeps_the_parties(clean_db: str) -> None:
     )
     left = "INSERT INTO leftovers SELECT id, id, now() FROM parties"
     execute(clean_db, *PERSON, PARTY, track, left)
-    command.downgrade(alembic_config(), "-1")
+    command.downgrade(alembic_config(), "0003")
     assert query_scalar(clean_db, TABLES) == "alembic_version,parties,sessions,users"
     command.upgrade(alembic_config(), "head")
     assert query_scalar(clean_db, "SELECT count(*) FROM parties") == 1
     assert query_scalar(clean_db, "SELECT count(*) FROM tracks") == 0
+
+
+def test_the_step_of_the_measure_keeps_the_tracks(clean_db: str) -> None:
+    """Down and up again: a track stays, and waits to be measured as a new one."""
+    command.upgrade(alembic_config(), "0004")
+    track = (
+        "INSERT INTO tracks (id, party_id, sha256, size, title, artist, claimed) "
+        "SELECT id, id, repeat('a', 64), 1, 't', '', true FROM parties"
+    )
+    execute(clean_db, *PERSON, PARTY, track)
+    waiting = "SELECT title || tries FROM tracks WHERE verdict IS NULL"
+    for _ in range(2):
+        command.upgrade(alembic_config(), "head")
+        assert query_scalar(clean_db, waiting) == "t0"
+        execute(clean_db, "UPDATE tracks SET verdict = 'silent', tries = 1")
+        command.downgrade(alembic_config(), "-1")
+        assert query_scalar(clean_db, "SELECT title FROM tracks") == "t"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "verdict = 'odd'",
+        "tries = -1",
+        "verdict = 'ok'",
+        "verdict = 'ok', seconds = 9, loudness = -14, sound_from = 0",
+        "verdict = 'ok', seconds = 9, loudness = -70, sound_from = 0, sound_to = 9",
+        "verdict = 'ok', seconds = 9, loudness = -14, sound_from = 0, sound_to = 10",
+        "verdict = 'ok', seconds = 9, loudness = -14, sound_from = 5, sound_to = 9",
+        "verdict = 'ok', seconds = 9, loudness = -14, sound_from = -1, sound_to = 9",
+    ],
+)
+def test_the_database_takes_no_half_of_a_measure(migrated_db: str, change: str) -> None:
+    track = (
+        "INSERT INTO tracks (id, party_id, sha256, size, title, artist, claimed) "
+        "SELECT id, id, repeat('a', 64), 1, '', '', true FROM parties"
+    )
+    execute(migrated_db, *PERSON, PARTY, track)
+    with pytest.raises(IntegrityError):
+        execute(migrated_db, f"UPDATE tracks SET {change}")  # noqa: S608
+
+
+def test_the_index_is_of_the_waiting_alone(migrated_db: str) -> None:
+    """The worker asks every two seconds, whatever number of tracks was measured."""
+    index = "SELECT indexdef FROM pg_indexes WHERE indexname = 'tracks_waiting'"
+    assert str(query_scalar(migrated_db, index)).endswith("WHERE (verdict IS NULL)")
 
 
 def test_the_migrations_make_the_tables_of_the_models(migrated_db: str) -> None:

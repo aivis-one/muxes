@@ -30,14 +30,17 @@ def said(answer: Answer) -> dict[str, object]:
     return found
 
 
-def new_party(owner: Browser) -> str:
+def party_form() -> bytes:
     now = datetime.now(UTC)
     starts, ends = (
         (now + timedelta(hours=ahead)).strftime("%Y-%m-%dT%H:%M") for ahead in (1, 5)
     )
     form = {"name": "x", "zone": "UTC", "starts": starts, "ends": ends}
-    asked = json.dumps({**form, "attempt": str(uuid4())}).encode()
-    made = owner.ask("POST", PARTIES, asked)
+    return json.dumps({**form, "attempt": str(uuid4())}).encode()
+
+
+def new_party(owner: Browser) -> str:
+    made = owner.ask("POST", PARTIES, party_form())
     assert made.status == 201, made.body
     return str(said(made)["id"])
 
@@ -53,8 +56,10 @@ def place(owner: Browser, party: str, body: bytes) -> str:
     return f"https://{API}/api/v1/uploads/{party}/{said(taken)['id']}"
 
 
-def tracks(owner: Browser, party: str) -> object:
-    return said(owner.ask("GET", f"{PARTIES}/{party}/tracks"))["tracks"]
+def tracks(owner: Browser, party: str) -> list[dict[str, object]]:
+    found = said(owner.ask("GET", f"{PARTIES}/{party}/tracks"))["tracks"]
+    assert isinstance(found, list)
+    return found
 
 
 def test_probe_MX_7_a_file_goes_all_the_way(chain: Chain) -> None:
@@ -70,7 +75,7 @@ def test_probe_MX_7_a_file_goes_all_the_way(chain: Chain) -> None:
         assert sent.all("access-control-allow-origin") == [PAGE]
         track = said(sent)
         assert track["title"] == NAME
-        assert track in tracks(owner, party)  # type: ignore[operator]
+        assert track["id"] in [each["id"] for each in tracks(owner, party)]
         link = chain.link(UUID(party), UUID(str(track["id"])))
         whole = chain.ask("GET", link)
         assert (whole.status, whole.all("content-type")) == (200, ["audio/mpeg"])
@@ -107,6 +112,6 @@ def test_probe_MX_7_a_file_goes_all_the_way(chain: Chain) -> None:
     while {chain.ask("GET", link).status for link in links} != {404}:
         assert time.monotonic() < deadline
         time.sleep(0.2)
-    for name in ("app", "frontend", "edge"):
+    for name in ("app", "worker", "frontend", "edge"):
         assert NAME not in chain.log(name), name
     assert "/api/v1/uploads/" in chain.log("app")

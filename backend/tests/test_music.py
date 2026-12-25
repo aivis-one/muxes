@@ -109,6 +109,17 @@ def test_a_file_is_a_track(
     assert s3.asked[-1] == ("DELETE", key)
 
 
+def test_the_list_says_what_the_measure_found(owner: Browser, migrated_db: str) -> None:
+    """A word, and none before it; what was measured besides is not the page's."""
+    party = make(owner)
+    sent = send(owner, party, mp3()).json()
+    assert set(sent) == {"id", "title", "artist", "seconds", "verdict"}
+    assert sent["verdict"] is None
+    execute(migrated_db, "UPDATE tracks SET verdict = 'silent'")
+    (seen,) = owner.ask("GET", f"{party}/tracks").json()["tracks"]
+    assert seen == {**sent, "verdict": "silent"}
+
+
 def test_the_tags_go_before_the_name(owner: Browser) -> None:
     party = make(owner)
     markup = "<img src=x onerror=alert(1)>"

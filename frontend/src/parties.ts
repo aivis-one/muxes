@@ -13,10 +13,12 @@ export interface Form {
   ends: string
 }
 
-export type State = 'upcoming' | 'live' | 'ended'
+// `closed` -- so long over that its music is gone: it is only read and deleted.
+export type State = 'upcoming' | 'live' | 'ended' | 'closed'
 
 export interface Party extends Form {
   id: string
+  kept: string // how long its music is, by the same clock
   state: State
 }
 
@@ -30,7 +32,7 @@ export type Outcome<T> =
   | { said: 'done'; value: T }
   | { said: 'faults'; faults: Faults }
   | { said: 'missing' } // no such party: another's, deleted, never was
-  | { said: 'conflict' } // there are too many that are not over
+  | { said: 'conflict' } // too many that are not over, or this one is closed
   | { said: 'out' } // nobody is signed in
   | { said: 'failed' }
 
@@ -49,14 +51,14 @@ const SENTENCES: Readonly<Record<Field, Readonly<Record<string, keyof Texts>>>> 
 }
 
 const PATH = '/api/v1/parties'
-const STATES: readonly unknown[] = ['upcoming', 'live', 'ended'] satisfies State[]
+const STATES: readonly unknown[] = ['upcoming', 'live', 'ended', 'closed'] satisfies State[]
 
 function isParty(raw: unknown): raw is Party {
   if (typeof raw !== 'object' || raw === null) {
     return false
   }
   const given = raw as Record<string, unknown>
-  const texts = ['id', ...FIELDS].every((each) => typeof given[each] === 'string')
+  const texts = ['id', 'kept', ...FIELDS].every((each) => typeof given[each] === 'string')
   return texts && STATES.includes(given.state)
 }
 

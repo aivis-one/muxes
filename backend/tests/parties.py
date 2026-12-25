@@ -19,6 +19,12 @@ def hours(ahead: float, zone: str = "UTC") -> str:
     return when.astimezone(ZoneInfo(zone)).strftime("%Y-%m-%dT%H:%M")
 
 
+def later(clock: object, **by: float) -> str:
+    """The same clocks some time later, in a place that does not turn them."""
+    when = datetime.fromisoformat(str(clock)) + timedelta(**by)
+    return when.strftime("%Y-%m-%dT%H:%M")
+
+
 def form(**changed: object) -> dict[str, object]:
     """A good form of a party that begins in five hours."""
     good = {

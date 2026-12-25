@@ -12,6 +12,7 @@ import {
   LIST,
   LOGOUT,
   ME,
+  MUSIC,
   noNetwork,
   nobody,
   PARTY,
@@ -205,6 +206,7 @@ describe('the list', () => {
     ['no list', says({})],
     ['a party of no form', says({ parties: [{ ...PARTY, state: 'x' }] })],
     ['a party without a name', says({ parties: [{ ...PARTY, name: undefined }] })],
+    ['a party without its term', says({ parties: [{ ...PARTY, kept: undefined }] })],
   ])('can be asked for again: %s', async (_name, answer) => {
     stand.answers[LIST] = answer
     await stand.open()
@@ -419,10 +421,55 @@ describe('a party that is there', () => {
     expect(stand.sees('state')).toBe('Предстоит')
   })
 
+  const CLOSED = { ...PARTY, state: 'closed' }
+
+  it('whose music is gone is read and deleted, and not changed', async () => {
+    stand.answers[READ] = says(CLOSED)
+    await stand.open(AT)
+    expect(stand.sees('state')).toBe('Кончилась')
+    expect(stand.sees('music-gone')).toBe('Музыка удалена: после вечеринки прошло 7 дней.')
+    expect(stand.sees('hours')).toMatch(/^31 декабря.* 22:00 — 1 января.* 04:00\s*Омск$/)
+    expect([stand.has('submit'), stand.has('music'), stand.has('over')]).toEqual([
+      false,
+      false,
+      false,
+    ])
+    expect(stand.calls(MUSIC)).toBe(0)
+    expect(stand.has('remove')).toBe(true)
+  })
+
+  it('that has closed meanwhile says so instead of the change, and what was entered goes', async () => {
+    stand.answers[READ] = says({ ...PARTY, state: 'ended' })
+    await stand.open(AT)
+    await stand.enter('name', 'x')
+    stand.answers[CHANGE] = conflict
+    stand.answers[READ] = says(CLOSED)
+    await stand.submit()
+    expect([stand.has('music-gone'), stand.has('submit'), stand.has('wrong')]).toEqual([
+      true,
+      false,
+      false,
+    ])
+    stand.answers[READ] = says(PARTY)
+    await stand.open(AT)
+    expect(stand.entered().name).toBe(PARTY.name)
+  })
+
+  it('refused with nobody to ask why keeps what was entered', async () => {
+    stand.answers[READ] = says({ ...PARTY, state: 'ended' })
+    await stand.open(AT)
+    await stand.enter('name', 'x')
+    stand.answers[CHANGE] = conflict
+    stand.answers[READ] = noNetwork
+    await stand.submit()
+    expect([stand.has('wrong'), stand.entered().name]).toEqual([true, 'x'])
+  })
+
   it.each<[Party['state'], string]>([
     ['upcoming', RU.remove_ask],
     ['live', RU.remove_ask_live],
     ['ended', RU.remove_ask],
+    ['closed', RU.remove_ask],
   ])('is deleted after a question: %s', async (state, question) => {
     stand.answers[READ] = says({ ...PARTY, state })
     stand.answers[REMOVE] = noNetwork

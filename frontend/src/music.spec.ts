@@ -514,6 +514,137 @@ describe('the music that is there', () => {
   })
 })
 
+describe('the measure of a track', () => {
+  const waiting = (id = '1') => track(id, { verdict: null, seconds: 200 })
+  const visible = vi.fn<() => DocumentVisibilityState>()
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    visible.mockReturnValue('visible')
+    vi.spyOn(document, 'visibilityState', 'get').mockImplementation(visible)
+  })
+  afterEach(() => vi.useRealTimers())
+
+  const pass = async (seconds: number) => {
+    await vi.advanceTimersByTimeAsync(seconds * 1000)
+    await settled()
+  }
+
+  it('is waited for, asked for every three seconds, and shown', async () => {
+    stand.answers[MUSIC] = says(music([waiting('1'), waiting('2')]))
+    await stand.open(AT)
+    expect([texts('waits'), texts('length')]).toEqual([['Готовим…', 'Готовим…'], []])
+    await pass(2.9)
+    expect(stand.calls(MUSIC)).toBe(1)
+    stand.answers[MUSIC] = says(music([track('1', { seconds: 185 }), waiting('2')]))
+    await pass(0.1)
+    expect([texts('waits'), texts('length')]).toEqual([['Готовим…'], ['3:05']])
+    stand.answers[MUSIC] = says(music([track('1'), track('2')]))
+    await pass(3)
+    expect([texts('waits'), stand.calls(MUSIC)]).toEqual([[], 3])
+    await pass(60)
+    expect(stand.calls(MUSIC)).toBe(3) // nothing waits: nothing is asked
+  })
+
+  it.each([
+    ['unplayable', 'Не играется: файл испорчен. Удалите его и загрузите другой.'],
+    ['silent', 'В этом файле не слышно звука. Удалите его и загрузите другой.'],
+    ['short', 'Звука меньше пяти секунд. Удалите его и загрузите другой.'],
+    ['lost', 'Файл пропал. Удалите трек и загрузите его ещё раз.'],
+    ['a word of tomorrow', 'Не играется: файл испорчен. Удалите его и загрузите другой.'],
+  ])('that is no good is named at its track: %s', async (verdict, words) => {
+    stand.answers[MUSIC] = says(music([track('1', { verdict, seconds: 200 }), track('2')]))
+    await stand.open(AT)
+    const rows = stand.page?.findAll('[data-test="track"]') ?? []
+    expect(rows[0]?.get('[data-test="flaw"]').text()).toBe(words)
+    expect(rows[0]?.find('[data-test="length"]').exists()).toBe(false)
+    expect(rows[0]?.find('[data-test="track-remove"]').exists()).toBe(true)
+    expect(rows[1]?.find('[data-test="flaw"]').exists()).toBe(false)
+    expect(stand.sees('music-count')).toContain('Треков: 2 из 200') // it takes its place
+  })
+
+  it('is asked for while somebody looks', async () => {
+    stand.answers[MUSIC] = says(music([waiting()]))
+    await stand.open(AT)
+    await pass(2)
+    visible.mockReturnValue('hidden')
+    document.dispatchEvent(new Event('visibilitychange'))
+    await pass(60)
+    expect(stand.calls(MUSIC)).toBe(1)
+    visible.mockReturnValue('visible')
+    document.dispatchEvent(new Event('visibilitychange'))
+    await pass(3)
+    expect(stand.calls(MUSIC)).toBe(2)
+    await stand.router?.push('/')
+    await pass(60)
+    expect(stand.calls(MUSIC)).toBe(2)
+  })
+
+  it('is asked for through a network that blinked, the list in its place', async () => {
+    stand.answers[MUSIC] = says(music([waiting()]))
+    await stand.open(AT)
+    stand.answers[MUSIC] = noNetwork
+    await pass(3)
+    expect([texts('waits').length, stand.has('music-failed')]).toEqual([1, false])
+    stand.answers[MUSIC] = says(music([track('1', { seconds: 60 })]))
+    await pass(3)
+    expect(texts('length')).toEqual(['1:00'])
+  })
+
+  it('asked for before a track came or went does not undo that', async () => {
+    let answer: (response: Response) => void = () => {}
+    const slow: Answer = () => new Promise((resolve) => (answer = resolve))
+    const old = music([waiting('1'), waiting('2')])
+    stand.answers[MUSIC] = says(old)
+    await stand.open(AT)
+    vi.useRealTimers()
+    await choose(file('a'))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    document.dispatchEvent(new Event('visibilitychange'))
+    stand.answers[MUSIC] = slow
+    await pass(3)
+    await Sent.all[0]?.back(200, waiting('a'))
+    answer(new Response(JSON.stringify(old)))
+    await settled()
+    expect(titles()).toEqual(['1', '2', 'a'])
+    // and the list is asked for again, though no answer was taken
+    await pass(3)
+    const late = answer
+    stand.answers[`DELETE ${API}/api/v1/parties/${ID}/tracks/1`] = gone
+    stand.answers[MUSIC] = noNetwork
+    await stand.press('track-remove')
+    late(new Response(JSON.stringify(music([...old.tracks, waiting('a')]))))
+    await settled()
+    expect(titles()).toEqual(['2', 'a'])
+  })
+
+  it('goes on after a track that has just come', async () => {
+    await stand.open(AT)
+    vi.useRealTimers()
+    await choose(file('a'))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    await Sent.all[0]?.back(200, waiting('a'))
+    expect(texts('waits')).toEqual(['Готовим…'])
+    stand.answers[MUSIC] = says(music([track('a')]))
+    await pass(3)
+    expect(texts('waits')).toEqual([])
+  })
+
+  it('has a term, and it is said', async () => {
+    vi.setSystemTime(new Date('2027-01-02T00:00:00Z'))
+    await stand.open(AT)
+    expect(stand.sees('kept').replace(/\s/g, ' ')).toMatch(
+      /^Музыка хранится до 8 января( 2027 г\.)?, 04:00\.$/,
+    )
+  })
+
+  it('of no form is no music', async () => {
+    stand.answers[MUSIC] = says(music([track('1', { verdict: undefined })]))
+    await stand.open(AT)
+    expect(stand.has('music-failed')).toBe(true)
+  })
+})
+
 describe('in words', () => {
   it.each([
     [0.4, '0:00'],

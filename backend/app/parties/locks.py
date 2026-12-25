@@ -14,7 +14,9 @@ WHO WRITES A PARTY today: ``POST`` (under the lock of its owner, for there is no
 row yet), ``PUT`` (under both: a party that was over counts again), ``DELETE`` (under
 its own). WHO WRITES ITS MUSIC (``app/music/places.py``): a place for a file is
 taken under both, for the room is of all the parties of a person; everything else --
-the beginning and the end of an upload, a removal -- under the party's own.
+the beginning and the end of an upload, a removal -- under the party's own. So does
+the worker (``app/worker``), by itself: it takes a track to measure and writes what came
+of it, removes the music of a party that is closed, clears uploads out of term.
 
 THE TIME of a change is asked after the lock is held, by a statement of its own.
 ``now()`` is the beginning of the transaction, and the clock of the locking

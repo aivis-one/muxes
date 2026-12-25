@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref, shallowRef } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { clockInWords, zoneLabel } from './clock'
 import { draftOf, dropDraft, keepDraft } from './kept'
 import {
   changeParty,
@@ -16,7 +17,7 @@ import PartyMusic from './PartyMusic.vue'
 import type { Texts } from './texts'
 
 // One party: its form, its music, and the way to delete it. One that is over comes
-// again with new hours. Of two tabs that change one the last stands.
+// again with new hours; one whose music is gone is only read and deleted. Of two tabs that change one the last stands.
 const props = defineProps<{ apiOrigin: string; texts: Texts; person: string; id: string }>()
 const emit = defineEmits<{ out: [] }>()
 
@@ -55,6 +56,9 @@ async function look(): Promise<void> {
       }
     }
     party.value = found.value
+    if (found.value.state === 'closed') {
+      dropDraft(props.person, path)
+    }
     form = start.value = entered
     state.value = 'here'
   } else if (found.said === 'missing') {
@@ -80,9 +84,14 @@ async function save(): Promise<void> {
   wrong.value = null
   saved.value = false
   const done = await changeParty(props.apiOrigin, props.id, form)
+  // Too many, or this one has closed while the page was open: the party itself says.
+  const now = done.said === 'conflict' ? await oneParty(props.apiOrigin, props.id) : null
   busy.value = false
   faults.value = done.said === 'faults' ? done.faults : {}
-  if (done.said === 'done') {
+  if (now?.said === 'done' && now.value.state === 'closed') {
+    party.value = now.value
+    dropDraft(props.person, path)
+  } else if (done.said === 'done') {
     party.value = done.value
     dropDraft(props.person, path)
     saved.value = true
@@ -140,7 +149,15 @@ onMounted(look)
       <p data-test="state">{{ texts[party.state] }}</p>
       <p v-if="wrong" role="alert" data-test="wrong">{{ texts[wrong] }}</p>
       <p v-if="party.state === 'ended'" data-test="over">{{ texts.party_again }}</p>
+      <template v-if="party.state === 'closed'">
+        <p data-test="hours">
+          {{ clockInWords(party.starts) }} — {{ clockInWords(party.ends) }}<br />
+          {{ zoneLabel(party.zone, texts) }}
+        </p>
+        <p data-test="music-gone">{{ texts.music_gone }}</p>
+      </template>
       <PartyForm
+        v-else
         :texts="texts"
         :start="start"
         :faults="faults"
@@ -151,11 +168,13 @@ onMounted(look)
       />
       <p v-if="saved" role="status" data-test="saved">{{ texts.saved }}</p>
       <PartyMusic
+        v-if="party.state !== 'closed'"
         ref="music"
         :api-origin="apiOrigin"
         :texts="texts"
         :party="party.id"
         :over="party.state === 'ended'"
+        :kept="party.kept"
         @over="over"
         @missing="gone"
         @out="emit('out')"

@@ -20,6 +20,8 @@ class Double:
     """What was put and not deleted, by its path."""
     writes: threading.Event = field(default_factory=threading.Event)
     """Cleared, it holds every PUT that has come whole, before it is kept."""
+    cut: int | None = None
+    """After so many bytes of an answer the connection breaks."""
     url: str = ""
 
     def turn(self) -> tuple[int, str]:
@@ -50,18 +52,27 @@ def s3_double() -> Iterator[Double]:
             double.types.append(self.headers.get("Content-Type"))
             double.asked.append((self.command, self.path))
             status, code = double.turn()
+            body: bytes | None = None
             if self.command == "PUT":
                 double.writes.wait(20)
                 if status == 200:
                     double.there[self.path] = double.bodies[-1]
             elif self.command == "DELETE" and status == 200:
                 double.there.pop(self.path, None)
-            body = f"<Error><Code>{code}</Code></Error>".encode() if code else b""
+            elif self.command == "GET" and (status, code) == (200, ""):
+                body = double.there.get(self.path)
+                if body is None:
+                    status, code = 404, "NoSuchKey"
+            if code:
+                body = f"<Error><Code>{code}</Code></Error>".encode()
+            body = body or b""
             self.send_response(status)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             if self.command != "HEAD":
-                self.wfile.write(body)
+                self.wfile.write(body[: double.cut])
+            if double.cut is not None:
+                self.close_connection = True
 
         do_GET = do_HEAD = do_PUT = do_DELETE = _answer  # noqa: N815
 

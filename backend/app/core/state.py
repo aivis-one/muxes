@@ -8,6 +8,7 @@ anything that is not a ``Core``.
 """
 
 from dataclasses import dataclass
+from typing import Protocol
 
 from fastapi import FastAPI, Request
 from redis.asyncio import Redis
@@ -16,6 +17,17 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from app.access.comms import Comms
 from app.config import Settings
 from app.core.storage import Storage
+
+
+class Stores(Protocol):
+    """Where the music is, both places of it: what of a ``Core`` a process with no
+    requests has too (``app/worker``)."""
+
+    @property
+    def sessions(self) -> async_sessionmaker[AsyncSession]: ...
+
+    @property
+    def storage(self) -> Storage: ...
 
 
 @dataclass(frozen=True)

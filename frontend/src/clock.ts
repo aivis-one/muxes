@@ -62,8 +62,7 @@ export function zones(chosen: string, texts: Texts): { russia: Zone[]; other: Zo
   return { russia, other: other.sort((a, b) => a.label.localeCompare(b.label, language())) }
 }
 
-// `2026-12-31T22:00` in words; the year when it is not this one.
-export function clockInWords(clock: string): string {
+function inWords(clock: string, more: Intl.DateTimeFormatOptions): string {
   const shown = new Date(`${clock}:00Z`)
   const year =
     shown.getUTCFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' as const }
@@ -72,7 +71,16 @@ export function clockInWords(clock: string): string {
     timeZone: 'UTC',
     day: 'numeric',
     month: 'long',
-    hour: '2-digit',
-    minute: '2-digit',
+    ...more,
   }).format(shown)
+}
+
+// `2026-12-31T22:00` in words; the year when it is not this one.
+export function clockInWords(clock: string): string {
+  return inWords(clock, { hour: '2-digit', minute: '2-digit' })
+}
+
+// The same as a term: the day, then the hour after a comma.
+export function termInWords(clock: string): string {
+  return `${inWords(clock, {})}, ${clock.slice(11)}`
 }

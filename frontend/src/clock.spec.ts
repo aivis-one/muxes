@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { browserZone, clockInWords, zoneLabel, zones } from './clock'
+import { browserZone, clockInWords, termInWords, zoneLabel, zones } from './clock'
 import { BUILT_IN, type Texts } from './texts'
 
 const RU = BUILT_IN.ru as Texts
@@ -57,5 +57,7 @@ describe('the hours in words', () => {
     expect(clockInWords('2027-01-01T00:00')).toMatch(/^1 января 2027.* 00:00$/)
     // an hour that a browser in Berlin does not have
     expect(clockInWords('2027-03-28T02:30')).toMatch(/^28 марта 2027.* 02:30$/)
+    expect(termInWords('2026-12-31T06:00')).toBe('31 декабря, 06:00')
+    expect(termInWords('2027-01-08T06:00').replace(/\s/g, ' ')).toBe('8 января 2027 г., 06:00')
   })
 })

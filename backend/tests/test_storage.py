@@ -21,11 +21,13 @@ import app.core.storage
 import app.main
 from app.config import Settings
 from app.core.storage import (
+    PIECE,
     BucketMissingError,
     Storage,
     StorageError,
     StorageRefusedError,
     StorageUnavailableError,
+    TrackMissingError,
     object_key,
 )
 from app.main import create_app
@@ -90,6 +92,36 @@ def test_a_track_is_put_from_bytes_and_from_a_file(s3: Double) -> None:
     assert s3.types == ["audio/mpeg", "audio/ogg", "audio/mpeg"]
 
 
+def got(url: str) -> bytes:
+    file = io.BytesIO()
+    used(url, lambda s: s.get(PARTY, TRACK, file))
+    return file.getvalue()
+
+
+def test_a_track_is_got_whole(s3: Double) -> None:
+    body = bytes(range(256)) * 10_000  # more than one piece of it
+    assert len(body) > 2 * PIECE
+    s3.there[f"/music/{KEY}"] = body
+    assert got(s3.url) == body
+    assert s3.asked == [("GET", f"/music/{KEY}")]
+
+
+def test_a_missing_track_is_told_from_a_storage_that_is_down(s3: Double) -> None:
+    with pytest.raises(TrackMissingError, match=r"^music$"):
+        got(s3.url)
+    s3.answers = [(404, "NoSuchBucket")]
+    with pytest.raises(BucketMissingError):
+        got(s3.url)
+
+
+def test_a_track_cut_off_half_way_is_a_failure(s3: Double) -> None:
+    """Never a shorter track."""
+    s3.there[f"/music/{KEY}"] = b"x" * 100_000
+    s3.cut = 50_000
+    with pytest.raises(StorageError):
+        got(s3.url)
+
+
 def test_a_track_is_there_or_not(s3: Double) -> None:
     assert used(s3.url, lambda s: s.exists(PARTY, TRACK)) is True
     assert s3.asked == [("HEAD", f"/music/{KEY}")]
@@ -118,6 +150,7 @@ def test_a_track_is_deleted(s3: Double) -> None:
 ACTIONS: dict[str, Callable[[Storage], Awaitable[object]]] = {
     "put": lambda s: s.put(PARTY, TRACK, b"x", "audio/mpeg"),
     "delete": lambda s: s.delete(PARTY, TRACK),
+    "get": lambda s: s.get(PARTY, TRACK, io.BytesIO()),
 }
 
 

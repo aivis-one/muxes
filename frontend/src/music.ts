@@ -16,6 +16,7 @@ export interface Track {
   title: string // empty: nothing said it
   artist: string
   seconds: number | null
+  verdict: string | null // what the measure found; null: it is still to come
 }
 
 export interface Music {
@@ -38,8 +39,21 @@ const WORDS = new Map<string, keyof Texts>([
   ['no_room', 'file_no_room'],
   ['broken', 'file_broken'],
 ])
+const VERDICTS = new Map<string, keyof Texts>([
+  ['silent', 'track_silent'],
+  ['short', 'track_short'],
+  ['lost', 'track_lost'],
+])
 // What may go well the second time.
 const PASSING: readonly (keyof Texts)[] = ['file_broken', 'file_unread', 'file_failed']
+
+// Why a track is not played, `null` -- it is, or is still to be measured. A word the
+// page does not know is one that is not played all the same.
+export function flaw(track: Track): keyof Texts | null {
+  return track.verdict === null || track.verdict === 'ok'
+    ? null
+    : (VERDICTS.get(track.verdict) ?? 'track_unplayable')
+}
 
 export type Said<T> =
   | { said: 'done'; value: T }
@@ -52,7 +66,8 @@ function isTrack(raw: unknown): raw is Track {
     typeof given === 'object' &&
     given !== null &&
     [given.id, given.title, given.artist].every((each) => typeof each === 'string') &&
-    (given.seconds === null || typeof given.seconds === 'number')
+    (given.seconds === null || typeof given.seconds === 'number') &&
+    (given.verdict === null || typeof given.verdict === 'string')
   )
 }
 

@@ -11,7 +11,16 @@ from redis import Redis
 from tests.comms_double import Double
 from tests.conftest import FRONTEND, execute, query_scalar
 from tests.failing import NAME
-from tests.parties import COUNT, NOT_FOUND, PARTIES, faults, form, hours, make
+from tests.parties import (
+    COUNT,
+    NOT_FOUND,
+    PARTIES,
+    faults,
+    form,
+    hours,
+    later,
+    make,
+)
 from tests.signin import (
     ATTEMPT,
     RETURN,
@@ -57,6 +66,7 @@ def test_a_party_lives(owner: Browser, migrated_db: str) -> None:
         "zone": "Asia/Omsk",
         "starts": asked["starts"],
         "ends": asked["ends"],
+        "kept": later(asked["ends"], days=7),
         "state": view["state"],
     }
     path = f"{PARTIES}/{view['id']}"
@@ -69,6 +79,7 @@ def test_a_party_lives(owner: Browser, migrated_db: str) -> None:
     assert changed.json() == {
         **{key: new[key] for key in ("name", "zone", "starts", "ends")},
         "id": view["id"],
+        "kept": later(new["ends"], days=7),
         "state": "upcoming",
     }
     assert owner.ask("GET", path).json() == changed.json()
@@ -108,8 +119,35 @@ def test_the_ended_are_below_the_last_first(owner: Browser, migrated_db: str) ->
         ("next", "upcoming"),
         ("just", "ended"),
         ("old", "ended"),
-        ("older", "ended"),
+        ("older", "closed"),
     ]
+
+
+def test_a_party_is_closed_seven_days_after_its_end(
+    owner: Browser, migrated_db: str
+) -> None:
+    """A minute before it is changed, and its music with it; a minute after it is read
+    and deleted, and neither its hours nor its name are changed."""
+    early, late = make(owner, name="early"), make(owner, name="late")
+    execute(
+        migrated_db,
+        ENDED.format("7 days' + interval '1 minute", "early"),
+        ENDED.format("7 days", "late"),
+    )
+    view = owner.ask("GET", late).json()
+    assert view["state"] == "closed"
+    assert view["kept"] == later(view["ends"], days=7)
+    row = query_scalar(migrated_db, ROW.format("late"))
+    for new in ({"name": "x"}, {"starts": hours(5), "ends": hours(9)}, {"name": " "}):
+        refused = owner.ask("PUT", late, json={**view, **new})
+        assert refused.status_code == 409
+        assert refused.json()["error"]["class"] == "conflict"
+    assert query_scalar(migrated_db, ROW.format("late")) == row
+    assert owner.ask("DELETE", late).status_code == 204
+
+    assert owner.ask("GET", early).json()["state"] == "ended"
+    longer = owner.ask("PUT", early, json=form(name="early"))
+    assert (longer.status_code, longer.json()["state"]) == (200, "upcoming")
 
 
 def test_a_party_that_is_over_is_changed_as_any_other(

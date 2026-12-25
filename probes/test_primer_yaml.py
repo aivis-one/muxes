@@ -55,3 +55,25 @@ def test_the_music_is_in_no_backup_and_never_laid_on_disk() -> None:
     }
     template = ROOT / "frontend" / "nginx" / "default.conf.template"
     assert "proxy_max_temp_file_size 0;" in template.read_text(encoding="utf-8")
+
+
+def test_the_worker_is_the_image_of_app_with_another_command() -> None:
+    """What it asks of its environment is all it is given, and the machine stops it
+    before the schema is changed under it."""
+    text = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    compose: object = yaml.safe_load(text)
+    app = _entry(compose, "services", "app")
+    worker = _entry(compose, "services", "worker")
+    assert isinstance(app, dict)
+    assert isinstance(worker, dict)
+    assert worker["build"] == app["build"]
+    assert worker["command"] == ["python", "-m", "app.worker"]
+    assert worker["healthcheck"]["test"][1:] == ["python", "-m", "app.worker.pulse"]
+    names = ("DATABASE_URL", "STORAGE_ENDPOINT", "STORAGE_PUBLIC_URL")
+    given = {name: app["environment"][name] for name in (*names, "STORAGE_SECRET_KEY")}
+    assert worker["environment"] == given
+    assert worker["restart"] == "unless-stopped"
+    # `ffmpeg` is killed and the tracks given back in less
+    assert worker["stop_grace_period"] == "15s"
+    stopped = _entry(_primer(), "stacks", "muxes", "stop_for_migrate")
+    assert stopped == ["worker"]

@@ -31,6 +31,33 @@ services:
       start_period: 15s
     restart: unless-stopped
 
+  # Measures the tracks and removes the music out of its term: the image of `app`,
+  # another command. It asks for less: neither Redis nor comms.
+  worker:
+    build:
+      context: ./backend
+      target: runtime
+    command: ["python", "-m", "app.worker"]
+    environment:
+      DATABASE_URL: postgresql+asyncpg://muxes:${POSTGRES_PASSWORD:?}@postgres:5432/muxes
+      STORAGE_ENDPOINT: http://${STORAGE_ADDRESS:?}
+      STORAGE_PUBLIC_URL: https://${DOMAIN_FILES:?}
+      STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY:?}
+    depends_on:
+      postgres: { condition: service_healthy }
+    # Between SIGTERM and SIGKILL: ffmpeg is killed, the tracks are given back
+    # (GIVE_BACK_S of app/worker/work.py), and there is room above it.
+    stop_grace_period: 15s
+    healthcheck:
+      # Its loops turn (app/worker/pulse.py); one that is stuck ends the process
+      # itself, and `restart` starts another.
+      test: ["CMD", "python", "-m", "app.worker.pulse"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    restart: unless-stopped
+
   frontend:
     build:
       context: ./frontend

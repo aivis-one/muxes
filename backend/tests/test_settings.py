@@ -10,7 +10,7 @@ import pytest
 from pydantic import ValidationError
 from pydantic_settings import SettingsConfigDict
 
-from app.config import Settings
+from app.config import Common, Settings
 from tests.conftest import COMMIT, RELEASE
 
 DATABASE = "postgresql+asyncpg://muxes:invented-password-0001@db:5432/muxes"
@@ -86,6 +86,23 @@ def test_a_missing_variable_is_named(
             monkeypatch.setenv(other, value)
     with pytest.raises(ValidationError, match=name):
         Settings()
+
+
+def test_the_worker_needs_less(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The database and the storage, and nothing else: each is asked for by name."""
+    ours = {"PRIMER_RELEASE", "PRIMER_COMMIT", "DATABASE_URL"} | {
+        name for name in GOOD if name.startswith("STORAGE_")
+    }
+    for name in GOOD:
+        monkeypatch.delenv(name, raising=False)
+    for name in ours:
+        monkeypatch.setenv(name, GOOD[name])
+    assert Common().database_url.get_secret_value() == DATABASE
+    for name in ours:
+        with monkeypatch.context() as patch:
+            patch.delenv(name)
+            with pytest.raises(ValidationError, match=name):
+                Common()
 
 
 class _Shown(Settings):

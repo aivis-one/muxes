@@ -199,6 +199,11 @@ class Chain:
             "command": f"{served} {log}".split(),
             "networks": own | point | joined("edge", "muxes-app"),
         }
+        worker = {
+            "image": self._images["app"],
+            "pull_policy": "never",
+            "networks": own | point,
+        }
         frontend = {
             "image": self._images["frontend"],
             "pull_policy": "never",
@@ -209,7 +214,7 @@ class Chain:
             "edge": {"name": EDGE_NETWORK, "external": True},
         }
         product = {
-            "services": {"app": app, "frontend": frontend},
+            "services": {"app": app, "worker": worker, "frontend": frontend},
             "networks": networks,
         }
         storage = {
@@ -288,6 +293,27 @@ class Chain:
         self._compose(PRODUCT, "stop", "app", "redis", "postgres")
         self._compose(PRODUCT, "up", "-d", "--no-build", "--wait")
         self._answers()
+
+    # -- the worker ------------------------------------------------------------
+
+    def kill_worker(self) -> None:
+        """At once, as the kernel does when the memory is out: it stays down."""
+        self._compose(PRODUCT, "kill", "-s", "KILL", "worker")
+
+    def start_worker(self) -> None:
+        up = ("up", "-d", "--no-build", "--no-deps", "--wait")
+        self._compose(PRODUCT, *up, "worker")
+
+    def in_worker(self, code: str) -> str:
+        """What ``code`` of Python prints in the container of the worker."""
+        done = self._compose(PRODUCT, "exec", "-T", "worker", "python", "-c", code)
+        return done.strip()
+
+    def sql(self, statement: str) -> str:
+        """What a hand could do in the database; the first value it gives."""
+        psql = ("psql", "-U", "muxes", "-d", "muxes", "-qAt", "-v", "ON_ERROR_STOP=1")
+        run = ("exec", "-T", "postgres", *psql, "-c", statement)
+        return self._compose(PRODUCT, *run).strip()
 
     # -- the storage -----------------------------------------------------------
 
@@ -369,7 +395,7 @@ class Chain:
     # -- the logs --------------------------------------------------------------
 
     def log(self, service: str) -> str:
-        """All ``app``, ``frontend`` or ``edge`` wrote since it started."""
+        """All ``app``, ``worker``, ``frontend`` or ``edge`` wrote since it started."""
         if service == "edge":
             done = docker("logs", EDGE)
             return done.stdout + done.stderr

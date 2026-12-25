@@ -116,7 +116,7 @@ async def upload(
         await _give_back(core, place, written)
         raise
     if track is None:
-        await places.sweep(core, place.party_id, [place.track_id])
+        await places.sweep(core, [(place.party_id, place.track_id)])
     return track
 
 
@@ -131,6 +131,6 @@ async def _give_back(core: Core, place: Place, written: Written) -> None:
                 mine = (Track.id == place.track_id, Track.until.is_not(None))
                 await places.forget(held, *mine)
             if written is Written.NO:
-                await places.strike(session, [place.track_id])
+                await places.strike(session, [(place.party_id, place.track_id)])
     except Exception:
         logger.exception("the place of an upload is not given back")

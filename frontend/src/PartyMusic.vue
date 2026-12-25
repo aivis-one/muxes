@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
+import { termInWords } from './clock'
 import {
   filled,
+  flaw,
   lengthOf,
   musicOf,
   removeTrack,
@@ -17,7 +19,16 @@ import type { Texts } from './texts'
 
 // The music of a party: the files on their way, and the tracks that are there. What a
 // file and its tags say is somebody's text.
-const props = defineProps<{ apiOrigin: string; texts: Texts; party: string; over: boolean }>()
+//
+// A track is measured after it is there, in its turn: while one waits the list is asked
+// for anew every few seconds, as long as somebody looks at it.
+const props = defineProps<{
+  apiOrigin: string
+  texts: Texts
+  party: string
+  over: boolean
+  kept: string
+}>()
 const emit = defineEmits<{ over: []; missing: []; out: [] }>()
 
 const music = shallowRef<Music | null>(null)
@@ -26,11 +37,20 @@ const wrong = ref(false)
 const removing = ref(new Set<string>())
 const chooser = ref<HTMLInputElement | null>(null)
 
+const LOOK_MS = 3000
+let timer: number | undefined
+// The last question about the list, or change of it here: an answer to a question before
+// it knows less than the page does.
+let last = 0
+let open = true
+
 const uploads = new Uploads(props.apiOrigin, props.party, {
   stored: (track, size) => {
     if (music.value !== null) {
+      last += 1
       const { tracks, used } = music.value
       music.value = { ...music.value, tracks: [...tracks, track], used: used + size }
+      wait()
     }
   },
   over: () => emit('over'),
@@ -48,27 +68,54 @@ const said = (upload: Upload) =>
   props.texts[upload.stage === 'refused' ? (upload.wrong ?? 'file_failed') : STAGES[upload.stage]]
 const named = (track: Track) => track.title || props.texts.untitled
 
+const flawed = (track: Track) => {
+  const key = flaw(track)
+  return key === null ? null : props.texts[key]
+}
+
 const count = computed(() => {
   const { tracks, most } = music.value ?? { tracks: [], most: 0 }
   return filled(props.texts.music_count, { count: String(tracks.length), most: String(most) })
 })
+const term = computed(() => filled(props.texts.music_kept, { until: termInWords(props.kept) }))
 const room = computed(() => {
   const { used, room: all } = music.value ?? { used: 0, room: 0 }
   return filled(props.texts.music_room, { used: sizeOf(used), room: sizeOf(all) })
 })
 
+function wait(): void {
+  const waits = music.value?.tracks.some((each) => each.verdict === null)
+  if (open && waits && timer === undefined && document.visibilityState === 'visible') {
+    timer = window.setTimeout(look, LOOK_MS)
+  }
+}
+
 async function look(): Promise<void> {
+  window.clearTimeout(timer)
+  timer = undefined
   failed.value = false
+  const asked = (last += 1)
   const found = await musicOf(props.apiOrigin, props.party)
+  if (!open || asked !== last) {
+    return // whatever came meanwhile asks again by itself
+  }
   if (found.said === 'done') {
     music.value = found.value
+    wait()
   } else if (found.said === 'missing') {
     emit('missing')
   } else if (found.said === 'out') {
     emit('out')
   } else {
     failed.value = true
+    wait()
   }
+}
+
+function seen(): void {
+  window.clearTimeout(timer)
+  timer = undefined
+  wait()
 }
 
 function add(files: FileList | null | undefined): void {
@@ -91,6 +138,7 @@ async function remove(track: Track): Promise<void> {
   removing.value.delete(track.id)
   if (done.said === 'done' || done.said === 'missing') {
     if (music.value !== null) {
+      last += 1
       const tracks = music.value.tracks.filter((each) => each.id !== track.id)
       music.value = { ...music.value, tracks }
     }
@@ -112,10 +160,14 @@ onBeforeRouteLeave(() => uploads.awaited === 0 || window.confirm(props.texts.fil
 
 onMounted(() => {
   window.addEventListener('beforeunload', closing)
+  document.addEventListener('visibilitychange', seen)
   void look()
 })
 onBeforeUnmount(() => {
   window.removeEventListener('beforeunload', closing)
+  document.removeEventListener('visibilitychange', seen)
+  open = false
+  window.clearTimeout(timer)
   uploads.stop()
 })
 defineExpose({ stop: () => uploads.stop() })
@@ -134,6 +186,7 @@ defineExpose({ stop: () => uploads.stop() })
         {{ count }}<br />
         {{ room }}
       </p>
+      <p data-test="kept">{{ term }}</p>
       <template v-if="!over">
         <input
           ref="chooser"
@@ -175,8 +228,10 @@ defineExpose({ stop: () => uploads.stop() })
           <div>
             <bdi class="title">{{ named(track) }}</bdi>
             <bdi v-if="track.artist" data-test="artist">{{ track.artist }}</bdi>
+            <span v-if="track.verdict === null" data-test="waits">{{ texts.track_waiting }}</span>
+            <span v-else-if="flawed(track)" data-test="flaw">{{ flawed(track) }}</span>
           </div>
-          <span v-if="track.seconds !== null" data-test="length">{{
+          <span v-if="track.verdict === 'ok' && track.seconds !== null" data-test="length">{{
             lengthOf(track.seconds)
           }}</span>
           <button
