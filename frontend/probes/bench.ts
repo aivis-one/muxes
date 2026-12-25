@@ -44,6 +44,7 @@ export interface Options {
   frames?: boolean // the probe draws the frames itself: window.draw(ms)
   spectrum?: boolean // the probe says what is heard: window.heard
   tap?: boolean // the output of the sound is kept: window.output
+  silent?: boolean // the fly has no phrases: the music, or midnight, is measured without her
   size?: { width: number; height: number }
   scale?: number // pixels of the picture for one of the page
   seed?: number // the time of the page is the probe's, `pass`, and chance has this seed
@@ -107,7 +108,11 @@ export class Bench {
         response.setHeader('Content-Type', 'text/html').end(PAGE(script[0] as string))
       } else if (request.url === `/assets/${script[0]}`) {
         response.setHeader('Content-Type', 'text/javascript')
-        response.end(readFileSync(`${dist}/assets/${script[0]}`))
+        const code = readFileSync(`${dist}/assets/${script[0]}`, 'utf-8')
+        // a section of no known name is passed by, and a file of no phrase is a silent fly
+        const heads = /^\[(track|between|near|after)(?=[\w ]*\]$)/gm
+        if (options.silent && !heads.test(code)) throw new Error('no phrases in the build')
+        response.end(options.silent ? code.replace(heads, '[of-nobody') : code)
       } else response.writeHead(404).end()
     })
     const state: { bench: Bench | null } = { bench: null }
@@ -174,6 +179,7 @@ export class Bench {
       track: randomUUID(),
       title: `title of ${name}`,
       artist: '',
+      said: `name of ${name}`,
       from: 0,
       to: 12,
       loudness: -14,
@@ -193,6 +199,8 @@ export class Bench {
       next,
       now: await this.now(),
       midnight: null,
+      winter: false,
+      stage: 1,
       ...more,
     }
     await this.page.evaluate((raw) => window.bench.to.snapshot(raw), snapshot)

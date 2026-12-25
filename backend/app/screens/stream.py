@@ -4,7 +4,8 @@
   state of the party, what sounds, the nearest three, each with a link to its file.
   The first comes at once, another at every change. It has no number: a page has one
   stream, and what comes later in it is newer. The page counts them itself. ``stage``
-  -- the number of the stage now, for whoever will take it;
+  -- the number of the stage now, for whoever will take it. ``said`` of a track -- its
+  name as the fly may say it; ``winter`` -- the phrases of the New Year are in season;
 - ``skip`` -- ``{play}``: to leave that playing; after every snapshot until the screen
   has left it, so a line that was down has lost nothing;
 - ``rehearse`` -- ``{id, at}``: the scene of midnight, once for an ``id``, to the screen
@@ -52,6 +53,7 @@ from starlette.responses import StreamingResponse
 from starlette.types import Receive, Scope, Send
 
 from app.core.state import Core
+from app.mc import titles
 from app.music import places
 from app.music.models import Track
 from app.parties.looks import LOOKS
@@ -100,6 +102,16 @@ def midnight_of(party: Party) -> Midnight | None:
     return None
 
 
+WINTER = (12, 15)
+SPRING = (1, 15)
+
+
+def is_winter(now: datetime, zone: str) -> bool:
+    """From 15 December to 14 January, by the clock of the party's place."""
+    here = now.astimezone(ZoneInfo(zone))
+    return (here.month, here.day) >= WINTER or (here.month, here.day) < SPRING
+
+
 @dataclass(frozen=True)
 class Mark:
     """What of the party a snapshot depends on, short of the queue itself, which
@@ -109,6 +121,7 @@ class Mark:
     version: int
     state: State
     midnight: Midnight | None
+    winter: bool
     stage: int
     second: float | None
 
@@ -142,6 +155,7 @@ async def _mark(
         version=party.version,
         state=state,
         midnight=midnight_of(party),
+        winter=is_winter(now, party.zone),
         stage=party.stage,
         second=second if stage is None else None,
     )
@@ -174,6 +188,7 @@ async def _entry(core: Core, files: Files, item: Item) -> dict[str, object]:
         "track": str(item.track),
         "title": item.title,
         "artist": item.artist,
+        "said": titles.said(item.artist, item.title),
         "from": item.sound_from,
         "to": item.sound_to,
         "loudness": item.loudness,
@@ -202,6 +217,7 @@ async def _snapshot(
         "playing": playing,
         "next": [await _entry(core, files, each) for each in view.next],
         "midnight": midnight,
+        "winter": mark.winter,
         "stage": mark.stage,
         "now": time.time_ns() // 1_000_000,
     }

@@ -6,6 +6,7 @@ const entry = {
   track: 't1',
   title: '',
   artist: '',
+  said: 'a name',
   from: 0.5,
   to: 60,
   loudness: -11,
@@ -20,6 +21,8 @@ const whole = {
   next: [entry],
   now: 1_798_000_000_000,
   midnight: { at: 1_798_750_800_000, year: 2027 },
+  winter: true,
+  stage: 2,
 }
 
 describe('a snapshot', () => {
@@ -28,6 +31,14 @@ describe('a snapshot', () => {
     expect(readSnapshot(raw)).toEqual({ snapshot: whole, broken: [] })
     const quiet = { ...whole, playing: null, next: [] }
     expect(readSnapshot(quiet)?.snapshot).toEqual(quiet)
+  })
+
+  it('of a server that knows no fly yet is read as well', () => {
+    const old = { ...whole, playing: null, next: [{ ...entry, said: 5 }], winter: 1, stage: 'x' }
+    expect(readSnapshot(old)?.snapshot).toEqual({
+      ...{ ...old, winter: false, stage: 0 },
+      next: [{ ...entry, said: '' }],
+    })
   })
 
   it.each([

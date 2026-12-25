@@ -216,6 +216,13 @@ looks for a change every second; the screen tells what it plays, one word after 
 restarted: the sound goes on for as long as the screen has tracks, and what it had to
 tell waits. A page loaded again goes on from the last second it told, after one press.
 
+The fly that leads the party speaks by itself: it announces a track, and jokes about every
+forty seconds. Its phrases are one file, `frontend/src/screen/mc/phrases.txt`, which tells
+its own form and is changed with no code; the screen chooses among them, so it speaks with
+no network too. `app` gives it only the name of a track as it may be said aloud
+(`backend/app/mc/titles.py`), and whether the New Year is in season. The phrases and the
+voice came from `aivis-one/DJMUXES@822ef83`.
+
 The bounds -- eight screens of a party, five words a second -- are counted in the memory
 of `app`, and are right while it is one process.
 

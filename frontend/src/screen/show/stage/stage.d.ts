@@ -7,6 +7,7 @@ export interface Stage {
   apart(seconds?: number): void
   wear(look: Look): void
   hear(analyser: AnalyserNode): void
+  talk(on: boolean): void
   close(): void
 }
 

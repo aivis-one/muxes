@@ -1,12 +1,14 @@
 // From aivis-one/DJMUXES@822ef83: show/midnight/sound.js
 // Ticks, one great bell, a shimmer, booms and crackle, all made in Web Audio: no file.
-// They go past the music's fader, to the speakers through their own limiter.
-export function createSound(getContext) {
+// They go past the music's fader, through their own limiter.
+// CHANGED: and then not to the speakers but under the one ceiling of all that sounds (show/audio/out.js).
+export function createSound(getWay) {
   let context = null, out = null, noise = null, lastBoom = 0;
 
   function ready() {
-    const now = getContext();
-    if (now?.state !== "running") return false;
+    const way = getWay(); // none while there is no sound
+    if (!way) return false;
+    const now = way.context;
     if (context !== now || !out) {
       context = now;
       out = context.createDynamicsCompressor();
@@ -14,7 +16,7 @@ export function createSound(getContext) {
       out.knee.value = 3;
       out.ratio.value = 20;
       out.attack.value = 0.003;
-      out.connect(context.destination);
+      out.connect(way.all);
       noise = context.createBuffer(1, context.sampleRate * 2, context.sampleRate);
       const samples = noise.getChannelData(0);
       for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;

@@ -15,6 +15,7 @@ import {
   type Why,
 } from './form'
 import { analysisFor } from './show/audio/logic.js'
+import type { WayOut } from './show/audio/out.js'
 import { AutoDjPlayer, type PlayerTrack } from './show/audio/player.js'
 import { TrackStore } from './store'
 
@@ -34,6 +35,14 @@ export interface View {
   trouble: Trouble | null
 }
 
+// What people hear at this moment, for whoever speaks over it.
+export interface Heard {
+  play: string
+  said: string
+  second: number // since the track began
+  next: { play: string; said: string } | null // what is here to follow it, unless it is the same
+}
+
 export interface EveningHooks {
   send(event: ScreenEvent): void
   now(now: number): void
@@ -47,6 +56,8 @@ export class Evening {
   private version = -Infinity
   private state: PartyState = 'upcoming'
   private next: Entry[] = []
+  private winter = false
+  private stage = 0
   private resume: (Entry & { second: number }) | null = null // until something has sounded
   private sounded = false
   private started = false // «Начать шоу» is pressed
@@ -98,6 +109,26 @@ export class Evening {
     return this.player.analyser
   }
 
+  // Where a voice or a bell may join the music; null while the browser lets nothing be heard.
+  get way(): WayOut | null {
+    return this.player.way
+  }
+
+  get season(): { winter: boolean; half: number } {
+    return { winter: this.winter, half: Math.abs(this.stage % 2) }
+  }
+
+  get heard(): Heard | null {
+    const { sounding, currentTrack, incoming, way } = this.player
+    const track = [incoming, currentTrack].find((each) => each && each.id === sounding?.id)
+    if (!sounding || !track || !way) return null
+    const { play, said, from } = track.entry
+    const [first] = incoming && incoming !== track ? [incoming.entry] : this.ahead()
+    const here = first && first.track !== track.entry.track && this.store.address(first.track)
+    const next = here ? { play: first.play, said: first.said } : null
+    return { play, said, second: sounding.position - from, next }
+  }
+
   receive(raw: unknown): void {
     const read = readSnapshot(raw)
     if (read === null) {
@@ -110,6 +141,8 @@ export class Evening {
     this.version = snapshot.version
     this.state = snapshot.state
     this.next = snapshot.next
+    this.winter = snapshot.winter
+    this.stage = snapshot.stage
     this.resume = snapshot.playing
     for (const play of broken) if (!this.done.has(play)) this.fail({ play, link: '' }, 'file')
     this.hooks.look(snapshot.look)
@@ -131,10 +164,6 @@ export class Evening {
     // by this very press, whether there is a track or not: midnight has sounds of its own
     this.player.ensureAudio().catch(() => console.warn('no sound yet'))
     this.go()
-  }
-
-  get context(): AudioContext | null {
-    return this.player.context
   }
 
   // For midnight: how loud the music is, and that it waits, to go on from the same second.

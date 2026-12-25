@@ -61,7 +61,7 @@ describe('midnight', () => {
     await bench.close()
 
     // and by the loudspeakers, from its fifteenth second before to its thirty-fifth after
-    bench = await Bench.open({ webgl: false, tap: true })
+    bench = await Bench.open({ webgl: false, tap: true, silent: true })
     const PITCH = 5_200 // the music is one tone, and nothing of midnight is as high for long
     const track = bench.entry('tone', { body: tone(PITCH, 90, -20) }, { to: 90, loudness: -20 })
     const following = bench.entry('next', { body: tone(PITCH, 20, -20) }, { to: 20 })
@@ -249,6 +249,7 @@ describe('midnight', () => {
     await expect
       .poll(() => bench.pass(0.2).then(() => bench.story()))
       .toEqual([`started ${a.play}`])
+    await bench.held(2) // or the seconds that pass at once would look like a dead network
     const grey = await colour()
 
     await bench.rehearse('one')

@@ -16,6 +16,7 @@ export interface Entry {
   track: string
   title: string // text of other people, as the artist is; both may be empty
   artist: string
+  said: string // the name as the fly may say it, or '' when it may not
   from: number // where the sound of the file begins and ends, seconds
   to: number
   loudness: number // LUFS
@@ -28,6 +29,9 @@ export interface Midnight {
   year: number // the one that comes
 }
 
+// The words of the fly are the screen's own (mc/phrases.txt). Those that the server writes, when
+// it does (MX-17), will be one more field of an entry, and go before the screen's.
+
 export interface Snapshot {
   version: number // grows; one that is not above the last is dropped
   state: PartyState
@@ -36,6 +40,8 @@ export interface Snapshot {
   next: Entry[] // three at the most, in order
   now: number // the server's time as this was sent, ms from 1970 UTC; good of an old snapshot too
   midnight: Midnight | null // null: the hours of the party have none
+  winter: boolean // the phrases of the New Year are in season
+  stage: number // which screen in turn has the party
 }
 
 export type Why =
@@ -80,14 +86,18 @@ const isText = (raw: unknown): raw is string => typeof raw === 'string'
 const isSecond = (raw: unknown): raw is number => Number.isFinite(raw) && (raw as number) >= 0
 
 function readEntry(raw: Fields): Entry | null {
-  const { play, track, title, artist, from, to, loudness, link } = raw
+  const { play, track, title, artist, said, from, to, loudness, link } = raw
   if (!isText(play) || !isText(track) || !isText(title) || !isText(artist) || !isText(link)) {
     return null
   }
   if (!isSecond(from) || !isSecond(to) || to - from < SHORTEST_S || !Number.isFinite(loudness)) {
     return null
   }
-  return { play, track, title, artist, from, to, loudness: loudness as number, link }
+  return {
+    ...{ play, track, title, artist, from, to, link },
+    said: isText(said) ? said : '',
+    loudness: loudness as number,
+  }
 }
 
 function readMidnight(raw: unknown): Midnight | null {
@@ -127,6 +137,8 @@ export function readSnapshot(raw: unknown): Read | null {
         .filter((entry) => entry !== null),
       now: Number.isFinite(now) ? (now as number) : NaN,
       midnight: readMidnight(midnight),
+      winter: raw.winter === true,
+      stage: Number.isSafeInteger(raw.stage) ? (raw.stage as number) : 0,
     },
     broken,
   }

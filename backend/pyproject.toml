@@ -51,6 +51,9 @@ select = ["F", "E", "W", "I", "N", "UP", "B", "SIM", "RUF", "ASYNC", "S"]
 # The arguments of the S3 client have S3's own names.
 "app/core/storage.py" = ["N803"]
 "tests/test_storage.py" = ["N803", "S101"]
+# Letters that look like others are what the check of names is about.
+"app/mc/titles.py" = ["RUF001", "RUF003"]
+"tests/test_titles.py" = ["RUF001", "RUF003", "S101"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["app", "primer_report"]

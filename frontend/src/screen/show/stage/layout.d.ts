@@ -5,4 +5,4 @@ export interface Rect {
   h: number
 }
 
-export function layout(width: number, height: number): { u: number; now: Rect }
+export function layout(width: number, height: number): { u: number; now: Rect; bubble: Rect }

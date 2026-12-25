@@ -164,6 +164,10 @@ export function createStage(sign) {
       read = createBeat(heard);
       spectrum = { bins: new Uint8Array(heard.frequencyBinCount), binHz: heard.context.sampleRate / heard.fftSize };
     },
+    // the MC speaks: its mouth, its wings and its free hand
+    talk(on) {
+      flies[1].talk(on);
+    },
     close() {
       renderer.setAnimationLoop(null);
       removeEventListener("resize", resize);

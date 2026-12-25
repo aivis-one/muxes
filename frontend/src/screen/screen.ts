@@ -9,6 +9,7 @@ import { Evening, type Trouble, type View } from './evening'
 import type { Entry, Look, Source } from './form'
 import { MidnightScene } from './midnight'
 import css from './screen.css?inline'
+import { createMc } from './mc/mc'
 import { cleanName } from './show/audio/logic.js'
 import { layout } from './show/stage/layout.js'
 import { createStage, type Stage } from './show/stage/stage.js'
@@ -91,6 +92,8 @@ export function mountScreen(
     noPicture.hidden = false
   }
 
+  const mc = createMc(root, (on) => stage?.talk(on))
+
   const troubles: Record<Trouble, string> = {
     ended: texts.screen_ended,
     nothing: texts.screen_nothing,
@@ -125,7 +128,10 @@ export function mountScreen(
       if (midnight.running) waiting.look = look
       else stage?.wear(look)
     },
-    changed: () => render(evening.view()),
+    changed: () => {
+      render(evening.view())
+      mc.look(evening, midnight)
+    },
     refused: () => (start.hidden = false),
   })
 
@@ -137,7 +143,7 @@ export function mountScreen(
     words: { soon: texts.midnight_soon, greeting: texts.midnight_greeting },
     stage,
     music: { level: (value) => evening.level(value), rest: (on) => evening.rest(on) },
-    context: () => evening.context,
+    way: () => evening.way,
     refresh: () => source.refresh(),
     over() {
       const { look, skip } = waiting
@@ -177,7 +183,7 @@ export function mountScreen(
   }
 
   function arrange(): void {
-    const { u, now: at } = layout(innerWidth, innerHeight)
+    const { u, now: at, bubble } = layout(innerWidth, innerHeight)
     root.style.setProperty('--u', `${u}px`)
     const { x, y, w, h } = at
     Object.assign(now.style, {
@@ -186,6 +192,7 @@ export function mountScreen(
       width: `${w}px`,
       height: `${h}px`,
     })
+    mc.arrange(bubble, u)
   }
 
   const gone = new AbortController()
@@ -229,6 +236,7 @@ export function mountScreen(
       gone.abort()
       clearInterval(waking)
       clearTimeout(resting)
+      mc.close()
       midnight.close()
       evening.close()
       stage?.close()

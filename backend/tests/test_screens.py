@@ -1,6 +1,7 @@
 """The screen of a party on the live Postgres: its passes, its stage, its words."""
 
 import asyncio
+import json
 import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
@@ -493,7 +494,7 @@ def test_a_snapshot_is_whole(migrated_db: str, tmp_path: Path) -> None:
                 shown = (await heard.event("snapshot")).data
             assert set(shown) == {
                 *("state", "look", "playing", "next"),
-                *("now", "midnight", "stage"),
+                *("now", "midnight", "winter", "stage"),
             }
             assert shown["state"] == "live"
             assert shown["look"] == {
@@ -509,7 +510,7 @@ def test_a_snapshot_is_whole(migrated_db: str, tmp_path: Path) -> None:
             ):
                 assert isinstance(each, dict)
                 assert set(each) == more | {
-                    *("play", "track", "title", "artist"),
+                    *("play", "track", "title", "artist", "said"),
                     *("from", "to", "loudness", "link"),
                 }
             assert len(links) == 3
@@ -831,6 +832,54 @@ def test_the_midnight(starts: str, ends: str, zone: str, at: str | None) -> None
     party = Party(zone=zone, starts_at=when(starts), ends_at=when(ends))
     found = stream.midnight_of(party)
     assert found == (None if at is None else stream.Midnight(when(at), 2027))
+
+
+@pytest.mark.parametrize(
+    ("now", "zone", "winter"),
+    [
+        ("2026-12-14T20:59", "Europe/Moscow", False),
+        ("2026-12-14T21:00", "Europe/Moscow", True),
+        ("2026-12-14T21:00", "UTC", False),
+        ("2026-12-31T23:00", "UTC", True),
+        ("2027-01-01T00:00", "UTC", True),
+        ("2027-01-14T20:59", "Europe/Moscow", True),
+        ("2027-01-14T21:00", "Europe/Moscow", False),
+        ("2027-07-01T12:00", "Europe/Moscow", False),
+    ],
+)
+def test_the_season(now: str, zone: str, winter: bool) -> None:
+    at = datetime.fromisoformat(now).replace(tzinfo=UTC)
+    assert stream.is_winter(at, zone) is winter
+
+
+def test_the_season_and_the_names_are_told(
+    migrated_db: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The season comes with the screen open, and the screen is told so at once."""
+    mine = party(migrated_db)
+    good(migrated_db, mine, 1)
+    execute(migrated_db, "UPDATE tracks SET title = '01.Song www.example.com'")
+    season = [False]
+    monkeypatch.setattr(stream, "is_winter", lambda *_: season[0])
+
+    async def run(own: Own) -> None:
+        crowd = Crowd()
+        listener = crowd.come(UUID(mine), uuid4())
+        assert listener is not None
+        core = _Core(own, crowd)
+        token = passes.hash_of(await pass_of(own, mine))
+        told = stream.tell(core, listener, token, None)  # type: ignore[arg-type]
+        for winter in (False, True):
+            season[0] = winter
+            async with asyncio.timeout(3):
+                event = await anext(told)
+            shown = json.loads(event.partition("data: ")[2])
+            assert shown["winter"] is winter
+            assert shown["next"][0]["title"] == "01.Song www.example.com"
+            assert shown["next"][0]["said"] == "a — Song"
+        await told.aclose()  # type: ignore[attr-defined]
+
+    evening(migrated_db, run)
 
 
 def test_probe_MX_10_fifty_screens(

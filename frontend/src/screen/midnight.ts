@@ -7,6 +7,7 @@
 
 import { ServerClock } from './clock'
 import type { Midnight } from './form'
+import type { WayOut } from './show/audio/out.js'
 import { LEAD } from './show/midnight/clock.js'
 import { createCheer } from './show/midnight/flies.js'
 import { createScene, type Music } from './show/midnight/scene.js'
@@ -23,7 +24,7 @@ export interface MidnightHooks {
   words: Words
   stage: Stage | null
   music: Music
-  context(): AudioContext | null
+  way(): WayOut | null // where its sounds go
   refresh(): void // a fresh snapshot is needed, for its `now`
   over(): void // the scene is over: what waited for it is put on
 }
@@ -37,11 +38,11 @@ export class MidnightScene {
   private readonly timer: ReturnType<typeof setInterval>
 
   constructor(private readonly hooks: MidnightHooks) {
-    const { screen, words, stage, music, context } = hooks
+    const { screen, words, stage, music, way } = hooks
     const log = (error: unknown): void => {
       console.warn(`a part of midnight is left out: ${error instanceof Error ? error.name : '?'}`)
     }
-    const sound = createSound(context)
+    const sound = createSound(way)
     this.scene = createScene({
       view: createView(screen, words),
       sky: createSky(screen, stage?.mayBrighten ?? createTurn(), sound.burst),
@@ -55,6 +56,11 @@ export class MidnightScene {
 
   get running(): boolean {
     return this.scene.running
+  }
+
+  // Its moment, and the time there is now, ms from 1970: for the fly, that has words of its own.
+  get hour(): { midnight: number | null; at: number } {
+    return { midnight: this.midnight?.at ?? null, at: this.clock.now() ?? Date.now() }
   }
 
   told(now: unknown): void {

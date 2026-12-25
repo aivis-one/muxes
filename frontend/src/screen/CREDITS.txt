@@ -31,3 +31,8 @@ NeuroMechFly v2 and FLY//BRAIN
   DJMUXES: cut out, lightened, turned and scaled, the legs thickened and dressed by its code.
   Apache License 2.0, Copyright 2023-2026 The NeuroMechFly v2 Authors; show/fly/parts.LICENSE.txt,
   notice and changes in show/fly/parts.NOTICE.txt.
+
+DJMUXES
+  The phrases of the fly that leads the party, mc/phrases.txt, its voice, show/mc/voices.js, and
+  the measure of its bubble, mc/bubble.ts, are of aivis-one/DJMUXES@822ef83: server/phrases.txt,
+  show/mc and show/stage/hud.js.

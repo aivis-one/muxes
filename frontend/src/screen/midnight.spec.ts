@@ -156,11 +156,12 @@ describe('midnight on the screen', () => {
         mayBrighten: () => true,
         apart: (seconds) => void apart.push(seconds),
         wear() {},
+        talk() {},
         hear() {},
         close() {},
       },
       music: { level: (value) => levels.push(value), rest: () => {} },
-      context: () => null,
+      way: () => null,
       refresh: () => refreshed++,
       over: () => over++,
     }

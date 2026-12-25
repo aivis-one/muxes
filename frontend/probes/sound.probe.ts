@@ -16,7 +16,7 @@ async function heard(): Promise<{ parts: Part[]; rate: number }> {
 
 describe('the sound that comes out', () => {
   it('test_probe_MX_11_three_tracks_and_two_fades', async () => {
-    bench = await Bench.open({ webgl: false, tap: true })
+    bench = await Bench.open({ webgl: false, tap: true, silent: true })
     const levels = [-20, -28, -12]
     const next = levels.map((level, i) => {
       const body = noise({ seconds: 20, db: level, seed: 7 + i * 1000, before: 2, after: 3 })

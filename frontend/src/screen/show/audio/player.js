@@ -13,6 +13,7 @@
 // further: what the element says of the file's length is wrong for AAC, and for MP3 with no Xing header.
 
 import { FADE_SECONDS } from "./logic.js";
+import { createWayOut } from "./out.js";
 
 const CURVE_POINTS = 64;
 const TICK_MS = 160;
@@ -29,6 +30,7 @@ export class AutoDjPlayer {
     Object.assign(this, { getNextTrack, onStarted, onFailed, onFinished, onProgress });
     this.context = null;
     this.analyser = null;
+    this.out = null;
     this.decks = [];
     this.activeDeckIndex = 0;
     this.currentTrack = null;
@@ -98,6 +100,11 @@ export class AutoDjPlayer {
     return { id: track.id, position: this.decks[index].audio.currentTime };
   }
 
+  // CHANGED: added. Where a voice may join the music, while there is sound at all.
+  get way() {
+    return this.context?.state === "running" ? this.out : null;
+  }
+
   get position() {
     return this.currentTrack ? this.decks[this.activeDeckIndex].audio.currentTime : 0;
   }
@@ -119,7 +126,7 @@ export class AutoDjPlayer {
 
     this.context = new AudioContext();
 
-    // Master bus: deck mix -> masterGain -> limiter -> output. The limiter prevents clipping
+    // Master bus: deck mix -> masterGain -> limiter -> the way out. The limiter prevents clipping
     // when two tracks overlap.
     this.masterGain = this.context.createGain();
     this.limiter = this.context.createDynamicsCompressor();
@@ -131,8 +138,8 @@ export class AutoDjPlayer {
     this.masterGain.connect(this.limiter);
     this.fader = this.context.createGain();
     this.fader.gain.value = this.level;
-    this.limiter.connect(this.fader);
-    this.fader.connect(this.context.destination);
+    this.out = createWayOut(this.context); // CHANGED: was the destination itself
+    this.limiter.connect(this.fader).connect(this.out.music);
     this.analyser = this.context.createAnalyser(); // what the flies and the light hear
     this.masterGain.connect(this.analyser);
 

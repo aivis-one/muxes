@@ -8,6 +8,8 @@ type Track = PlayerTrack & { entry: Entry }
 interface Fake {
   hooks: PlayerHooks<Track>
   currentTrack: Track | null
+  incoming: Track | null
+  way: object | null
   sounding: { id: string; position: number } | null
   startedAt: number[]
   refuse: Error | null
@@ -16,7 +18,8 @@ const made = vi.hoisted(() => ({ player: null as unknown }))
 vi.mock('./show/audio/player.js', () => ({
   AutoDjPlayer: class {
     currentTrack: Track | null = null
-    incoming = null
+    incoming: Track | null = null
+    way: object | null = {}
     analyser = null
     sounding = null
     position = 0
@@ -47,6 +50,7 @@ const entry = (name: string, more: Partial<Entry> = {}): Entry => ({
   track: `track-${name}`,
   title: name,
   artist: '',
+  said: `said ${name}`,
   from: 3,
   to: 200,
   loudness: -10,
@@ -156,6 +160,40 @@ describe('the evening', () => {
     await vi.waitFor(() => expect(said()).toEqual(['failed play-a file', 'failed play-b file']))
     evening.receive(snapshot(2, [entry('a'), entry('b')]))
     expect(evening.view().next).toBeNull()
+  })
+
+  it('knows what is heard, and what is here to follow it', async () => {
+    const next = [entry('b'), entry('c')]
+    expect(evening.heard).toBeNull()
+    evening.receive(snapshot(1, [entry('a')], { stage: 3 }))
+    evening.begin()
+    await vi.waitFor(() => expect(said()).toEqual(['started play-a']))
+    evening.receive(snapshot(2, next, { stage: 3, winter: true }))
+    expect(evening.season).toMatchObject({ winter: true, half: 1 })
+    expect(evening.heard).toBeNull()
+    player.sounding = { id: 'play-a', position: 13 }
+    const b = { play: 'play-b', said: 'said b' }
+    await vi.waitFor(() =>
+      expect(evening.heard).toEqual({ play: 'play-a', said: 'said a', second: 10, next: b }),
+    )
+    player.incoming = { ...(player.currentTrack as Track), id: 'play-c', entry: entry('c') }
+    expect(evening.heard?.next?.play).toBe('play-c') // it is on its way already
+    player.sounding = { id: 'play-c', position: 4 }
+    expect(evening.heard).toMatchObject({ play: 'play-c', second: 1, next: b })
+    player.way = null // the browser took the sound away
+    expect(evening.heard).toBeNull()
+  })
+
+  it('says nothing of a next one that is the same, or is not brought yet', async () => {
+    evening.receive(snapshot(1, [entry('a'), entry('a', { play: 'again' }), entry('b')]))
+    evening.begin()
+    await vi.waitFor(() => expect(said()).toEqual(['started play-a']))
+    player.sounding = { id: 'play-a', position: 13 }
+    expect(evening.heard?.next).toBeNull()
+    vi.stubGlobal('fetch', () => new Promise(() => {}))
+    evening.receive(snapshot(2, [entry('late')]))
+    expect(evening.view().next?.play).toBe('play-late')
+    expect(evening.heard?.next).toBeNull()
   })
 
   it('tells of an entry that came broken once, and never of one that sounds', async () => {

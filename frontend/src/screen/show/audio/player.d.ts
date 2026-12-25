@@ -1,4 +1,5 @@
 import type { Analysis } from './logic.js'
+import type { WayOut } from './out.js'
 
 export interface PlayerTrack {
   id: string
@@ -26,6 +27,7 @@ export class AutoDjPlayer<T extends PlayerTrack> {
   ensureAudio(): Promise<void>
   fadeMusic(value: number): void
   rest(on: boolean): void
+  readonly way: WayOut | null
   start(track: T, startAt: number): Promise<void>
   leave(id: string): void
   step(): void
