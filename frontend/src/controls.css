@@ -55,3 +55,7 @@ a {
 bdi {
   overflow-wrap: anywhere;
 }
+
+.unread {
+  padding: 1rem;
+}

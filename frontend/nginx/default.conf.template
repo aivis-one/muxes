@@ -12,10 +12,10 @@
 #
 # The instance's packages (primer.yaml packages, apply: runtime) are mounted
 # read-only at /srv/skin and /srv/texts; nginx/package.js serves them as
-# /skin.css and /texts.json, each checked once and its answer kept in the
-# shared dictionary primer -- an empty skin.css and {} when no package is
-# mounted: the page keeps its built-in theme and texts. The module is loaded
-# in nginx.conf (load_module, the Dockerfile).
+# /skin.css, /texts.json and /phrases.json, each checked once and its answer kept in the
+# shared dictionary primer. With no skin mounted skin.css is empty and the page
+# keeps its built-in theme; with no texts the other two are a 500, for the page has
+# none of its own. The module is loaded in nginx.conf (load_module, the Dockerfile).
 #
 # Two servers: the page, and the tracks on the domain `files` (below).
 #
@@ -24,7 +24,7 @@
 # both has the path without the query, and no Referer: a link may stand there too.
 log_format no_query '$remote_addr [$time_local] $host "$request_method $uri" $status $body_bytes_sent upstream=$upstream_status';
 
-# Two answers, a few kilobytes each; the zone lives as long as the container.
+# Three answers, some tens of kilobytes each; the zone lives as long as the container.
 js_shared_dict_zone zone=primer:1m;
 
 server {
@@ -49,6 +49,11 @@ server {
     location = /texts.json {
         add_header Cache-Control "no-store" always;
         js_content primer.textsJson;
+    }
+
+    location = /phrases.json {
+        add_header Cache-Control "no-store" always;
+        js_content primer.phrasesJson;
     }
 
     # The skin's images, as the package has them; none without a package.

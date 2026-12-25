@@ -3,7 +3,7 @@
 
 import { writeFileSync } from 'node:fs'
 import { afterEach, describe, expect, it } from 'vitest'
-import { Bench, NOON, type Options } from './bench'
+import { Bench, NOON, texts, type Options } from './bench'
 import { db, tenthsOf, type Part } from './loudness'
 import { noise, tone, wav } from './tones'
 
@@ -11,7 +11,7 @@ let bench: Bench
 afterEach(() => bench?.close())
 
 const VIRTUAL: Options = { webgl: false, seed: 5 }
-const SOON = 'До Нового года'
+const SOON = texts.midnight_soon
 
 // What is read from the back of the room.
 const seen = () =>
@@ -44,7 +44,11 @@ describe('midnight', () => {
     await bench.pass(6)
     expect(await seen()).toMatchObject({ soon: null, digit: '10', stage: 'counting' })
     await bench.pass(9)
-    expect(await seen()).toMatchObject({ digit: '1', year: '2027', greeting: 'С Новым годом!' })
+    expect(await seen()).toMatchObject({
+      digit: '1',
+      year: '2027',
+      greeting: texts.midnight_greeting,
+    })
     await bench.pass(2)
     expect(await seen()).toMatchObject({ digit: null, stage: 'turn' })
     await bench.pass(4)
@@ -211,9 +215,7 @@ describe('midnight', () => {
       await bench.close()
     }
     bench = await Bench.open({ webgl: false })
-    expect(await bench.text('warning')).toBe(
-      'Осторожно: на экране мигает свет. Людям с эпилепсией это может быть опасно, предупредите гостей.',
-    )
+    expect(await bench.text('warning')).toBe(texts.screen_warning)
     expect(await bench.page.isVisible('.screen-warning')).toBe(true)
     await bench.start()
     expect(await bench.page.isVisible('.screen-warning')).toBe(false)

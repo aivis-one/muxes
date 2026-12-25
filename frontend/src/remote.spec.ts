@@ -74,7 +74,7 @@ const next = () =>
 describe('what plays', () => {
   it('is shown with its time and the three after it, above the form', async () => {
     const page = await stand.open(AT)
-    expect(stand.sees('quiet')).toBe('Сейчас ничего не играет')
+    expect(stand.sees('quiet')).toBe('remote_quiet')
     stand.answers[REMOTE] = says(remote({ ...PLAYS, playing: { ...sounding(), artist: 'Группа' } }))
     await pass(3)
     expect(['now-title', 'now-artist', 'now-time'].map((each) => stand.sees(each))).toEqual([
@@ -91,7 +91,7 @@ describe('what plays', () => {
     const title = '<img src=x onerror=alert(1)>'
     await open({ playing: { ...sounding(), title }, next: [turn('b', { title: '' })] })
     expect(stand.sees('now-title')).toBe(title)
-    expect(next()).toEqual(['Без названия'])
+    expect(next()).toEqual(['untitled'])
     expect(stand.page?.find('img').exists()).toBe(false)
   })
 
@@ -114,9 +114,9 @@ describe('what plays', () => {
   })
 
   it.each([
-    ['none', 'Экран не подключён'],
-    ['open', 'Экран открыт. Нажмите на нём «Начать шоу».'],
-    ['on', 'Экран подключён'],
+    ['none', 'remote_none'],
+    ['open', 'remote_open'],
+    ['on', 'remote_on'],
   ] as const)('on a screen that is: %s', async (screen, words) => {
     await open({ screen })
     expect(stand.sees('remote-screen')).toBe(words)
@@ -181,13 +181,16 @@ describe('a skip', () => {
     stand.answers[SKIP] = told('done', { ...PLAYS, skipping: true })
     await stand.press('skip')
     expect(stand.sent(SKIP)).toEqual([{ play: 'play-a' }])
-    expect([stand.sees('skip'), off('skip')]).toEqual(['Переключаем…', true])
+    expect([stand.sees('skip'), off('skip')]).toEqual(['remote_skipping', true])
+    stand.answers[REMOTE] = says(remote({ ...PLAYS, skipping: true, scene: true }))
+    await pass(3) // midnight is on the screen: it goes on after
+    expect([stand.sees('skip'), off('skip')]).toEqual(['remote_after_scene', true])
     await stand.press('skip')
     expect(stand.calls(SKIP)).toBe(1)
     stand.answers[REMOTE] = says(remote({ playing: sounding('b', 0), next: [turn('c')] }))
     await pass(3)
     expect([stand.sees('skip'), off('skip'), stand.sees('now-title')]).toEqual([
-      'Пропустить',
+      'remote_skip',
       false,
       'b',
     ])
@@ -195,10 +198,10 @@ describe('a skip', () => {
 
   it('of the last there is, and of one alone, is told in words', async () => {
     await open({ playing: sounding('a'), next: [turn('a', { play: 'again' })] })
-    expect(stand.sees('alone')).toBe('Трек один, он начнётся заново.')
+    expect(stand.sees('alone')).toBe('remote_alone')
     stand.answers[SKIP] = told('nothing_next', { playing: sounding('a') })
     await stand.press('skip')
-    expect(stand.sees('word')).toBe('Дальше играть нечего. Добавьте музыку.')
+    expect(stand.sees('word')).toBe('remote_nothing_next')
     expect(stand.has('alone')).toBe(false)
   })
 
@@ -222,10 +225,10 @@ describe('a shuffle', () => {
     await open({ ...PLAYS, mix: 4 })
     stand.answers[SHUFFLE] = told('done', { ...PLAYS, mix: 5 })
     await stand.press('shuffle')
-    expect(stand.sees('word')).toBe('Готово: дальше будет другой порядок.')
+    expect(stand.sees('word')).toBe('remote_shuffled')
     stand.answers[SHUFFLE] = told('nothing_to_mix', { ...PLAYS, mix: 5 })
     await stand.press('shuffle')
-    expect(stand.sees('word')).toBe('Мешать нечего: нужно больше треков.')
+    expect(stand.sees('word')).toBe('remote_nothing_to_mix')
     expect(stand.sent(SHUFFLE)).toEqual([{ mix: 4 }, { mix: 5 }])
   })
 })
@@ -233,21 +236,21 @@ describe('a shuffle', () => {
 describe('the look and the light', () => {
   it('are asked one by one', async () => {
     await open({ screen: 'none' })
-    expect([pressed('looks'), pressed('lights')]).toEqual([['Новый год'], ['Клуб']])
+    expect([pressed('looks'), pressed('lights')]).toEqual([['look_new_year'], ['light_show']])
     stand.answers[LOOK] = told('done', { look: 'golden' })
-    await press('looks', 'Золото')
+    await press('looks', 'look_golden')
     stand.answers[LOOK] = told('done', { look: 'golden', light: 'off' })
-    await press('lights', 'Спокойный')
+    await press('lights', 'light_off')
     expect(stand.sent(LOOK)).toEqual([{ look: 'golden' }, { light: 'off' }])
-    expect([pressed('looks'), pressed('lights')]).toEqual([['Золото'], ['Спокойный']])
-    expect(stand.sees('lights')).toContain('без лучей и вспышек')
+    expect([pressed('looks'), pressed('lights')]).toEqual([['look_golden'], ['light_off']])
+    expect(stand.sees('lights')).toContain('remote_light_hint')
   })
 
   it('stay as they were when the command did not come', async () => {
     await open()
     stand.answers[LOOK] = noNetwork
-    await press('looks', 'Неон')
-    expect([pressed('looks'), stand.has('command-wrong')]).toEqual([['Новый год'], true])
+    await press('looks', 'look_neon')
+    expect([pressed('looks'), stand.has('command-wrong')]).toEqual([['look_new_year'], true])
   })
 
   it('an answer to a question before a command does not undo it', async () => {
@@ -256,21 +259,21 @@ describe('the look and the light', () => {
     stand.answers[REMOTE] = () => new Promise((resolve) => (answer = resolve))
     await pass(3)
     stand.answers[LOOK] = told('done', { look: 'neon' })
-    await press('looks', 'Неон')
+    await press('looks', 'look_neon')
     answer(says(remote())() as Response)
     await settled()
-    expect(pressed('looks')).toEqual(['Неон'])
+    expect(pressed('looks')).toEqual(['look_neon'])
   })
 })
 
 describe('the rehearsal', () => {
-  const NONE = 'Репетиция идёт на экране, а он не подключён.'
+  const NONE = 'rehearse_none'
   it.each<[string, Partial<Remote>, string]>([
     ['no screen', { screen: 'none' }, NONE],
-    ['one not begun', { screen: 'open' }, 'Сначала нажмите на экране «Начать шоу».'],
-    ['one on its way', { rehearsal: 'waiting' }, 'Отправляем на экран…'],
-    ['one that is on', { rehearsal: 'on' }, 'Репетиция идёт на экране.'],
-    ['the true one near', { midnight: true }, 'Скоро настоящая полночь, репетиция не нужна.'],
+    ['one not begun', { screen: 'open' }, 'rehearse_open'],
+    ['one on its way', { rehearsal: 'waiting' }, 'rehearse_waiting'],
+    ['one that is on', { rehearsal: 'on' }, 'rehearse_on'],
+    ['the true one near', { midnight: true }, 'rehearse_midnight'],
   ])('is not begun, and it says why: %s', async (_name, given, words) => {
     await open(given)
     expect([off('rehearse'), stand.sees('rehearse-said')]).toEqual([true, words])
@@ -279,7 +282,7 @@ describe('the rehearsal', () => {
   it('asks first, for it stops the music', async () => {
     await open(PLAYS)
     await stand.press('rehearse')
-    expect(stand.sees('rehearse-asking')).toContain('Музыка затихнет примерно на полминуты.')
+    expect(stand.sees('rehearse-asking')).toContain('rehearse_ask')
     await stand.press('rehearse-no')
     expect([stand.calls(REHEARSE), stand.has('rehearse')]).toEqual([0, true])
     vi.spyOn(crypto, 'randomUUID').mockReturnValue(PRESS)
@@ -287,7 +290,7 @@ describe('the rehearsal', () => {
     await stand.press('rehearse')
     await stand.press('rehearse-yes')
     expect(stand.sent(REHEARSE)).toEqual([{ id: PRESS }])
-    expect([off('rehearse'), stand.sees('rehearse-said')]).toEqual([true, 'Отправляем на экран…'])
+    expect([off('rehearse'), stand.sees('rehearse-said')]).toEqual([true, 'rehearse_waiting'])
     stand.answers[REMOTE] = says(remote({ ...PLAYS, rehearsal: 'lost' }))
     await pass(3)
     expect([off('rehearse'), stand.sees('rehearse-said')]).toEqual([false, RU.rehearse_lost])

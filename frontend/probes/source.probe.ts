@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { Bench } from './bench'
+import { Bench, texts } from './bench'
 import { noise } from './tones'
 
 let bench: Bench
@@ -27,10 +27,10 @@ describe('what the screen is told, and what it tells', () => {
     // the same one again, and an old one after it: nothing
     await bench.tell([], { ...first, next: [e] })
     await bench.tell([e], { version: 9, state: 'ended' })
-    expect(await bench.text('next')).toBe('Дальше: title of b')
+    expect(await bench.text('next')).toBe(`${texts.screen_next}: title of b`)
     // another order; what sounds is gone from it, and sounds on
     await bench.tell([c, b], { version: 11, playing: null })
-    expect(await bench.text('next')).toBe('Дальше: title of c')
+    expect(await bench.text('next')).toBe(`${texts.screen_next}: title of c`)
     expect(await bench.text('current')).toBe('title of a')
     await bench.held(3)
 
@@ -54,7 +54,7 @@ describe('what the screen is told, and what it tells', () => {
     await bench.tell([d, b], { version: 13, state: 'ended' })
     await bench.skip(e.play)
     await bench.until({ type: 'finished', play: e.play }, 25)
-    expect(await bench.text('status')).toBe('Вечеринка кончилась. Спасибо, что были с нами!')
+    expect(await bench.text('status')).toBe(texts.screen_ended)
     // and on again, with no press
     await bench.tell([d, b], { version: 14 })
     await bench.until({ type: 'started', play: d.play }, 5)
@@ -121,12 +121,12 @@ describe('what the screen is told, and what it tells', () => {
     const nameless = bench.entry('nameless', sound(12), { title: ' _ ' })
     expect(await bench.page.isVisible('.screen-no-picture')).toBe(true)
     await bench.tell([track, nameless])
-    expect(await bench.text('next')).toBe(`Дальше: <i>who</i> — ${title}`)
+    expect(await bench.text('next')).toBe(`${texts.screen_next}: <i>who</i> — ${title}`)
     await bench.start()
     await bench.until({ type: 'started', play: track.play })
     await bench.page.waitForFunction(() => window.locks > 0, null, { polling: 50 })
     expect(await bench.text('current')).toBe(`<i>who</i> — ${title}`)
-    expect(await bench.text('next')).toBe('Дальше: Без названия')
+    expect(await bench.text('next')).toBe(`${texts.screen_next}: ${texts.untitled}`)
     expect(await bench.page.locator('.screen :is(img, b, i)').count()).toBe(0)
     // the console has neither names nor links, whatever went wrong
     const broken = bench.entry('broken', { body: Buffer.alloc(9_000, 'x') }, { title: 'whisper' })

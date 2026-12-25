@@ -8,9 +8,15 @@ import { createServer, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { chromium, type Browser, type Page } from 'playwright-core'
 import type { Entry, Listener, ScreenEvent, Snapshot } from '../src/screen/form'
-import ru from '../src/texts/ru.json'
+import primer, { type PackagePhrases } from '../nginx/package.js'
+import type { Texts } from '../src/texts'
 
-export const texts = ru
+// The words are of the brand: MUXES_BRAND is where its repository lies (ci/clone_packages.py).
+const BRAND = process.env.MUXES_BRAND
+if (!BRAND) throw new Error('MUXES_BRAND is not set: the probes show the words of the brand')
+export const texts = JSON.parse(readFileSync(`${BRAND}/texts/ui/ru.json`, 'utf-8')) as Texts
+const NOTHING: PackagePhrases = { untitled: '', all: [] }
+export const phrases = primer.checkTexts(`${BRAND}/texts`, 'src/texts.json').phrases.ru ?? NOTHING
 export const CHROME = process.env.SCREEN_CHROME ?? '/usr/bin/google-chrome'
 // The runner has no graphics card: SwiftShader draws, and makes the shaders of the four looks
 // for a quarter of a minute before the page is there.
@@ -18,6 +24,7 @@ const OPENS_MS = 120_000
 
 const PAGE = (
   script: string,
+  phrases: PackagePhrases,
 ): string => `<!doctype html><meta charset="utf-8"><body><div id="here"></div>
 <script type="module">
 import { mountScreen } from '/assets/${script}'
@@ -27,7 +34,8 @@ bench.screen = mountScreen(document.getElementById('here'), {
   send: (event) => bench.events.push({ ...event, at: performance.now() / 1000 }),
   begin: () => {},
   refresh: () => void bench.refreshed++,
-}, ${JSON.stringify(ru).replaceAll('<', '\\u003c')})
+}, ${JSON.stringify(texts).replaceAll('<', '\\u003c')},
+Promise.resolve(${JSON.stringify(phrases).replaceAll('<', '\\u003c')}))
 </script>`
 
 export interface Answer {
@@ -105,14 +113,12 @@ export class Bench {
     if (script.length !== 1) throw new Error(`one screen in ${dist}, not ${script.length}`)
     const pages = createServer((request, response) => {
       if (request.url === '/') {
-        response.setHeader('Content-Type', 'text/html').end(PAGE(script[0] as string))
+        response
+          .setHeader('Content-Type', 'text/html')
+          .end(PAGE(script[0] as string, options.silent ? NOTHING : phrases))
       } else if (request.url === `/assets/${script[0]}`) {
         response.setHeader('Content-Type', 'text/javascript')
-        const code = readFileSync(`${dist}/assets/${script[0]}`, 'utf-8')
-        // a section of no known name is passed by, and a file of no phrase is a silent fly
-        const heads = /^\[(track|between|near|after)(?=[\w ]*\]$)/gm
-        if (options.silent && !heads.test(code)) throw new Error('no phrases in the build')
-        response.end(options.silent ? code.replace(heads, '[of-nobody') : code)
+        response.end(readFileSync(`${dist}/assets/${script[0]}`))
       } else response.writeHead(404).end()
     })
     const state: { bench: Bench | null } = { bench: null }

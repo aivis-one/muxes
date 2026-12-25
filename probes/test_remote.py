@@ -4,6 +4,7 @@ goes on, both in Chrome. What is pressed on the one is seen on the other."""
 import time
 from collections.abc import Callable
 
+from probes.brand import word
 from probes.chain import Chain
 from probes.laptop import Chrome, Laptop
 from probes.test_music import PARTIES
@@ -101,15 +102,15 @@ def test_probe_MX_12_every_button_is_seen_on_the_screen(
     if the show is begun. The look outlives ``app`` and the page of the screen."""
     party, queue = evening(chain, owner, range(20, 26))
     phone = telephone(running, "phone", owner, party)
-    assert "не подключён" in phone.text(at("remote-screen"))
+    assert phone.text(at("remote-screen")) == word("remote_none")
     assert off(phone, "rehearse")
     hall = Laptop(running, "stage", None, picture=True)
     hall.go(link(owner, party))
     until(lambda: hall.ask("sees", selector=START) is True, 120)
-    until(lambda: "Экран открыт" in phone.text(at("remote-screen")), 10)
+    until(lambda: phone.text(at("remote-screen")) == word("remote_open"), 10)
     assert off(phone, "rehearse")
     begins(hall, queue)
-    until(lambda: "Экран подключён" in phone.text(at("remote-screen")), 10)
+    until(lambda: phone.text(at("remote-screen")) == word("remote_on"), 10)
     until(lambda: phone.text(at("now-title")) == words(hall, ".screen-current"), 10)
     until(lambda: phone.text(at("now-time")) not in ("", "0:00"), 15)
 
@@ -132,30 +133,30 @@ def test_probe_MX_12_every_button_is_seen_on_the_screen(
             break
     assert words(hall, ".screen-next") != was
     coming = words(phone, f"{at('next')} .title")
-    assert words(hall, ".screen-next") == f"Дальше: {coming}"
+    assert words(hall, ".screen-next") == f"{word('screen_next')}: {coming}"
 
     # the look and the light
     assert warmth(hall) < 15
-    phone.press(choice("looks", "Золото"))
+    phone.press(choice("looks", word("look_golden")))
     until(lambda: is_golden(hall), DRAWN_S)
     time.sleep(3)  # one look goes over into the other
     lit = min(sum(colours(hall)) for _ in range(5))
-    phone.press(choice("lights", "Спокойный"))
+    phone.press(choice("lights", word("light_off")))
     until(lambda: max(sum(colours(hall)) for _ in range(5)) < lit - 5, DRAWN_S)
 
     # the rehearsal: asked about once more, and one for however many presses
     phone.press(at("rehearse"))
     phone.press(at("rehearse-yes"))
-    until(lambda: "идёт на экране." in phone.text(at("rehearse-said")), SEEN_S)
+    until(lambda: phone.text(at("rehearse-said")) == word("rehearse_on"), SEEN_S)
     assert off(phone, "rehearse")
     # and on the screen it is the scene itself: the count, the year, and the music again
     until(lambda: hall.ask("sees", selector=".mn-digit") is True, 30)
     until(lambda: hall.ask("sees", selector=".mn-greet") is True, 30)
-    assert "Экран подключён" in phone.text(at("remote-screen"))
+    assert phone.text(at("remote-screen")) == word("remote_on")
     until(lambda: hall.ask("sees", selector=".mn") is False, 60)
     stood = words(hall, ".screen-clock")
     until(lambda: words(hall, ".screen-clock") != stood, 20)
-    assert "идёт на экране." in phone.text(at("rehearse-said"))
+    assert phone.text(at("rehearse-said")) == word("rehearse_on")
 
     # everything begins anew, and looks as it did
     chain.restart_app()
@@ -165,7 +166,7 @@ def test_probe_MX_12_every_button_is_seen_on_the_screen(
     until(lambda: words(hall, ".screen-clock")[:4] not in ("0:00", ""), 60)
     until(lambda: is_golden(hall), DRAWN_S)
     # an old scene does not begin after a restart: the remote knows of none
-    until(lambda: phone.text(at("rehearse-said")).startswith("Экран сыграет"), 15)
+    until(lambda: phone.text(at("rehearse-said")) == word("rehearse_hint"), 15)
     for each in (phone, hall):
         assert "uncaught" not in each.said()
         each.ask("close")
@@ -185,7 +186,7 @@ def test_probe_MX_12_a_command_to_a_screen_with_no_network(
     first = queue.playing()
     hall.ask("offline", yes=True)
     tabs[0].press(at("skip"))
-    until(lambda: "Переключаем" in tabs[0].text(at("skip")), 10)
+    until(lambda: tabs[0].text(at("skip")).strip() == word("remote_skipping"), 10)
     # what the button sends, as a network that repeats and as a tab that is old
     code = SKIP.format(url=f"{PARTIES}/{party}/remote/skip", play=first)
     said = [tab.ask("run", code=code) for tab in tabs for _ in range(2)]

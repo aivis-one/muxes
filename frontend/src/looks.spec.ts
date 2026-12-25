@@ -5,7 +5,7 @@ import { LIGHTS, LOOKS } from './remote'
 import { SKINS as wearing } from './screen/show/skins/index.js'
 // @ts-expect-error -- as above
 import { PROGRAMMES } from './screen/show/skins/lights.js'
-import { BUILT_IN } from './texts'
+import { KEYS } from './texts'
 
 const SKINS = wearing as Record<string, { flies: string; scene: string }>
 
@@ -29,10 +29,8 @@ describe('test_probe_MX_12 the names of the looks and of the lights', () => {
   it('have a word each on the remote', () => {
     expect(LOOKS.map(([name]) => name)).toEqual(Object.keys(server.looks))
     expect(LIGHTS.map(([name]) => name)).toEqual(server.lights)
-    for (const texts of Object.values(BUILT_IN)) {
-      const words = [...LOOKS, ...LIGHTS].map(([, key]) => texts[key])
-      expect(new Set(words).size).toBe(7)
-      expect(words.every((each) => each !== '')).toBe(true)
-    }
+    const words = [...LOOKS, ...LIGHTS].map(([, key]) => key)
+    expect(new Set(words).size).toBe(7)
+    expect(KEYS).toEqual(expect.arrayContaining(words))
   })
 })

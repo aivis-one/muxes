@@ -273,7 +273,7 @@ describe('a file', () => {
       each.get('bdi').text(),
       each.get('[data-test="said"]').text(),
     ])
-  const HELD = 'Ждёт: разом загружаются 8 файлов'
+  const HELD = 'file_at_once'
 
   const pass = async (ms: number) => {
     await vi.advanceTimersByTimeAsync(ms)
@@ -291,7 +291,7 @@ describe('a file', () => {
     expect(said()).toEqual([
       ['a', HELD],
       ['b', HELD],
-      ['c', 'Ждёт очереди'],
+      ['c', 'file_waiting'],
     ])
     expect(stand.has('again')).toBe(false)
     const asked = stand.calls(TAKE)
@@ -341,7 +341,7 @@ describe('a file', () => {
     await choose('b')
     expect(said()[1]).toEqual(['b', HELD])
     await over(says({ error: { class: 'conflict', message: 'x' } }, 409))
-    const OVER = 'Вечеринка кончилась, добавить музыку нельзя.'
+    const OVER = 'file_over'
     expect(said()).toEqual([
       ['a', OVER],
       ['b', OVER],
@@ -355,9 +355,7 @@ describe('a file', () => {
     stand.answers[TAKE] = faulty({ file: 'no_disk' })
     await stand.open(AT)
     await choose('a')
-    expect(said()).toEqual([
-      ['a', 'На сервере кончается место, новые файлы пока не принимаются. Попробуйте позже.'],
-    ])
+    expect(said()).toEqual([['a', 'file_no_disk']])
     stand.answers[TAKE] = placed
     await stand.press('again')
     await rest()
@@ -369,8 +367,8 @@ describe('a file', () => {
     stand.answers[MUSIC] = says(music([track('1', { ...waits, late: true }), track('2', waits)]))
     await stand.open(AT)
     expect(stand.page?.findAll('[data-test="waits"]').map((each) => each.text())).toEqual([
-      'Готовим дольше обычного. Можно удалить трек и загрузить его ещё раз.',
-      'Готовим…',
+      'track_late',
+      'track_waiting',
     ])
     stand.answers[MUSIC] = says(music([{ ...track('1'), late: undefined as never }]))
     await stand.open(AT)

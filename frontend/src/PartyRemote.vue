@@ -56,6 +56,13 @@ const screen = computed(() => {
   const words = { none: 'remote_none', open: 'remote_open', on: 'remote_on' } as const
   return props.texts[words[remote.value?.screen ?? 'none']]
 })
+const skipText = computed(() => {
+  const { texts } = props
+  if (!remote.value?.skipping) {
+    return texts.remote_skip
+  }
+  return remote.value.scene ? texts.remote_after_scene : texts.remote_skipping
+})
 // One track alone goes on from its beginning.
 const alone = computed(() => {
   const { playing, next } = remote.value ?? { playing: null, next: [] }
@@ -235,7 +242,7 @@ onBeforeUnmount(() => {
         data-test="skip"
         @click="skip"
       >
-        {{ remote.skipping ? texts.remote_skipping : texts.remote_skip }}
+        {{ skipText }}
       </button>
       <p v-if="alone" class="hint" data-test="alone">{{ texts.remote_alone }}</p>
       <p v-if="word" role="status" data-test="word">{{ texts[word] }}</p>

@@ -121,6 +121,7 @@ def test_the_remote_of_a_new_party(owner: Browser, screen: dict[str, object]) ->
         "light": "show",
         "rehearsal": None,
         "midnight": False,
+        "scene": False,
     }
 
 
@@ -370,6 +371,7 @@ def test_the_screen_is_known_by_its_stream(owner: Browser, migrated_db: str) -> 
         crowd.clock = lambda silent=silent: since + silent
         now = seen(owner, party)
         assert (now["screen"], now["rehearsal"]) == ("on", "on"), silent
+        assert now["scene"] is True
     crowd.leave(plays)
     assert seen(owner, party)["screen"] == "open"
     crowd.leave(looks)
@@ -411,6 +413,28 @@ def test_near_the_true_midnight_nothing_is_rehearsed(
     said, now = give(owner, party, "rehearse", id=str(uuid4()))
     assert said == word
     assert now["rehearsal"] == ("waiting" if word == "done" else None)
+
+
+@pytest.mark.parametrize(
+    ("ahead", "scene"),
+    [(16, False), (14, True), (0, True), (-74, True), (-76, False), (None, False)],
+)
+def test_what_is_asked_waits_for_the_end_of_the_scene(
+    owner: Browser,
+    migrated_db: str,
+    screen: dict[str, object],
+    ahead: int | None,
+    scene: bool,
+) -> None:
+    """From 15 seconds before the true midnight to 75 after; with no screen that plays
+    there is no scene."""
+    party = make(owner)
+    good(migrated_db, number(party), 2)
+    at = None if ahead is None else datetime.now(UTC) + timedelta(seconds=ahead)
+    screen["midnight"] = None if at is None else Midnight(at, 2027)
+    assert seen(owner, party)["scene"] is scene
+    screen["is"] = Screen.OPEN
+    assert seen(owner, party)["scene"] is False
 
 
 # -- who may -----------------------------------------------------------------------

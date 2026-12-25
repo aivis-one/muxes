@@ -12,7 +12,7 @@ import tracks from './PartyMusic.vue?raw'
 import party from './PartyPage.vue?raw'
 import page from '../index.html?raw'
 import { createPageRouter } from './router'
-import { BUILT_IN, type Texts } from './texts'
+import { RU } from './standin'
 
 const CONFIG = { apiOrigin: 'https://api.example.com', languages: ['ru'], defaultLanguage: 'ru' }
 
@@ -31,27 +31,26 @@ const LITERAL = /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(|url\(/
 
 describe('App', () => {
   it('says it is not configured, and asks nobody anything', () => {
-    const wrapper = mount(App, { props: { config: null } })
-    expect(wrapper.get('[data-test="config-error"]').text()).toBe(BUILT_IN.ru?.config_error)
+    const wrapper = mount(App, { props: { config: null, texts: RU } })
+    expect(wrapper.get('[data-test="config-error"]').text()).toBe('config_error')
     expect(wrapper.get('[data-test="config-error"]').attributes('role')).toBe('alert')
     expect(wrapper.findComponent(HomePage).exists()).toBe(false)
     expect(fetch).not.toHaveBeenCalled()
   })
 
   it('gives its one page the address of the API and the texts it is given', () => {
-    const texts = { ...(BUILT_IN.ru as Texts), title: 'Garden Party', loading: 'Wait.' }
+    const texts = { ...RU, title: 'Garden Party', loading: 'Wait.' }
     const plugins = [createPageRouter(createMemoryHistory())]
     const given = mount(App, { props: { config: CONFIG, texts }, global: { plugins } })
     expect(given.get('[data-test="title"]').text()).toBe('Garden Party')
     expect(given.get('[data-test="loading"]').text()).toBe('Wait.')
     expect(given.find('[data-test="config-error"]').exists()).toBe(false)
     expect(given.getComponent(HomePage).props('apiOrigin')).toBe('https://api.example.com')
-    const builtIn = mount(App, { props: { config: null } })
-    expect(builtIn.get('[data-test="title"]').text()).toBe(BUILT_IN.ru?.title)
   })
 
-  it('has the built-in title in the tab until the texts are known', () => {
-    expect(page).toContain(`<title>${BUILT_IN.ru?.title}</title>`)
+  // Changed by MX-20: there was a title of the page's own.
+  it('has no word in the tab until the texts are known', () => {
+    expect(page).toContain('<title>…</title>')
     expect(page).toContain('<html lang="ru">')
   })
 

@@ -37,7 +37,7 @@ describe('test_probe_MX_5_the_cabinet_and_its_door', () => {
       expect(door.get('[data-test="sign-in"]').attributes('href')).toBe(
         `${API}/auth/telegram/start`,
       )
-      expect(stand.sees('sign-in')).toBe('Войти через Telegram')
+      expect(stand.sees('sign-in')).toBe('sign_in')
       expect(door.get('[data-test="door"]').text()).toContain(RU.sign_in_lead)
       expect(stand.asked.map(([call]) => call)).toEqual([ME])
       stand.asked = []
@@ -47,7 +47,7 @@ describe('test_probe_MX_5_the_cabinet_and_its_door', () => {
   it('has the name, the way out and no parties', async () => {
     stand.answers[ME] = person('Анна')
     const cabinet = await open()
-    expect(stand.sees('cabinet')).toBe('АннаВыйтиВечеринок пока нетСоздать вечеринку')
+    expect(stand.sees('cabinet')).toBe('Аннаsign_outno_partiesnew_party')
     expect(cabinet.find('[data-test="door"]').exists()).toBe(false)
   })
 
@@ -80,7 +80,7 @@ describe('the name', () => {
     async (name) => {
       stand.answers[ME] = person(name)
       const cabinet = await open()
-      expect(cabinet.get('[data-test="name"] bdi').element.textContent).toBe(name ?? 'Ваш кабинет')
+      expect(cabinet.get('[data-test="name"] bdi').element.textContent).toBe(name ?? 'cabinet')
       expect(cabinet.find('img').exists()).toBe(false)
     },
   )
@@ -88,13 +88,13 @@ describe('the name', () => {
 
 describe('a sign-in that ended with none', () => {
   it.each([
-    ['again', 'Вход не завершён. Нажмите кнопку ещё раз.'],
-    ['cancelled', 'Вы отменили вход. Можно попробовать снова.'],
-    ['later', 'Сейчас войти не получается. Попробуйте через минуту.'],
-    ['broken', 'Вход не работает, и это наша ошибка. Попробуйте позже.'],
-    ['of-a-newer-api', 'Вход не работает, и это наша ошибка. Попробуйте позже.'],
-    ['', 'Вход не работает, и это наша ошибка. Попробуйте позже.'],
-    ['toString', 'Вход не работает, и это наша ошибка. Попробуйте позже.'],
+    ['again', 'sign_in_again'],
+    ['cancelled', 'sign_in_cancelled'],
+    ['later', 'sign_in_later'],
+    ['broken', 'sign_in_broken'],
+    ['of-a-newer-api', 'sign_in_broken'],
+    ['', 'sign_in_broken'],
+    ['toString', 'sign_in_broken'],
   ])('is a sentence and the button again: %s', async (word, sentence) => {
     const door = await open(`/#login=${word}`)
     expect(stand.sees('refusal')).toBe(sentence)
@@ -136,7 +136,7 @@ describe('the way out', () => {
     const cabinet = await open()
     await cabinet.get('[data-test="sign-out"]').trigger('click')
     await settled()
-    expect(stand.sees('stayed')).toBe('Не получилось выйти. Попробуйте ещё раз.')
+    expect(stand.sees('stayed')).toBe('sign_out_failed')
     expect(stand.sees('name')).toBe('Анна')
     let second: (given: Response) => void = () => {}
     stand.answers[LOGOUT] = () => new Promise((resolve) => (second = resolve))

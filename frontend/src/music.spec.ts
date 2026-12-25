@@ -91,7 +91,7 @@ const press = async (name: string, at = 0) => {
 describe('the files on their way', () => {
   it('goes from the page to the list', async () => {
     await stand.open(AT)
-    expect(stand.sees('no-tracks')).toBe('Музыки пока нет')
+    expect(stand.sees('no-tracks')).toBe('no_tracks')
     await choose(file('a.mp3', 'abc'))
     expect(stand.sent(TAKE)).toEqual([
       {
@@ -105,11 +105,11 @@ describe('the files on their way', () => {
     expect(sent.withCredentials).toBe(true)
     expect(sent.headers).toEqual({ 'Content-Type': 'application/octet-stream' })
     expect((sent.body as File).name).toBe('a.mp3') // the file itself, no form
-    expect(uploads()).toEqual([['a.mp3', 'Загружаем']])
+    expect(uploads()).toEqual([['a.mp3', 'file_sending']])
     await sent.gone(0.25)
     expect((stand.page?.get('progress').element as HTMLProgressElement).value).toBe(0.25)
     await sent.gone(1)
-    expect(uploads()).toEqual([['a.mp3', 'Сохраняем']])
+    expect(uploads()).toEqual([['a.mp3', 'file_saving']])
     await sent.back(200, track('1', { title: 'Песня', artist: 'Группа', seconds: 185.4 }))
     expect(uploads()).toEqual([])
     expect([titles(), stand.sees('artist'), stand.sees('length')]).toEqual([
@@ -123,10 +123,10 @@ describe('the files on their way', () => {
     await stand.open(AT)
     await choose(file('a'), file('b'), file('c'), file('d'))
     expect(uploads().map(([, said]) => said)).toEqual([
-      'Загружаем',
-      'Загружаем',
-      'Ждёт очереди',
-      'Ждёт очереди',
+      'file_sending',
+      'file_sending',
+      'file_waiting',
+      'file_waiting',
     ])
     expect([Sent.all.length, stand.calls(TAKE)]).toEqual([2, 2])
     await Sent.all[1]?.back(200, track('b'))
@@ -152,16 +152,16 @@ describe('the files on their way', () => {
 
 describe('a file refused', () => {
   it.each([
-    ['empty', 'Файл пустой.', false],
-    ['too_big', 'Файл больше 50 МБ.', false],
-    ['not_music', 'Это не музыка. Подойдут MP3, M4A, AAC, FLAC, WAV, OGG и OPUS.', false],
+    ['empty', 'file_empty', false],
+    ['too_big', 'file_too_big', false],
+    ['not_music', 'file_not_music', false],
     ['alac', RU.file_alac, false],
-    ['twice', 'Этот трек уже есть на вечеринке.', false],
+    ['twice', 'file_twice', false],
     ['too_many', RU.file_too_many, false],
     ['no_room', RU.file_no_room, false],
-    ['broken', 'Файл дошёл не целиком. Попробуйте ещё раз.', true],
-    ['of_a_newer_api', 'Этот файл не подошёл.', false],
-    ['constructor', 'Этот файл не подошёл.', false],
+    ['broken', 'file_broken', true],
+    ['of_a_newer_api', 'file_wrong', false],
+    ['constructor', 'file_wrong', false],
   ])('says why, and the others go on: %s', async (word, sentence, again) => {
     await stand.open(AT)
     stand.answers[TAKE] = says(refusal(word), 422)
@@ -173,7 +173,7 @@ describe('a file refused', () => {
     expect(uploads()).toEqual([
       ['a', sentence],
       ['b', sentence],
-      ['c', 'Загружаем'],
+      ['c', 'file_sending'],
     ])
     expect(stand.page?.findAll('[data-test="again"]').length).toBe(again ? 2 : 0)
     await Sent.all[1]?.back(200, track('c'))
@@ -193,9 +193,9 @@ describe('a file refused', () => {
     expect(uploads()).toEqual([
       ['empty', RU.file_empty],
       ['big', RU.file_too_big],
-      ['a', 'Загружаем'],
-      ['b', 'Загружаем'],
-      ['c', 'Ждёт очереди'],
+      ['a', 'file_sending'],
+      ['b', 'file_sending'],
+      ['c', 'file_waiting'],
       ['d', RU.file_too_many],
     ])
     await choose(file('e')) // those on their way have their places
@@ -206,7 +206,7 @@ describe('a file refused', () => {
   it('of just fifty megabytes goes', async () => {
     await stand.open(AT)
     await choose(big('a', 50 * 2 ** 20))
-    expect(uploads()).toEqual([['a', 'Загружаем']])
+    expect(uploads()).toEqual([['a', 'file_sending']])
   })
 
   it.each<[string, (sent: Sent) => Promise<void>]>([
@@ -222,10 +222,10 @@ describe('a file refused', () => {
     await broken(Sent.all[0] as Sent)
     expect(uploads()).toEqual([
       ['a', RU.file_failed],
-      ['b', 'Загружаем'],
+      ['b', 'file_sending'],
     ])
     await press('again')
-    expect([Sent.all.length, uploads()[0]]).toEqual([3, ['a', 'Загружаем']])
+    expect([Sent.all.length, uploads()[0]]).toEqual([3, ['a', 'file_sending']])
     expect(Sent.all[2]?.address).toBe(`${UPLOADS}/place-3`) // a place of its own
     await Sent.all[2]?.back(200, track('a'))
     expect(titles()).toEqual(['a'])
@@ -242,7 +242,7 @@ describe('a file refused', () => {
     expect([uploads(), Sent.all.length]).toEqual([[['a', RU.file_failed]], 0])
     stand.answers[TAKE] = placed
     await press('again')
-    expect(uploads()).toEqual([['a', 'Загружаем']])
+    expect(uploads()).toEqual([['a', 'file_sending']])
   })
 
   it('chosen again takes the place of its refusal', async () => {
@@ -253,7 +253,7 @@ describe('a file refused', () => {
     await choose(file('a'))
     expect(uploads()).toEqual([
       ['b', RU.file_failed],
-      ['a', 'Загружаем'],
+      ['a', 'file_sending'],
     ])
   })
 
@@ -263,8 +263,8 @@ describe('a file refused', () => {
     lost.arrayBuffer = () => Promise.reject(new DOMException('gone', 'NotFoundError'))
     await choose(lost, file('b'))
     expect(uploads()).toEqual([
-      ['a', 'Не получилось прочитать файл. Выберите его ещё раз.'],
-      ['b', 'Загружаем'],
+      ['a', 'file_unread'],
+      ['b', 'file_sending'],
     ])
   })
 })
@@ -296,8 +296,8 @@ describe('cancelled', () => {
     expect(Sent.all[0]?.aborted).toBe(true)
     expect(stand.calls(back('place-1'))).toBe(1)
     expect(uploads()).toEqual([
-      ['b', 'Загружаем'],
-      ['c', 'Загружаем'],
+      ['b', 'file_sending'],
+      ['c', 'file_sending'],
     ])
   })
 
@@ -316,7 +316,7 @@ describe('cancelled', () => {
     stand.answers[TAKE] = () => new Promise((resolve) => (answer = resolve))
     await stand.open(AT)
     await choose(file('a'))
-    expect(uploads()).toEqual([['a', 'Готовим']])
+    expect(uploads()).toEqual([['a', 'file_reading']])
     await press('drop')
     answer(await placed())
     await rest()
@@ -331,13 +331,13 @@ describe('what ends meanwhile', () => {
     await choose(file('a'))
     stand.answers[TAKE] = conflict
     await choose(file('b'), file('c'))
-    const over = 'Вечеринка кончилась, добавить музыку нельзя.'
+    const over = 'file_over'
     expect(uploads()).toEqual([
-      ['a', 'Загружаем'],
+      ['a', 'file_sending'],
       ['b', over],
       ['c', over],
     ])
-    expect([stand.sees('state'), stand.has('over')]).toEqual(['Кончилась', true])
+    expect([stand.sees('state'), stand.has('over')]).toEqual(['ended', true])
     expect(stand.has('add-music')).toBe(false)
     expect([titles(), stand.has('track-remove')]).toEqual([['1'], true])
     await Sent.all[0]?.back(200, track('a'))
@@ -440,11 +440,11 @@ describe('the music that is there', () => {
       }),
     )
     const page = await stand.open(AT)
-    expect(titles()).toEqual([TAG, 'Без названия'])
+    expect(titles()).toEqual([TAG, 'untitled'])
     expect([texts('artist'), texts('length')]).toEqual([[TAG], ['1:02:05']])
     const count = stand.sees('music-count').replace(/\s/g, ' ')
-    expect(count).toContain('Треков: 2 из 200')
-    expect(count).toContain('Занято 340 МБ из 10 ГБ на все ваши вечеринки')
+    expect(count).toContain('music_count 2 200')
+    expect(count).toContain('music_room 340 МБ 10 ГБ')
     await choose(file(TAG))
     expect(uploads()[0]?.[0]).toBe(TAG)
     expect(page.find('img').exists()).toBe(false)
@@ -455,8 +455,8 @@ describe('the music that is there', () => {
     const three = big('a', 3 * 2 ** 20)
     await choose(three)
     await Sent.all[0]?.back(200, track('a'))
-    expect(stand.sees('music-count').replace(/\s/g, ' ')).toContain('Занято 3 МБ')
-    expect(stand.sees('music-count')).toContain('Треков: 1 из 200')
+    expect(stand.sees('music-count').replace(/\s/g, ' ')).toContain('music_room 3 МБ')
+    expect(stand.sees('music-count')).toContain('music_count 1 200')
   })
 
   it('goes one by one, and the room is asked anew', async () => {
@@ -465,7 +465,7 @@ describe('the music that is there', () => {
     stand.answers[out] = noNetwork
     await stand.open(AT)
     expect(stand.page?.get('[data-test="track-remove"]').attributes('aria-label')).toBe(
-      'Удалить: 1',
+      'track_remove: 1',
     )
     await press('track-remove')
     expect(stand.sees('track-wrong')).toBe(RU.track_remove_failed)
@@ -478,7 +478,7 @@ describe('the music that is there', () => {
     stand.answers[last] = gone
     stand.answers[MUSIC] = says(music([track('3')], { used: 5 * 2 ** 20 }))
     await press('track-remove')
-    expect(stand.sees('music-count').replace(/\s/g, ' ')).toContain('Занято 5 МБ')
+    expect(stand.sees('music-count').replace(/\s/g, ' ')).toContain('music_room 5 МБ')
     stand.answers[last.replace(/2$/, '3')] = nobody
     await press('track-remove')
     expect(stand.has('door')).toBe(true)
@@ -510,7 +510,7 @@ describe('the music that is there', () => {
     stand.answers[CHANGE] = faulty({ name: 'empty' })
     await choose(file('a'))
     await stand.submit() // a form refused does not touch the files
-    expect(uploads()).toEqual([['a', 'Загружаем']])
+    expect(uploads()).toEqual([['a', 'file_sending']])
   })
 })
 
@@ -533,12 +533,12 @@ describe('the measure of a track', () => {
   it('is waited for, asked for every three seconds, and shown', async () => {
     stand.answers[MUSIC] = says(music([waiting('1'), waiting('2')]))
     await stand.open(AT)
-    expect([texts('waits'), texts('length')]).toEqual([['Готовим…', 'Готовим…'], []])
+    expect([texts('waits'), texts('length')]).toEqual([['track_waiting', 'track_waiting'], []])
     await pass(2.9)
     expect(stand.calls(MUSIC)).toBe(1)
     stand.answers[MUSIC] = says(music([track('1', { seconds: 185 }), waiting('2')]))
     await pass(0.1)
-    expect([texts('waits'), texts('length')]).toEqual([['Готовим…'], ['3:05']])
+    expect([texts('waits'), texts('length')]).toEqual([['track_waiting'], ['3:05']])
     stand.answers[MUSIC] = says(music([track('1'), track('2')]))
     await pass(3)
     expect([texts('waits'), stand.calls(MUSIC)]).toEqual([[], 3])
@@ -547,11 +547,11 @@ describe('the measure of a track', () => {
   })
 
   it.each([
-    ['unplayable', 'Не играется: файл испорчен. Удалите его и загрузите другой.'],
-    ['silent', 'В этом файле не слышно звука. Удалите его и загрузите другой.'],
-    ['short', 'Звука меньше пяти секунд. Удалите его и загрузите другой.'],
-    ['lost', 'Файл пропал. Удалите трек и загрузите его ещё раз.'],
-    ['a word of tomorrow', 'Не играется: файл испорчен. Удалите его и загрузите другой.'],
+    ['unplayable', 'track_unplayable'],
+    ['silent', 'track_silent'],
+    ['short', 'track_short'],
+    ['lost', 'track_lost'],
+    ['a word of tomorrow', 'track_unplayable'],
   ])('that is no good is named at its track: %s', async (verdict, words) => {
     stand.answers[MUSIC] = says(music([track('1', { verdict, seconds: 200 }), track('2')]))
     await stand.open(AT)
@@ -560,7 +560,7 @@ describe('the measure of a track', () => {
     expect(rows[0]?.find('[data-test="length"]').exists()).toBe(false)
     expect(rows[0]?.find('[data-test="track-remove"]').exists()).toBe(true)
     expect(rows[1]?.find('[data-test="flaw"]').exists()).toBe(false)
-    expect(stand.sees('music-count')).toContain('Треков: 2 из 200') // it takes its place
+    expect(stand.sees('music-count')).toContain('music_count 2 200') // it takes its place
   })
 
   it('is asked for while somebody looks', async () => {
@@ -624,7 +624,7 @@ describe('the measure of a track', () => {
     await choose(file('a'))
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     await Sent.all[0]?.back(200, waiting('a'))
-    expect(texts('waits')).toEqual(['Готовим…'])
+    expect(texts('waits')).toEqual(['track_waiting'])
     stand.answers[MUSIC] = says(music([track('a')]))
     await pass(3)
     expect(texts('waits')).toEqual([])
@@ -634,7 +634,7 @@ describe('the measure of a track', () => {
     vi.setSystemTime(new Date('2027-01-02T00:00:00Z'))
     await stand.open(AT)
     expect(stand.sees('kept').replace(/\s/g, ' ')).toMatch(
-      /^Музыка хранится до 8 января( 2027 г\.)?, 04:00\.$/,
+      /^music_kept 8 января( 2027 г\.)?, 04:00$/,
     )
   })
 

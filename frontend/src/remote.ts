@@ -26,6 +26,7 @@ export interface Remote {
   screen: ScreenState
   playing: Sounding | null
   skipping: boolean // asked to leave what sounds, and has not yet
+  scene: boolean // midnight is on the screen, and what is asked waits for its end
   next: Turn[]
   mix: number
   look: string
@@ -84,7 +85,7 @@ export function isRemote(raw: unknown): raw is Remote {
     (raw.playing === null || isSounding(raw.playing)) &&
     Array.isArray(raw.next) &&
     raw.next.every(isTurn) &&
-    [raw.skipping, raw.midnight].every((each) => typeof each === 'boolean') &&
+    [raw.skipping, raw.scene, raw.midnight].every((each) => typeof each === 'boolean') &&
     isNumber(raw.mix) &&
     [raw.look, raw.light].every(isText) &&
     (raw.rehearsal === null || STAGES.includes(raw.rehearsal))

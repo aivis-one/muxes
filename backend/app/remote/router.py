@@ -29,7 +29,7 @@ from app.parties.models import Party
 from app.queue import store
 from app.queue.order import Answer, Shuffle, Skip
 from app.queue.store import Item, View
-from app.remote.rehearsal import Stage
+from app.remote.rehearsal import AFTER_S, LEAD_S, Stage
 from app.remote.screen import Screen, screen_of
 from app.screens.stream import midnight_of
 
@@ -70,12 +70,14 @@ class Sounding(Turn):
 
 class Remote(BaseModel):
     """``skipping`` -- the screen is asked to leave what sounds and has not yet.
-    ``mix`` -- what a shuffle must bring. ``rehearsal`` -- how the last press fares, if
-    there was one; ``midnight`` -- the true one is near."""
+    ``scene`` -- midnight is on it, the true one or a rehearsal, and what is asked waits
+    for its end. ``mix`` -- what a shuffle must bring. ``rehearsal`` -- how the last
+    press fares, if there was one; ``midnight`` -- the true one is near."""
 
     screen: Screen
     playing: Sounding | None
     skipping: bool
+    scene: bool
     next: list[Turn]
     mix: int
     look: str
@@ -112,11 +114,21 @@ Mine = Annotated[Held, Depends(PartyWrite())]
 TheCore = Annotated[Core, Depends(get_core)]
 
 
-def _is_near(seen: Seen | Held) -> bool:
+def _is_near(
+    seen: Seen | Held, before: timedelta = BEFORE, after: timedelta = AFTER
+) -> bool:
     midnight = midnight_of(seen.party)
     if midnight is None:
         return False
-    return midnight.at - BEFORE <= seen.now < midnight.at + AFTER
+    return midnight.at - before <= seen.now < midnight.at + after
+
+
+def _in_scene(core: Core, seen: Seen | Held) -> bool:
+    if screen_of(core, seen.party) is not Screen.ON:
+        return False
+    return core.rehearsals.stage(seen.party.id) is Stage.ON or _is_near(
+        seen, timedelta(seconds=LEAD_S), timedelta(seconds=AFTER_S)
+    )
 
 
 def _turn(item: Item) -> dict[str, object]:
@@ -146,6 +158,7 @@ async def _remote(core: Core, session: AsyncSession, seen: Seen | Held) -> Remot
         screen=screen_of(core, party),
         playing=playing,
         skipping=view.skip,
+        scene=_in_scene(core, seen),
         next=[Turn.model_validate(_turn(each)) for each in view.next],
         mix=view.mix,
         look=view.look,

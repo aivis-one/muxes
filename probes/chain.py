@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID
 
+from probes.brand import brand
 from probes.docker import LABEL, ROOT, docker
 
 FRONTEND = "muxes.test"
@@ -174,6 +175,7 @@ class Chain:
         self._images = {"app": backend, "frontend": frontend}
         self._address = ("", 0)
         self._starter: Path | None = None
+        self._brand: Path | None = brand()
 
     # -- standing it up --------------------------------------------------------
 
@@ -218,11 +220,21 @@ class Chain:
         if self._starter is not None:  # as the machine binds a package
             bound = {"source": str(self._starter), "target": "/srv/starter"}
             worker["volumes"] = [{"type": "bind", "read_only": True, **bound}]
-        frontend = {
+        frontend: dict[str, object] = {
             "image": self._images["frontend"],
             "pull_policy": "never",
             "networks": own | point | joined("edge", "muxes-frontend"),
         }
+        if self._brand is not None:
+            frontend["volumes"] = [
+                {
+                    "type": "bind",
+                    "read_only": True,
+                    "source": str(self._brand / slot),
+                    "target": f"/srv/{slot}",
+                }
+                for slot in ("skin", "texts")
+            ]
         networks = {
             "point": {"name": POINT_NETWORK, "external": True},
             "edge": {"name": EDGE_NETWORK, "external": True},
@@ -292,6 +304,16 @@ class Chain:
                 return
             assert time.monotonic() < deadline, said
             time.sleep(0.5)
+
+    def mount_brand(self, at: Path | None) -> None:
+        """Another version of the brand, or none, as the machine puts it on: by a new
+        container of ``frontend``."""
+        self._brand = at
+        self._overrides()
+        self._compose(
+            PRODUCT, "up", "-d", "--no-build", "--no-deps", "--wait", "frontend"
+        )
+        self._answers()
 
     def down(self) -> None:
         """Everything the chain made, whatever of it there is."""

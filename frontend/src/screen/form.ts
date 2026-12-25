@@ -60,7 +60,7 @@ export interface Source {
   listen(to: Listener): () => void
   // Events come in order. Bringing them over a lost connection is the source's work.
   send(event: ScreenEvent): void
-  // «Начать шоу» is pressed: this screen plays now, and no other. Again it is nothing.
+  // The button that begins the show is pressed: this screen plays now, and no other. Again it is nothing.
   begin(): void
   // A fresh snapshot, now, though nothing changed: for a new link, or for its `now`.
   refresh(): void

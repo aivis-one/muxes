@@ -1,17 +1,11 @@
 <script setup lang="ts">
 import type { RuntimeConfig } from './config'
 import HomePage from './HomePage.vue'
-import { BUILT_IN, FALLBACK_LANGUAGE, type Texts } from './texts'
+import type { Texts } from './texts'
 
 // No configuration is a sentence for the person; why there is none is on the
 // console (main.ts) and never comes here.
-withDefaults(
-  defineProps<{
-    config: RuntimeConfig | null
-    texts?: Texts
-  }>(),
-  { texts: () => BUILT_IN[FALLBACK_LANGUAGE] as Texts },
-)
+defineProps<{ config: RuntimeConfig | null; texts: Texts }>()
 </script>
 
 <template>

@@ -10,6 +10,7 @@ import type { Entry, Look, Source } from './form'
 import { MidnightScene } from './midnight'
 import css from './screen.css?inline'
 import { createMc } from './mc/mc'
+import type { Phrases } from './mc/phrases'
 import { cleanName } from './show/audio/logic.js'
 import { layout } from './show/stage/layout.js'
 import { createStage, type Stage } from './show/stage/stage.js'
@@ -60,6 +61,7 @@ export function mountScreen(
   element: HTMLElement,
   source: Source,
   texts: ScreenTexts,
+  phrases: Promise<Phrases>,
 ): { unmount(): void } {
   const root = part('div', 'screen')
   const now = part('div', 'screen-now')
@@ -92,7 +94,7 @@ export function mountScreen(
     noPicture.hidden = false
   }
 
-  const mc = createMc(root, (on) => stage?.talk(on))
+  const mc = createMc(root, (on) => stage?.talk(on), phrases)
 
   const troubles: Record<Trouble, string> = {
     ended: texts.screen_ended,

@@ -38,8 +38,8 @@ installs it from `primer.yaml`.
 - `frontend/` -- the page. It reads `/config.json`, which its container renders
   from `API_BASE_URL`, `LANGUAGES` and `DEFAULT_LANGUAGE` at start; the image
   carries no instance value. Its colors, fonts and logo are CSS custom
-  properties (`src/theme.css`), its texts are `src/texts/<language>.json`:
-  these files are the product's languages, declared in `primer.yaml` -- Russian
+  properties (`src/theme.css`). It has no texts (below), only their names and the
+  languages, `src/texts.json`; `primer.yaml` declares the languages too -- Russian
   alone for now. A `/config.json` that cannot be read is a sentence for the
   person on the page; the reason is on the browser's console.
 - `frontend/src/screen/` -- the screen of a party: the flies, the stage, the sound.
@@ -47,8 +47,8 @@ installs it from `primer.yaml`.
   address `/screen` alone (below).
 - `packages` of `primer.yaml` -- the brand, `skin` and `texts`: the machine
   mounts them read-only, `frontend/nginx/package.js` checks and serves them as
-  `/skin.css` and `/texts.json`. With no brand the page keeps its neutral look
-  and its own texts. CI checks the core with the product's brand,
+  `/skin.css` and `/texts.json`. With no skin the page keeps its neutral look; with
+  no texts it says one sentence and waits for them. CI checks the core with the product's brand,
   `aivis-one/muxes-brand`, at its pinned tag. A third package, `starter`, is the music
   for those who have none: `worker` alone sees it (below).
 - `probes/` -- checks of the built images and of the way of a track through both
@@ -217,14 +217,43 @@ restarted: the sound goes on for as long as the screen has tracks, and what it h
 tell waits. A page loaded again goes on from the last second it told, after one press.
 
 The fly that leads the party speaks by itself: it announces a track, and jokes about every
-forty seconds. Its phrases are one file, `frontend/src/screen/mc/phrases.txt`, which tells
-its own form and is changed with no code; the screen chooses among them, so it speaks with
-no network too. `app` gives it only the name of a track as it may be said aloud
-(`backend/app/mc/titles.py`), and whether the New Year is in season. The phrases and the
-voice came from `aivis-one/DJMUXES@822ef83`.
+forty seconds. Its phrases are in the brand, `texts/mc/ru.txt` there, which tells its own
+form; the server reads them and the screen takes them at its start, `/phrases.json`, and
+chooses among them, so it speaks with no network too. While they have not come it is silent,
+and the show goes on. `app` gives it only the name of a track as it may be said aloud
+(`backend/app/mc/titles.py`), and whether the New Year is in season. The voice
+came from `aivis-one/DJMUXES@822ef83`.
 
 The bounds -- eight screens of a party, five words a second -- are counted in the memory
 of `app`, and are right while it is one process.
+
+## The texts
+
+**Every word a person reads is in `muxes-brand`, and none is here.** To change one is a commit
+there, a release of the brand and an update of the server; the README there says how, in
+Russian. The product has their names: `frontend/src/texts.json`, each with its placeholders.
+Of it are the type `Texts`, the check of a package in the image and that of the brand itself.
+In the specs the text of a name is the name (`standin.ts`), so no word of the brand turns them
+red. `ci/check_words.py` finds a Russian letter in the code.
+
+One sentence is the product's own (`frontend/src/unread.ts`): when nothing of the brand can be
+read there is nothing else to say it with. The page then asks again by itself, more and more
+seldom, up to a minute. A brand that is short of a text leaves the page at work, with the name
+of the text in its place: the machine only warns of such a brand. CI, here and there, refuses
+it.
+
+A new text, in this order:
+
+1. here: its name in `frontend/src/texts.json`, and the code that shows it;
+2. in the brand: the same `texts.json` in `ci/`, the text in `texts/ui/ru.json`; commit, release;
+3. here: `BRAND_TAG` and `BRAND_COMMIT` in `ci.yml`; commit.
+
+A text that is not needed any more goes the same way: the product first stops asking for it.
+`frontend/nginx/package.js` has a copy in the brand as well, and goes with it: CI compares the
+bytes of both.
+
+The probes in Chrome take the words from `MUXES_BRAND`, the directory of the brand:
+`python ci/clone_packages.py <dir>` prints it.
 
 ## How the evening is led
 

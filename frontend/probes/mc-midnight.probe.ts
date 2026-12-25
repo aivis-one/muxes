@@ -1,17 +1,16 @@
 // The fly at midnight, on the built screen: before the scene, in it, after it, and in a
 // rehearsal; and how loud all of it is together.
 
-import { readFileSync, writeFileSync } from 'node:fs'
+import { writeFileSync } from 'node:fs'
 import { afterEach, describe, expect, it } from 'vitest'
-import { readPhrases } from '../src/screen/mc/phrases'
-import { Bench, type Options } from './bench'
+import { Bench, phrases, type Options } from './bench'
 import { noise, tone, wav } from './tones'
 
 let bench: Bench
 afterEach(() => bench?.close())
 
 const VIRTUAL: Options = { webgl: false, seed: 5 }
-const { all } = readPhrases(readFileSync('src/screen/mc/phrases.txt', 'utf-8'))
+const { all } = phrases
 
 function sectionOf(text: string): string {
   const shape = (line: string): string =>

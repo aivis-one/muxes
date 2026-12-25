@@ -2,10 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Heard } from '../evening'
 import { GAP_S, Host, secondsOf, sectionAt, type Memory, type Moment } from './host'
 import { recall, keep } from './memory'
-import { readPhrases } from './phrases'
-import file from './phrases.txt?raw'
+import { PHRASES as phrases, readPhrases } from './standin'
 
-const phrases = readPhrases(file)
 const TICK_S = 0.16
 
 // Chance that is the same every time.

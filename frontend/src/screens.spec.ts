@@ -81,7 +81,6 @@ describe('the screen in the cabinet', () => {
   it('asks before the links are taken back, and says that the music stops', async () => {
     await stand.press('screen-back')
     expect(stand.sees('screen-asking')).toContain(RU.screen_take_back_ask)
-    expect(RU.screen_take_back_ask).toContain('остановится')
     await stand.press('screen-back-no')
     expect([stand.calls(BACK), stand.has('screen-asking')]).toEqual([0, false])
     await stand.press('screen-back')

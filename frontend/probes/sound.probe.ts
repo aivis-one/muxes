@@ -1,6 +1,6 @@
 import { writeFileSync } from 'node:fs'
 import { afterEach, describe, expect, it } from 'vitest'
-import { Bench } from './bench'
+import { Bench, texts } from './bench'
 import { db, faults, tenthsOf, type Part } from './loudness'
 import { noise, wav } from './tones'
 
@@ -105,7 +105,7 @@ describe('the sound that comes out', () => {
     await bench.until({ type: 'started', play: a.play })
     await bench.tell([b, c, d])
     await bench.until({ type: 'finished', play: c.play })
-    expect(await bench.text('status')).toBe('Нет связи. Пробуем снова…')
+    expect(await bench.text('status')).toBe(texts.screen_network)
     expect(await bench.story()).toEqual([
       `started ${a.play}`,
       `failed ${d.play} network`,

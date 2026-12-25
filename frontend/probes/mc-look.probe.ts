@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { build, type Rollup } from 'vite'
 import type { Bubble } from '../src/screen/mc/bubble'
 import type { Rect } from '../src/screen/show/stage/layout.js'
-import { Bench, CHROME } from './bench'
+import { Bench, CHROME, phrases } from './bench'
 
 const SIZES = [
   [1280, 720],
@@ -30,7 +30,6 @@ declare global {
     parts: {
       createBubble(root: HTMLElement): Bubble
       layout(w: number, h: number): { u: number; now: Rect; bubble: Rect }
-      lines: string[]
       css: string
     }
   }
@@ -38,11 +37,9 @@ declare global {
 
 const ENTRY = `
 import css from '/src/screen/screen.css?inline'
-import text from '/src/screen/mc/phrases.txt?raw'
 import { createBubble } from '/src/screen/mc/bubble'
-import { readPhrases } from '/src/screen/mc/phrases'
 import { layout } from '/src/screen/show/stage/layout.js'
-window.parts = { createBubble, layout, css, lines: readPhrases(text).all.map(({ line }) => line) }`
+window.parts = { createBubble, layout, css }`
 
 async function parts(): Promise<string> {
   const made = (await build({
@@ -72,12 +69,13 @@ describe('the bubble', () => {
   it('test_probe_MX_14_the_bubble_has_room_for_all', async () => {
     browser = await chromium.launch({ executablePath: CHROME })
     const script = await parts()
+    const given = { names: NAMES, lines: phrases.all.map(({ line }) => line) }
     for (const [width, height] of SIZES) {
       const page = await browser.newPage({ viewport: { width, height } })
       await page.setContent('<!doctype html><body><div class="screen"></div>')
       await page.addScriptTag({ content: script })
-      const found = await page.evaluate((names) => {
-        const { createBubble, layout, lines, css } = window.parts
+      const found = await page.evaluate(({ names, lines }) => {
+        const { createBubble, layout, css } = window.parts
         const root = document.querySelector('.screen') as HTMLElement
         root.append(Object.assign(document.createElement('style'), { textContent: css }))
         const { u, bubble: at, now } = layout(innerWidth, innerHeight)
@@ -109,7 +107,7 @@ describe('the bubble', () => {
           }
         }
         return { bad, least, u, count: lines.length }
-      }, NAMES)
+      }, given)
       console.log(`${width}x${height}: the least letters ${found.least}px, u ${found.u.toFixed(1)}`)
       expect(found.count).toBeGreaterThan(200)
       expect(found.bad).toEqual([])

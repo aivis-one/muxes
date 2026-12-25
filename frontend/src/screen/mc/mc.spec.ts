@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Evening, Heard } from '../evening'
 import type { MidnightScene } from '../midnight'
 import { createMc } from './mc'
+import type { Phrases } from './phrases'
+import { PHRASES } from './standin'
 
 const sounds = vi.hoisted(() => ({ calls: [] as string[] }))
 vi.mock('../show/mc/voices.js', () => ({
@@ -27,18 +29,25 @@ describe('the fly', () => {
   let look: () => void
   let midnight: { running: boolean; hour: { midnight: number | null; at: number } }
 
-  beforeEach(() => {
+  let come: (phrases: Phrases) => void
+
+  beforeEach(async () => {
     sessionStorage.clear()
     sounds.calls = []
     told = []
     root = document.createElement('div')
-    const mc = createMc(root, (on) => told.push(on))
+    const mc = createMc(root, (on) => told.push(on), new Promise((done) => (come = done)))
     mc.arrange({ x: 1, y: 2, w: 300, h: 200 }, 7)
     const season = { winter: false, half: 0 }
     midnight = { running: false, hour: { midnight: null, at: 0 } }
     look = () =>
       mc.look({ way, season, heard } as unknown as Evening, midnight as unknown as MidnightScene)
     heard = { play: 'a', said: '<img src=x onerror=alert(1)>', second: 0, next: null }
+    // Till the phrases are there she is silent, and the show goes on.
+    look()
+    expect([bubble().hidden, told, sounds.calls]).toEqual([true, [], []])
+    come(PHRASES)
+    await Promise.resolve()
   })
 
   const bubble = () => root.querySelector('.screen-bubble') as HTMLElement

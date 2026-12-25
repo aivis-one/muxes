@@ -7,8 +7,7 @@ import { createBubble } from './bubble'
 import { createBuzz } from './buzz'
 import { Host } from './host'
 import { keep, recall } from './memory'
-import { readPhrases } from './phrases'
-import phrases from './phrases.txt?raw'
+import type { Phrases } from './phrases'
 
 export interface Mc {
   look(evening: Evening, midnight: MidnightScene): void
@@ -16,14 +15,17 @@ export interface Mc {
   close(): void
 }
 
-export function createMc(root: HTMLElement, talk: (on: boolean) => void): Mc {
+// Till `phrases` come she is silent.
+export function createMc(
+  root: HTMLElement,
+  talk: (on: boolean) => void,
+  phrases: Promise<Phrases>,
+): Mc {
   const bubble = createBubble(root)
   const buzz = createBuzz()
-  const host = new Host({
-    phrases: readPhrases(phrases),
-    memory: recall(),
-    keep,
-    random: Math.random,
+  let host: Host | null = null
+  void phrases.then((phrases) => {
+    host = new Host({ phrases, memory: recall(), keep, random: Math.random })
   })
   function hush(): void {
     bubble.hush()
@@ -33,7 +35,7 @@ export function createMc(root: HTMLElement, talk: (on: boolean) => void): Mc {
   return {
     look(evening, midnight) {
       const { way } = evening
-      const line = host.look(performance.now() / 1000, {
+      const line = host?.look(performance.now() / 1000, {
         ...evening.season,
         ...midnight.hour,
         quiet: midnight.running,

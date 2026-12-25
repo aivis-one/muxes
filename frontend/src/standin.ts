@@ -9,10 +9,18 @@ import type { Music, Track } from './music'
 import type { Party } from './parties'
 import type { Remote, Turn } from './remote'
 import { createPageRouter } from './router'
-import { BUILT_IN, type Texts } from './texts'
+import names from './texts.json'
+import type { Texts } from './texts'
 
 export const API = 'https://api.example.com'
-export const RU = BUILT_IN.ru as Texts
+// The words are the brand's, and the specs do not know them: the text of a name is the name
+// itself, with its placeholders: "music_count {count} {most}".
+export const RU = Object.fromEntries(
+  Object.entries<string[]>(names.keys).map(([name, holes]) => [
+    name,
+    [name, ...holes.map((hole) => `{${hole}}`)].join(' '),
+  ]),
+) as Texts
 export const ME = `GET ${API}/api/v1/me`
 export const LOGOUT = `POST ${API}/auth/logout`
 export const LIST = `GET ${API}/api/v1/parties`
@@ -82,6 +90,7 @@ export const remote = (given: Partial<Remote> = {}): Remote => ({
   screen: 'on',
   playing: null,
   skipping: false,
+  scene: false,
   next: [],
   mix: 0,
   look: 'new-year',

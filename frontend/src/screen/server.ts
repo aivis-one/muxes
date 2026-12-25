@@ -10,7 +10,7 @@
 // later in it, or in the next one, was read later: neither a restart of the server nor its
 // clock has a say.
 //
-// THE STAGE. Until «Начать шоу» is pressed the screen looks and brings the tracks, and what
+// THE STAGE. Until the show is begun the screen looks and brings the tracks, and what
 // it has to tell is kept: a track that does not play is told of once. The press takes the
 // stage, naming the number the page saw, and then all that was kept goes, in its order.
 //

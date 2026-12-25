@@ -1,12 +1,16 @@
 // The instance's packages of the frontend: skin and texts (contract 3
-// rule 10, apply: runtime).
+// rule 10, apply: runtime). The brand has a copy of this file, byte for byte,
+// and checks itself with it (ci/ of its repository).
 //
 // One module, three uses:
 // - nginx (njs, js_import) serves /skin.css -- the skin's W3C DTCG tokens as
 //   CSS custom properties -- and /texts.json -- the texts of the page by
 //   language -- from the packages the machine mounts read-only at /srv/skin
-//   and /srv/texts. No package mounted: an empty skin.css and {} -- the page
-//   keeps its built-in theme and texts. A package is checked once: its answer
+//   and /srv/texts. No skin mounted: an empty skin.css -- the page keeps its
+//   built-in theme. No texts mounted: a 500, for the page has none of its own.
+//   /phrases.json has the lines of the fly that leads the party, of the same
+//   package: neither spoils the other.
+//   A package is checked once: its answer
 //   is kept in the shared dictionary ``primer`` (js_shared_dict_zone,
 //   nginx/default.conf.template) by the package's root (inode, mtime). A
 //   package changes only with a new container -- the machine mounts each
@@ -21,20 +25,27 @@
 //   for..of, spread, destructuring, default parameters, classes or regex
 //   flag u.
 //
-// The product's languages are the files of its built-in texts
-// (src/texts/<language>.json of the frontend, in the image at BUILT_IN_DIR): a
-// texts package overrides strings of those languages and brings no other
-// (protocol 5.2.2).
+// Which texts there must be is in one file, RULES in the image:
+// {"languages": [<code>], "keys": {<key>: [<placeholder>]}}. validate-texts
+// refuses a package that is short of a text, and names each; a text the product
+// does not know yet is no problem, for a brand goes out before the product. The
+// form of the phrases, mc/<language>.txt, is told in the file itself.
 //
-// What a package is (contract "1.0") is in the README of muxes-brand.
+// The machine only warns of a package that is refused, and mounts it all the
+// same. So what is served is as much as can be read: a text that is missing is
+// missing, the rest is there, and the log has every problem. A 500 is only for a
+// package of which nothing can be read.
+//
+// What a package is, is in the README of the brand.
 
 import fs from 'fs'
 
 const SKIN_DIR = '/srv/skin'
 const TEXTS_DIR = '/srv/texts'
-const BUILT_IN_DIR = '/usr/local/lib/primer/texts'
+const RULES = '/usr/local/lib/primer/texts.json'
 const MANIFEST = 'primer-package.yaml'
-const CONTRACT_MAJOR = 1
+const SKIN_MAJOR = 1
+const TEXTS_MAJOR = 2
 // Files and directories of a package, at most: a check reads each, so a
 // package of many files would hold a worker of nginx. The published packages
 // have under ten; a set of a few hundred icons still fits.
@@ -45,7 +56,8 @@ const TOKEN_FILE = /^tokens\/[a-z0-9-]+\.tokens\.json$/
 const ASSET_FILE = /^assets\/(icons\/)?[a-z0-9-]+\.(svg|png)$/
 const SKIN_FILES = COMMON_FILES.concat([TOKEN_FILE, ASSET_FILE])
 const LANGUAGE_FILE = /^ui\/([^/]+)\.json$/
-const TEXTS_FILES = COMMON_FILES.concat([LANGUAGE_FILE])
+const PHRASES_FILE = /^mc\/([^/]+)\.txt$/
+const TEXTS_FILES = COMMON_FILES.concat([LANGUAGE_FILE, PHRASES_FILE])
 
 const REQUIRED_TOKENS = {
   'color.brand.primary': 'color',
@@ -104,6 +116,25 @@ const SVG_FORBIDDEN = [
   [/href\s*=\s*["']?\s*[^#"'\s]/i, 'a link out of the file'],
 ]
 const TEXT_KEY = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$/
+// A note for whoever writes the texts: JSON has no comments.
+const NOTE_KEY = /^\/\//
+const PLACEHOLDER = /\{[^{}]*\}/g
+// The sections of the phrases, and what may stand in one: the track that sounds, the next.
+const SECTIONS = {
+  track: ['{track}'],
+  between: ['{track}', '{next}'],
+  near: ['{track}', '{next}'],
+  after: ['{track}', '{next}'],
+}
+const MARKS = ['bold', 'winter', 'drink', 'spare']
+const PHRASE_MAX_CHARS = 120
+// So many of them a name may take.
+const NAME_MAX_CHARS = 50
+// The signs that show nothing: of control, of direction, of no width.
+const UNSEEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u2064\ufeff]/
+const LETTER = /[A-Za-z\u00c0-\u024f\u0370-\u052f]/
+// A string of a JSON text, and whether it is a key.
+const JSON_STRING = /"((?:[^"\\]|\\.)*)"\s*(:?)/g
 const MARKUP = /<[A-Za-z/!?]/
 const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f]/
 
@@ -172,8 +203,9 @@ function packageFiles(dir, allowed, problems) {
   return files
 }
 
-// primer-package.yaml in block form: "schema: 1" and "contract: "X.Y"".
-function checkManifest(dir, files, problems) {
+// primer-package.yaml in block form: "schema: 1" and "contract: "X.Y"", X being
+// ``major``.
+function checkManifest(dir, files, major, problems) {
   if (files.indexOf(MANIFEST) < 0) {
     report(problems, MANIFEST, '', 'missing')
     return
@@ -199,18 +231,19 @@ function checkManifest(dir, files, problems) {
   const contract = /^(["']?)([0-9]+)\.([0-9]+)\1$/.exec(found.contract || '')
   if (contract === null) {
     report(problems, MANIFEST, 'contract', `must be "X.Y", found ${found.contract}`)
-  } else if (Number(contract[2]) !== CONTRACT_MAJOR) {
-    report(problems, MANIFEST, 'contract', `${contract[2]}.x: this frontend reads 1.x`)
+  } else if (Number(contract[2]) !== major) {
+    report(problems, MANIFEST, 'contract', `${contract[2]}.x: this frontend reads ${major}.x`)
   }
 }
 
-// KNOWN CEILING -- a key repeated in one JSON object.
+// KNOWN CEILING -- a token repeated in one JSON object.
 // 1. Mechanism: JSON.parse keeps the last of repeated keys, in njs and Node
-//    alike; a token or a text written twice takes its last value, silently.
+//    alike; a token written twice takes its last value, silently. (A text
+//    written twice is refused: ``repeated``.)
 // 2. Status: acknowledged by design.
 // 3. Task: none -- a repeated key changes nothing but which of two values the
 //    package's own author wrote wins; no value of the instance, no code.
-// 4. Trigger: a package whose look or text is not what its author meant
+// 4. Trigger: a package whose look is not what its author meant
 //    because a key is repeated.
 // 5. Fix: a scan of the JSON text for repeated keys per object before
 //    JSON.parse, each named with its file and path.
@@ -439,7 +472,7 @@ function cssName(path) {
 function checkSkin(dir) {
   const problems = []
   const files = packageFiles(dir, SKIN_FILES, problems)
-  checkManifest(dir, files, problems)
+  checkManifest(dir, files, SKIN_MAJOR, problems)
   const tokens = {}
   const tokenFiles = files.filter((file) => TOKEN_FILE.test(file))
   if (tokenFiles.length === 0) {
@@ -507,82 +540,255 @@ function checkSkin(dir) {
   return { problems: problems, css: `:root {\n${lines.join('\n')}\n}\n` }
 }
 
-// The product's languages: the names of its built-in texts' files in
-// ``builtIn``, sorted; none is a problem of the product, not of a package.
-function productLanguages(builtIn, problems) {
-  const languages = isDir(builtIn)
-    ? fs
-        .readdirSync(builtIn)
-        .filter((name) => /^[a-z]{2,3}\.json$/.test(name))
-        .map((name) => name.replace(/\.json$/, ''))
-        .sort()
-    : []
-  if (languages.length === 0) {
-    report(problems, builtIn, '', "the product's built-in texts are not here")
+// The keys that stand twice in the flat JSON object ``text``. Strings are taken one
+// after another, so what is inside one is never taken for a key.
+function repeated(text) {
+  const seen = {}
+  const twice = []
+  let found = JSON_STRING.exec(text)
+  while (found !== null) {
+    const key = `/${found[1]}`
+    if (found[2] === ':') {
+      if (seen[key] === 1) {
+        twice.push(found[1])
+      }
+      seen[key] = (seen[key] || 0) + 1
+    }
+    found = JSON_STRING.exec(text)
   }
-  return languages
+  return twice
 }
 
-// The strings of one language file: plain strings under keys of a-z, 0-9, _
-// and dots; a string the file does not give is the product's built-in one.
-function checkStrings(dir, file, problems) {
+// The placeholders of ``text``, each once, sorted: "{count}".
+function placeholders(text) {
+  return (text.match(PLACEHOLDER) || []).filter((each, at, all) => all.indexOf(each) === at).sort()
+}
+
+// The texts of one language by ``keys``: those that can be shown, in the order of
+// their names; null when the file is no object of texts. A text with a problem of
+// its words alone is given all the same: the page shows it as text.
+function checkStrings(dir, file, keys, problems) {
   const strings = readJson(dir, file, problems)
-  const texts = {}
   if (strings === null) {
-    return texts
+    return null
   }
   if (!isObject(strings)) {
     report(problems, file, '', 'not an object of texts')
-    return texts
+    return null
   }
+  repeated(fs.readFileSync(`${dir}/${file}`, 'utf8')).forEach((key) => {
+    report(problems, file, key, 'is there twice')
+  })
+  const texts = {}
   Object.keys(strings)
     .sort()
     .forEach((key) => {
       const value = strings[key]
+      if (typeof value !== 'string') {
+        report(problems, file, key, 'not a string')
+        return
+      }
+      if (NOTE_KEY.test(key)) {
+        return
+      }
       if (!TEXT_KEY.test(key)) {
         report(problems, file, key, 'a key of a-z, 0-9, _ and dots only')
-      } else if (typeof value !== 'string') {
-        report(problems, file, key, 'not a string')
-      } else if (value.length > TEXT_MAX_CHARS) {
-        report(problems, file, key, `longer than ${TEXT_MAX_CHARS} characters`)
-      } else if (MARKUP.test(value)) {
-        report(problems, file, key, 'has markup: texts are plain')
-      } else if (CONTROL.test(value)) {
-        report(problems, file, key, 'has a control character')
-      } else {
-        texts[key] = value
+        return
       }
+      if (value.trim() === '') {
+        report(problems, file, key, 'is empty')
+        return
+      }
+      if (value.length > TEXT_MAX_CHARS) {
+        report(problems, file, key, `longer than ${TEXT_MAX_CHARS} characters`)
+      }
+      if (MARKUP.test(value)) {
+        report(problems, file, key, 'has markup: texts are plain')
+      }
+      if (CONTROL.test(value)) {
+        report(problems, file, key, 'has a control character')
+      }
+      if (Object.prototype.hasOwnProperty.call(keys, key)) {
+        const wanted = keys[key].map((name) => `{${name}}`)
+        const given = placeholders(value)
+        wanted.forEach((each) => {
+          if (given.indexOf(each) < 0) {
+            report(problems, file, key, `has no ${each}`)
+          }
+        })
+        given.forEach((each) => {
+          if (wanted.indexOf(each) < 0) {
+            report(problems, file, key, `${each} is nothing here`)
+          }
+        })
+      }
+      texts[key] = value
     })
+  Object.keys(keys).forEach((key) => {
+    if (!Object.prototype.hasOwnProperty.call(strings, key)) {
+      report(problems, file, key, 'is missing')
+    }
+  })
   return texts
 }
 
-// The texts at ``dir``: {problems, texts} -- ui/<language>.json, each a
-// language of the product (``builtIn``, BUILT_IN_DIR when not given); texts
-// by language.
-function checkTexts(dir, builtIn) {
-  const problems = []
-  const languages = productLanguages(builtIn === undefined ? BUILT_IN_DIR : builtIn, problems)
-  const files = packageFiles(dir, TEXTS_FILES, problems)
-  checkManifest(dir, files, problems)
-  const texts = {}
-  const given = files.filter((file) => LANGUAGE_FILE.test(file))
-  if (given.length === 0) {
-    report(problems, 'ui/', '', 'no <language>.json')
+// What is wrong with a phrase of ``section``; '' -- nothing.
+function phraseProblem(line, section) {
+  const given = line.match(PLACEHOLDER) || []
+  const words = line.replace(PLACEHOLDER, '')
+  const strange = given.filter((each) => SECTIONS[section].indexOf(each) < 0)
+  if (strange.length > 0) {
+    return `${strange[0]} is nothing here`
   }
-  given.forEach((file) => {
-    const language = LANGUAGE_FILE.exec(file)[1]
-    if (languages.indexOf(language) < 0) {
-      report(
-        problems,
-        file,
-        '',
-        `language ${language} is not one of the product's: ${languages.join(', ')}`,
-      )
-      return
+  if (/[{}]/.test(words)) {
+    return 'has a brace without its pair'
+  }
+  if (UNSEEN.test(words)) {
+    return 'has a control character'
+  }
+  if (MARKUP.test(words)) {
+    return 'has markup: texts are plain'
+  }
+  if (!LETTER.test(words)) {
+    return 'has no word'
+  }
+  if (words.length + given.length * NAME_MAX_CHARS > PHRASE_MAX_CHARS) {
+    return `longer than ${PHRASE_MAX_CHARS} characters`
+  }
+  return ''
+}
+
+// The phrases of one language: {untitled, all: [{section, line, bold, winter, spare}]}. A
+// bad line is a problem and is passed by, the others are given.
+function checkPhrases(dir, file, problems) {
+  const path = `${dir}/${file}`
+  const phrases = { untitled: '', all: [] }
+  if (fs.statSync(path).size > JSON_MAX_BYTES) {
+    report(problems, file, '', `larger than ${JSON_MAX_BYTES} bytes`)
+    return phrases
+  }
+  const without = []
+  const seen = {}
+  let all = []
+  let section = ''
+  let marks = []
+  fs.readFileSync(path, 'utf8')
+    .split(/\r\n|\r|\n/)
+    .forEach((raw, index) => {
+      const line = raw.replace(/^\ufeff/, '').trim()
+      const where = `line ${index + 1}`
+      if (line === '' || line.charAt(0) === '#') {
+        return
+      }
+      if (line.charAt(0) === '[') {
+        const head = /^\[([a-z ]+)\]$/.exec(line)
+        const words = head === null ? [''] : head[1].trim().split(/ +/)
+        const known = words.slice(1).every((mark) => MARKS.indexOf(mark) >= 0)
+        section = words[0]
+        marks = words.slice(1)
+        if (section === 'without' && known) {
+          marks.forEach((mark) => without.push(mark))
+        } else if (
+          !(known && SECTIONS[section] !== undefined) &&
+          !(section === 'untitled' && marks.length === 0)
+        ) {
+          report(problems, file, where, `${line} is no section`)
+          section = '?' // what is under it is not named one by one
+        }
+        return
+      }
+      if (section === '?') {
+        return
+      }
+      if (section === '' || section === 'without') {
+        report(problems, file, where, 'is in no section')
+        return
+      }
+      if (section === 'untitled') {
+        if (phrases.untitled !== '') {
+          report(problems, file, where, '[untitled] has one line')
+        } else if (line.length > NAME_MAX_CHARS) {
+          report(problems, file, where, `longer than ${NAME_MAX_CHARS} characters`)
+        } else if (/[{}]/.test(line) || UNSEEN.test(line) || MARKUP.test(line)) {
+          report(problems, file, where, 'a word alone, with no sign in it')
+        } else {
+          phrases.untitled = line
+        }
+        return
+      }
+      const problem = seen[`/${line}`] === 1 ? 'is there twice' : phraseProblem(line, section)
+      seen[`/${line}`] = 1
+      if (problem !== '') {
+        report(problems, file, where, problem)
+        return
+      }
+      all.push({ section: section, line: line, marks: marks })
+    })
+  all = all.filter((each) => !each.marks.some((mark) => without.indexOf(mark) >= 0))
+  Object.keys(SECTIONS).forEach((name) => {
+    const own = all.filter((each) => each.section === name)
+    if (!own.some((each) => each.marks.indexOf('spare') < 0)) {
+      report(problems, file, '', `[${name}] has no phrase`)
     }
-    texts[language] = checkStrings(dir, file, problems)
+    if (!own.some((each) => each.marks.indexOf('spare') >= 0)) {
+      report(problems, file, '', `[${name} spare] has no phrase`)
+    }
   })
-  return { problems: problems, texts: texts }
+  if (phrases.untitled === '') {
+    report(problems, file, '', '[untitled] has no phrase')
+  }
+  phrases.all = all.map((each) => ({
+    section: each.section,
+    line: each.line,
+    bold: each.marks.indexOf('bold') >= 0,
+    winter: each.marks.indexOf('winter') >= 0,
+    spare: each.marks.indexOf('spare') >= 0,
+  }))
+  return phrases
+}
+
+// The texts at ``dir`` by the file ``rules`` (RULES when not given): {problems,
+// texts, phrases} -- ui/<language>.json and mc/<language>.txt of every language of
+// the product, each by language. ``texts`` and ``phrases`` have those that could be
+// read, none in a package of another contract.
+function checkTexts(dir, rules) {
+  const wanted = JSON.parse(fs.readFileSync(rules === undefined ? RULES : rules, 'utf8'))
+  const problems = []
+  const files = packageFiles(dir, TEXTS_FILES, problems)
+  const before = problems.length
+  checkManifest(dir, files, TEXTS_MAJOR, problems)
+  const ours = problems.length === before
+  const texts = {}
+  const phrases = {}
+  files
+    .filter((file) => LANGUAGE_FILE.test(file) || PHRASES_FILE.test(file))
+    .forEach((file) => {
+      const language = (LANGUAGE_FILE.exec(file) || PHRASES_FILE.exec(file))[1]
+      if (wanted.languages.indexOf(language) < 0) {
+        const have = wanted.languages.join(', ')
+        report(problems, file, '', `language ${language} is not one of the product's: ${have}`)
+        return
+      }
+      if (PHRASES_FILE.test(file)) {
+        const lines = checkPhrases(dir, file, problems)
+        if (ours && lines.all.length > 0) {
+          phrases[language] = lines
+        }
+        return
+      }
+      const strings = checkStrings(dir, file, wanted.keys, problems)
+      if (ours && strings !== null) {
+        texts[language] = strings
+      }
+    })
+  wanted.languages.forEach((language) => {
+    ;[`ui/${language}.json`, `mc/${language}.txt`].forEach((file) => {
+      if (files.indexOf(file) < 0) {
+        report(problems, file, '', 'missing')
+      }
+    })
+  })
+  return { problems: problems, texts: texts, phrases: phrases }
 }
 
 function answer(r, status, type, body) {
@@ -630,17 +836,20 @@ function skinAnswer(dir) {
   return { status: 200, type: 'text/css; charset=utf-8', body: skin.css, error: '' }
 }
 
-function textsAnswer(dir, builtIn) {
-  const texts = checkTexts(dir, builtIn)
-  if (texts.problems.length > 0) {
+// ``part`` of the texts package, 'texts' or 'phrases': what can be shown of it, whatever
+// is wrong with the rest; 500 -- there is nothing.
+function textsAnswer(dir, rules, part) {
+  const found = checkTexts(dir, rules)
+  const error = found.problems.length > 0 ? `texts package: ${found.problems.join('; ')}` : ''
+  if (Object.keys(found[part]).length === 0) {
     return {
       status: 500,
       type: 'text/plain; charset=utf-8',
-      body: 'the texts package is invalid\n',
-      error: `texts package: ${texts.problems.join('; ')}`,
+      body: `there are no ${part} in the texts package\n`,
+      error: error,
     }
   }
-  return { status: 200, type: 'application/json', body: JSON.stringify(texts.texts), error: '' }
+  return { status: 200, type: 'application/json', body: JSON.stringify(found[part]), error: error }
 }
 
 // GET /skin.css: the skin at ``dir``, or none -- the built-in theme.
@@ -656,18 +865,26 @@ function serveSkin(r, dir, cache) {
   )
 }
 
-// GET /texts.json: the texts at ``dir`` by language, or none -- the built-in
-// texts. ``builtIn`` -- the product's built-in texts (BUILT_IN_DIR when not
-// given); ``cache`` -- as cachedAnswer.
-function serveTexts(r, dir, builtIn, cache) {
+function servePart(r, dir, rules, cache, part) {
   if (!isDir(dir)) {
-    answer(r, 200, 'application/json', '{}')
+    r.error(`texts package: ${dir}: not a directory`)
+    answer(r, 500, 'text/plain; charset=utf-8', 'there is no texts package\n')
     return
   }
   send(
     r,
-    cachedAnswer(cache, 'texts', dir, () => textsAnswer(dir, builtIn)),
+    cachedAnswer(cache, part, dir, () => textsAnswer(dir, rules, part)),
   )
+}
+
+// GET /texts.json and GET /phrases.json: the texts and the phrases at ``dir`` by
+// language. ``rules`` -- as checkTexts; ``cache`` -- as cachedAnswer.
+function serveTexts(r, dir, rules, cache) {
+  servePart(r, dir, rules, cache, 'texts')
+}
+
+function servePhrases(r, dir, rules, cache) {
+  servePart(r, dir, rules, cache, 'phrases')
 }
 
 // nginx (js_content): the packages where the machine mounts them, each
@@ -680,4 +897,17 @@ function textsJson(r) {
   serveTexts(r, TEXTS_DIR, undefined, ngx.shared.primer)
 }
 
-export default { checkSkin, checkTexts, serveSkin, serveTexts, skinCss, textsJson }
+function phrasesJson(r) {
+  servePhrases(r, TEXTS_DIR, undefined, ngx.shared.primer)
+}
+
+export default {
+  checkSkin,
+  checkTexts,
+  serveSkin,
+  serveTexts,
+  servePhrases,
+  skinCss,
+  textsJson,
+  phrasesJson,
+}

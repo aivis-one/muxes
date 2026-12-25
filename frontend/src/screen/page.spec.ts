@@ -1,9 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Source } from './form'
 import type { ServerHooks } from './server'
-import { BUILT_IN, type Texts } from '../texts'
+import { RU as TEXTS } from '../standin'
 
-const TEXTS = BUILT_IN.ru as Texts
 const API = 'https://api.example.com'
 const PARTY = '11111111-1111-4111-8111-111111111111'
 const PASS = 'an-invented-pass'
@@ -35,6 +34,7 @@ const { openScreen } = await import('./page')
 let at: HTMLElement
 let answers: (() => Response)[]
 let asked: [string, RequestInit][]
+let phrases: number
 
 const says =
   (status: number, body: unknown = {}) =>
@@ -42,7 +42,7 @@ const says =
     new Response(JSON.stringify(body), { status })
 const open = async (address: string): Promise<void> => {
   history.replaceState(null, '', address)
-  void openScreen(at, API, TEXTS)
+  void openScreen(at, API, TEXTS, 'ru')
   await vi.advanceTimersByTimeAsync(0)
 }
 const text = (): string => at.textContent ?? ''
@@ -56,7 +56,12 @@ beforeEach(() => {
   at = document.getElementById('app') as HTMLElement
   answers = []
   asked = []
+  phrases = 0
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (url === '/phrases.json') {
+      phrases += 1
+      return new Response('no', { status: 500 }) // and the screen is there all the same
+    }
     asked.push([url, init])
     const answer = answers.shift()
     if (!answer) throw new TypeError('Failed to fetch')
@@ -90,7 +95,7 @@ describe('the address of the screen', () => {
 
   it('goes on by the cookie when it is loaded again', async () => {
     await open(`/screen/${PARTY}`)
-    expect(asked).toEqual([])
+    expect([asked, phrases]).toEqual([[], 1])
     expect(stand.sources.map(({ party }) => party)).toEqual([PARTY])
   })
 

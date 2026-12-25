@@ -23,8 +23,8 @@ RUN rm /etc/nginx/conf.d/default.conf \
     && sed -i '1i load_module modules/ngx_http_js_module.so;' /etc/nginx/nginx.conf \
     && nginx -t
 COPY nginx/package.js nginx/validate.js /usr/local/lib/primer/
-# The product's built-in texts: their files are its languages (nginx/package.js).
-COPY src/texts/ /usr/local/lib/primer/texts/
+# The languages of the product and the names of its texts (nginx/package.js).
+COPY src/texts.json /usr/local/lib/primer/texts.json
 RUN chmod 0644 /usr/local/lib/primer/package.js \
     && chmod 0755 /usr/local/lib/primer/validate.js \
     && ln -s /usr/local/lib/primer/validate.js /usr/local/bin/validate-skin \

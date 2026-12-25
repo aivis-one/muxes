@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { browserZone, clockInWords, termInWords, zoneLabel, zones } from './clock'
-import { BUILT_IN, type Texts } from './texts'
-
-const RU = BUILT_IN.ru as Texts
+import { RU } from './standin'
 
 afterEach(() => {
   vi.useRealTimers()
@@ -13,17 +11,17 @@ describe('the zones to choose from', () => {
   it('are those of Russia first, from the west, by their cities', () => {
     const { russia, other } = zones('Europe/Moscow', RU)
     expect(russia.map(({ label }) => label)).toEqual([
-      'Калининград',
-      'Москва',
-      'Самара',
-      'Екатеринбург',
-      'Омск',
-      'Красноярск',
-      'Иркутск',
-      'Якутск',
-      'Владивосток',
-      'Магадан',
-      'Камчатка',
+      'city_kaliningrad',
+      'city_moscow',
+      'city_samara',
+      'city_yekaterinburg',
+      'city_omsk',
+      'city_krasnoyarsk',
+      'city_irkutsk',
+      'city_yakutsk',
+      'city_vladivostok',
+      'city_magadan',
+      'city_kamchatka',
     ])
     expect(other.length).toBeGreaterThan(300)
     const ids = [...russia, ...other].map(({ id }) => id)
@@ -46,7 +44,7 @@ describe('the zones to choose from', () => {
 
   it('begin with the browser’s own', () => {
     expect(browserZone()).toBe(new Intl.DateTimeFormat().resolvedOptions().timeZone)
-    expect(zoneLabel('Asia/Kamchatka', RU)).toBe('Камчатка')
+    expect(zoneLabel('Asia/Kamchatka', RU)).toBe('city_kamchatka')
   })
 })
 

@@ -8,7 +8,6 @@ image with its own entrypoint and the package bound read-only at its mount path.
 """
 
 import json
-import os
 import shutil
 import urllib.error
 import urllib.request
@@ -16,7 +15,8 @@ from pathlib import Path
 
 import pytest
 
-from probes.docker import FILES_ENV, docker, run_detached, run_once, wait_http
+from probes.brand import brand as where
+from probes.docker import FILES_ENV, ROOT, docker, run_detached, run_once, wait_http
 
 API = {
     "API_BASE_URL": "api.packages.test",
@@ -38,7 +38,13 @@ def texts(brand: Path) -> Path:
 
 @pytest.fixture(scope="session")
 def brand() -> Path:
-    return Path(os.environ["MUXES_BRAND"])
+    return where()
+
+
+def _texts(file: Path) -> dict[str, str]:
+    """What a file of the brand gives, short of the notes for its writer."""
+    body = json.loads(file.read_text(encoding="utf-8"))
+    return {key: text for key, text in body.items() if not key.startswith("//")}
 
 
 def _bind(directory: Path, path: str) -> str:
@@ -79,8 +85,10 @@ def test_validate_refuses_a_planted_defect_by_its_file(
     russian = bad_texts / "ui" / "ru.json"
     body = json.loads(russian.read_text(encoding="utf-8"))
     body["title"] = "<b>bold</b>"
+    del body["retry"]
+    body["music_count"] = "x"
     russian.write_text(json.dumps(body), encoding="utf-8")
-    # a language the product has no built-in texts of: the image's own list
+    # a language the product does not have: the image's own list
     (bad_texts / "ui" / "en.json").write_text('{"title": "E"}', encoding="utf-8")
     done = run_once(
         frontend_runtime,
@@ -90,6 +98,10 @@ def test_validate_refuses_a_planted_defect_by_its_file(
     )
     assert done.returncode != 0, done.stdout
     assert "validate-texts: ui/ru.json: title: has markup" in done.stdout
+    assert "validate-texts: ui/ru.json: retry: is missing" in done.stdout
+    for lost in ("{count}", "{most}"):
+        said = f"validate-texts: ui/ru.json: music_count: has no {lost}"
+        assert said in done.stdout
     assert (
         "validate-texts: ui/en.json: language en is not one of the product's: ru"
     ) in done.stdout
@@ -120,10 +132,7 @@ def test_the_container_serves_the_mounted_packages(
     assert f"--color-brand-primary: {primary};" in body.decode()
     assert '--asset-logo: url("/skin/assets/logo.svg");' in body.decode()
     status, body, _ = _get(container, "/texts.json")
-    given = {
-        file.stem: json.loads(file.read_text(encoding="utf-8"))
-        for file in sorted((texts / "ui").glob("*.json"))
-    }
+    given = {file.stem: _texts(file) for file in sorted((texts / "ui").glob("*.json"))}
     assert sorted(given) == ["ru"], given
     assert (status, json.loads(body)) == (200, given)
     status, body, kind = _get(container, "/skin/assets/logo.svg")
@@ -131,32 +140,52 @@ def test_the_container_serves_the_mounted_packages(
     assert body == (skin / "assets" / "logo.svg").read_bytes()
 
 
-def test_probe_MX_3_the_brand_gives_the_page_its_name(
+def test_probe_MX_20_the_brand_has_every_text(
     frontend_runtime: str, texts: Path
 ) -> None:
-    """With the brand /texts.json has the name; with none it is empty, and the
-    page the image carries has the neutral one."""
+    """Changed by MX-20: the brand gave its name alone. The image carries no word of the
+    brand, and with no brand it has none to give."""
+    names = json.loads((ROOT / "frontend/src/texts.json").read_text(encoding="utf-8"))
     branded = run_detached(frontend_runtime, API, (_bind(texts, "/srv/texts"),))
     wait_http(branded, "/config.json")
     status, body, _ = _get(branded, "/texts.json")
-    assert (status, json.loads(body)) == (200, {"ru": {"title": "Muxes"}})
+    given = json.loads(body)["ru"]
+    assert (status, given["title"]) == (200, "Muxes")
+    assert set(names["keys"]) <= set(given)
+    assert not [key for key in given if key.startswith("//")]
+    status, body, _ = _get(branded, "/phrases.json")
+    phrases = json.loads(body)["ru"]
+    sections = {each["section"] for each in phrases["all"]}
+    assert (status, sections) == (200, {"track", "between", "near", "after"})
+    assert len(phrases["all"]) > 200 and phrases["untitled"]
 
     neutral = run_detached(frontend_runtime, API)
     wait_http(neutral, "/config.json")
-    assert _get(neutral, "/texts.json")[:2] == (200, b"{}")
+    assert _get(neutral, "/texts.json")[0] == 500
+    assert _get(neutral, "/phrases.json")[0] == 500
     page = _get(neutral, "/")[1].decode()
-    assert "<title>Вечеринка</title>" in page
+    assert "<title>…</title>" in page
     assert "Muxes" not in page
 
 
-def test_without_packages_the_page_keeps_its_own_theme_and_texts(
+def test_probe_MX_20_the_rules_of_the_brand_are_the_products(brand: Path) -> None:
+    """The brand checks itself by the module and the list of a server."""
+    for copy, ours in (
+        ("ci/package.js", "frontend/nginx/package.js"),
+        ("ci/texts.json", "frontend/src/texts.json"),
+    ):
+        assert (brand / copy).read_bytes() == (ROOT / ours).read_bytes(), copy
+
+
+def test_without_packages_the_page_keeps_its_own_theme(
     frontend_runtime: str,
 ) -> None:
+    """Changed by MX-20: it kept its own texts, too."""
     container = run_detached(frontend_runtime, API)
     wait_http(container, "/config.json")
     status, body, _ = _get(container, "/skin.css")
     assert status == 200 and b"--" not in body, body
-    assert _get(container, "/texts.json")[:2] == (200, b"{}")
+    assert _get(container, "/texts.json")[0] == 500
     assert _get(container, "/skin/assets/logo.svg")[0] == 404
 
 

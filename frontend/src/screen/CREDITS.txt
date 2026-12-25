@@ -33,6 +33,6 @@ NeuroMechFly v2 and FLY//BRAIN
   notice and changes in show/fly/parts.NOTICE.txt.
 
 DJMUXES
-  The phrases of the fly that leads the party, mc/phrases.txt, its voice, show/mc/voices.js, and
-  the measure of its bubble, mc/bubble.ts, are of aivis-one/DJMUXES@822ef83: server/phrases.txt,
-  show/mc and show/stage/hud.js.
+  The voice of the fly that leads the party, show/mc/voices.js, and the measure of its bubble,
+  mc/bubble.ts, are of aivis-one/DJMUXES@822ef83: show/mc and show/stage/hud.js. So are its first
+  phrases, server/phrases.txt there; they are in the brand now.

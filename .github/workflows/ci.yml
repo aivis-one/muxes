@@ -24,8 +24,8 @@ env:
   # PACKAGES_OWNER, cloned over https by its tag, its checkout checked against
   # the commit pinned beside the tag (ci/clone_packages.py).
   PACKAGES_OWNER: aivis-one
-  BRAND_TAG: v0.1.0
-  BRAND_COMMIT: 29fbba4a8211799ff2f9df30e8fe49da8f33aa80
+  BRAND_TAG: v0.2.0
+  BRAND_COMMIT: 81ddbd1cd09a0df403d94be604ab6bd063cafd06
 
 jobs:
   backend:
@@ -128,6 +128,8 @@ jobs:
           node-version: "22"
       - run: npm ci --no-audit --no-fund
       - run: npx vite build
+      - name: The brand at its pinned commit, for its words
+        run: python3 ../ci/clone_packages.py "$RUNNER_TEMP/packages" >> "$GITHUB_ENV"
       - name: The Chrome of the runner
         run: google-chrome --version
       - name: Probes of the built screen, by its sound and its picture
@@ -171,7 +173,7 @@ jobs:
           .venv/bin/pip install --no-deps -e .
           echo "PRIDEM_PYTHON=$RUNNER_TEMP/pridem/.venv/bin/python" >> "$GITHUB_ENV"
       - name: Probes of the built images and of the way of a track
-        run: .venv/bin/python -m pytest probes -v --ignore probes/test_screen.py --ignore probes/test_remote.py --ignore probes/test_mc.py -p no:cacheprovider
+        run: .venv/bin/python -m pytest probes -v --ignore probes/test_screen.py --ignore probes/test_remote.py --ignore probes/test_mc.py --ignore probes/test_words.py -p no:cacheprovider
 
   show:
     # The same images as in `image`, beside it: together they are too long for one job.
@@ -208,7 +210,7 @@ jobs:
       - name: The Chrome of the runner
         run: google-chrome --version
       - name: Probes of a party that plays, in Chrome
-        run: .venv/bin/python -m pytest probes/test_screen.py probes/test_remote.py probes/test_mc.py -v -p no:cacheprovider
+        run: .venv/bin/python -m pytest probes/test_screen.py probes/test_remote.py probes/test_mc.py probes/test_words.py -v -p no:cacheprovider
 
   check:
     name: primer.yaml through pridem
@@ -234,12 +236,13 @@ jobs:
         run: |
           ruff check ci
           ruff format --check ci
-          mypy --strict --disallow-any-explicit ci/check_primer_yaml.py ci/check_image_pins.py ci/check_names.py ci/clone_packages.py ci/render_edge.py
+          mypy --strict --disallow-any-explicit ci/check_primer_yaml.py ci/check_image_pins.py ci/check_names.py ci/check_words.py ci/clone_packages.py ci/render_edge.py
       - name: Selftest of the checks
         run: |
           python ci/check_primer_yaml.py primer.yaml --selftest
           python ci/check_image_pins.py --selftest
           python ci/check_names.py --selftest
+          python ci/check_words.py --selftest
           python ci/clone_packages.py "$RUNNER_TEMP/selftest" --selftest
           python .github/release.py --selftest
       - name: primer.yaml
@@ -257,6 +260,8 @@ jobs:
         run: python ci/check_image_pins.py
       - name: No name of the template
         run: python ci/check_names.py
+      - name: No word a person reads, but in the brand
+        run: python ci/check_words.py
       - name: The brand at its pinned commit
         run: python ci/clone_packages.py "$RUNNER_TEMP/packages" >> "$GITHUB_ENV"
       - name: The repository and the brand through pridem check

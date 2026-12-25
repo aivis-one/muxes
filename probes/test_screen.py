@@ -10,6 +10,7 @@ from uuid import uuid4
 
 import pytest
 
+from probes.brand import word
 from probes.chain import FRONTEND, Chain
 from probes.laptop import Chrome, Laptop, chrome
 from probes.test_music import PARTIES, said
@@ -54,7 +55,7 @@ def new_party(owner: Browser) -> str:
 
 
 def link(owner: Browser, party: str) -> str:
-    """What «Скопировать ссылку» gives."""
+    """What the button that copies the link gives."""
     given = owner.ask("POST", f"{PARTIES}/{party}/screens")
     assert given.status == 201
     return f"{PAGE}/screen#{said(given)['token']}"
@@ -94,7 +95,7 @@ def begins(laptop: Laptop, queue: Queue) -> None:
     """The one press, and the sound: the clock of the screen goes."""
     was = queue.playing()
     until(lambda: laptop.ask("sees", selector=START) is True)
-    until(lambda: laptop.text(".screen-next") not in ("", "Дальше: —"))
+    until(lambda: laptop.text(".screen-next") not in ("", f"{word('screen_next')}: —"))
     laptop.press(START)
     until(lambda: laptop.second() >= 1, 30)
     assert was or queue.playing()
@@ -141,7 +142,7 @@ def test_probe_MX_10_the_whole_way(
     hall.go(link(owner, party))
     until(lambda: hall.address() == f"{PAGE}/screen/{party}")
     begins(hall, queue)
-    until(lambda: "другом экране" in cabinet.text(STATUS), 5)
+    until(lambda: word("screen_elsewhere") in cabinet.text(STATUS), 5)
     assert cabinet.ask("sees", selector=".screen") is False
     until(lambda: queue.second() >= 5, 20)
     # loaded again: one press, and it goes on from where it was
@@ -153,7 +154,7 @@ def test_probe_MX_10_the_whole_way(
     assert queue.playing() == playing
 
     assert owner.ask("DELETE", f"{PARTIES}/{party}/screens").status == 204
-    until(lambda: "отозвали" in hall.text(STATUS), 5)
+    until(lambda: word("screen_revoked") in hall.text(STATUS), 5)
     for laptop in (cabinet, hall):
         assert "uncaught" not in laptop.said()
         laptop.ask("close")

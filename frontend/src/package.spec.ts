@@ -2,20 +2,31 @@
 // nginx/package.js under Node: what validate-skin and validate-texts refuse,
 // each problem by its file and token or key, and what the engine serves.
 // The same module runs in the image under njs; the image probes run it there.
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
-import primer, { type NginxRequest } from '../nginx/package.js'
+import primer, { type NginxRequest, type PackageTexts } from '../nginx/package.js'
 
 type Tree = Record<string, unknown>
 
 const MANIFEST = 'schema: 1\ncontract: "1.0"\n'
-// The languages of a product are the files of its built-in texts. The engine
-// is tested on a product of two, en and ru; this product's own -- OWN.
-const BUILT_IN = mkdtempSync(join(tmpdir(), 'built-in-'))
-const OWN = fileURLToPath(new URL('./texts', import.meta.url))
+const TEXTS_MANIFEST = 'schema: 1\ncontract: "2.0"\n'
+// The engine is tested on a product of two languages, en and ru, and of three texts; this
+// product's own rules -- OWN.
+const AT = mkdtempSync(join(tmpdir(), 'rules-'))
+const RULES = join(AT, 'texts.json')
+const OWN = fileURLToPath(new URL('./texts.json', import.meta.url))
+const KEYS = { title: [], retry: [], room: ['used', 'most'] }
 const LOGO =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8"/></svg>'
 
@@ -44,11 +55,11 @@ function typography(): Tree {
 const made: string[] = []
 
 beforeAll(() => {
-  ;['en.json', 'ru.json'].forEach((file) => writeFileSync(join(BUILT_IN, file), '{}'))
+  writeFileSync(RULES, JSON.stringify({ languages: ['en', 'ru'], keys: KEYS }))
 })
 
 afterAll(() => {
-  rmSync(BUILT_IN, { recursive: true, force: true })
+  rmSync(AT, { recursive: true, force: true })
 })
 
 afterEach(() => {
@@ -83,13 +94,21 @@ function skin(change: Record<string, string | Uint8Array | Tree | null> = {}): s
   return root
 }
 
+const SAID = `[untitled]
+it
+${['track', 'between', 'near', 'after'].map((name) => `[${name}]\na ${name}\n[${name} spare]\nz ${name}`).join('\n')}
+`
+const GOOD = { title: 'T', retry: 'R', room: '{used} of {most}' }
+
 function texts(change: Record<string, string | Tree | null> = {}): string {
   const root = mkdtempSync(join(tmpdir(), 'texts-'))
   made.push(root)
   const files: Record<string, string | Tree | null> = {
-    'primer-package.yaml': MANIFEST,
-    'ui/en.json': { title: 'T', config_error: 'E', api_label: 'A' },
-    'ui/ru.json': { title: 'Т' },
+    'primer-package.yaml': TEXTS_MANIFEST,
+    'ui/en.json': GOOD,
+    'ui/ru.json': GOOD,
+    'mc/en.txt': SAID,
+    'mc/ru.txt': SAID,
     ...change,
   }
   Object.keys(files).forEach((file) => {
@@ -509,73 +528,145 @@ describe('checkSkin', () => {
   })
 })
 
+// Changed by MX-20: a package gave some texts over those of the product; it gives them all.
+const wordsOf = ({ problems, texts }: PackageTexts) => ({ problems, texts })
+
 describe('checkTexts', () => {
-  it('takes good texts by language; a language may give only some keys', () => {
+  it('takes good texts by language, and one the product does not know yet', () => {
     const result = primer.checkTexts(
-      texts({ 'ui/en.json': { title: 'T', config_error: 'E', extra: 'a < b' } }),
-      BUILT_IN,
+      texts({ 'ui/en.json': { ...GOOD, of_tomorrow: 'a < b {x}' } }),
+      RULES,
     )
-    expect(result).toEqual({
+    expect(wordsOf(result)).toEqual({
       problems: [],
-      texts: { en: { config_error: 'E', extra: 'a < b', title: 'T' }, ru: { title: 'Т' } },
+      texts: { en: { ...GOOD, of_tomorrow: 'a < b {x}' }, ru: GOOD },
     })
   })
 
-  it('takes a package without one of the languages', () => {
-    const result = primer.checkTexts(texts({ 'ui/ru.json': null }), BUILT_IN)
-    expect(result).toEqual({
-      problems: [],
-      texts: { en: { api_label: 'A', config_error: 'E', title: 'T' } },
-    })
+  it('passes by the notes of whoever writes the texts', () => {
+    const noted = { '// The page': 'where it is seen', ...GOOD }
+    const result = primer.checkTexts(texts({ 'ui/ru.json': noted }), RULES)
+    expect(wordsOf(result)).toEqual({ problems: [], texts: { en: GOOD, ru: GOOD } })
   })
 
-  it('refuses a language the product does not have, by its file', () => {
-    const result = primer.checkTexts(texts({ 'ui/de.json': { title: 'D' } }), BUILT_IN)
-    expect(result.problems).toEqual(["ui/de.json: language de is not one of the product's: en, ru"])
-    expect(Object.keys(result.texts)).toEqual(['en', 'ru'])
-  })
-
-  it("takes this product's language alone", () => {
-    expect(primer.checkTexts(texts({ 'ui/en.json': null }), OWN).problems).toEqual([])
-    expect(primer.checkTexts(texts(), OWN).problems).toEqual([
-      "ui/en.json: language en is not one of the product's: ru",
+  it('test_probe_MX_20_a_bad_brand_is_refused: every text that is missing is named', () => {
+    const result = primer.checkTexts(texts({ 'ui/ru.json': { title: 'T' } }), RULES)
+    expect(result.problems).toEqual([
+      'ui/ru.json: retry: is missing',
+      'ui/ru.json: room: is missing',
     ])
+    expect(result.texts).toEqual({ en: GOOD, ru: { title: 'T' } })
+  })
+
+  // name, the change, the whole of the problems, and the Russian texts that are served
+  it.each<[string, Record<string, string | Tree | null>, string[], Tree | undefined]>([
+    ['no language', { 'ui/ru.json': null }, ['ui/ru.json: missing'], undefined],
+    ['an array', { 'ui/ru.json': '[]' }, ['ui/ru.json: not an object of texts'], undefined],
+    [
+      'not a string',
+      { 'ui/ru.json': { ...GOOD, title: 1 } },
+      ['ui/ru.json: title: not a string'],
+      { retry: GOOD.retry, room: GOOD.room },
+    ],
+    [
+      'an empty one',
+      { 'ui/ru.json': { ...GOOD, title: ' ' } },
+      ['ui/ru.json: title: is empty'],
+      { retry: GOOD.retry, room: GOOD.room },
+    ],
+    [
+      'markup',
+      { 'ui/ru.json': { ...GOOD, title: '<b>T</b>' } },
+      ['ui/ru.json: title: has markup: texts are plain'],
+      { ...GOOD, title: '<b>T</b>' },
+    ],
+    [
+      'a control character',
+      { 'ui/ru.json': { ...GOOD, title: 'T\u0007' } },
+      ['ui/ru.json: title: has a control character'],
+      { ...GOOD, title: 'T\u0007' },
+    ],
+    [
+      'too long a one',
+      { 'ui/ru.json': { ...GOOD, title: 'x'.repeat(501) } },
+      ['ui/ru.json: title: longer than 500 characters'],
+      { ...GOOD, title: 'x'.repeat(501) },
+    ],
+    [
+      'a bad key',
+      { 'ui/ru.json': { ...GOOD, 'Bad Key': 'x' } },
+      ['ui/ru.json: Bad Key: a key of a-z, 0-9, _ and dots only'],
+      GOOD,
+    ],
+    [
+      'a placeholder lost, and one of nothing',
+      { 'ui/ru.json': { ...GOOD, room: '{used} {all}' } },
+      ['ui/ru.json: room: has no {most}', 'ui/ru.json: room: {all} is nothing here'],
+      { ...GOOD, room: '{used} {all}' },
+    ],
+    [
+      'a key that is there twice',
+      {
+        'ui/ru.json': `{"retry": "a \\"title\\": b", "title": "T", "title": "U", "room": "{used}{most}"}`,
+      },
+      ['ui/ru.json: title: is there twice'],
+      { title: 'U', retry: 'a "title": b', room: '{used}{most}' },
+    ],
+    [
+      'a language of nobody',
+      { 'ui/en-GB.json': GOOD },
+      ["ui/en-GB.json: language en-GB is not one of the product's: en, ru"],
+      GOOD,
+    ],
+    [
+      'code',
+      { 'ui/app.js': 'x()' },
+      ['ui/app.js: not a file of this package: no scripts, HTML or code'],
+      GOOD,
+    ],
+  ])('test_probe_MX_20_a_bad_brand_is_refused: %s', (_name, change, problems, served) => {
+    const result = primer.checkTexts(texts(change), RULES)
+    expect(result.problems).toEqual(problems)
+    expect(result.texts).toEqual(served === undefined ? { en: GOOD } : { en: GOOD, ru: served })
+  })
+
+  it('has the other language when one is no JSON', () => {
+    const result = primer.checkTexts(texts({ 'ui/ru.json': '{' }), RULES)
+    expect(result.problems.join('\n')).toContain('ui/ru.json: not JSON')
+    expect(result.texts).toEqual({ en: GOOD })
   })
 
   it.each([
-    ['no language', { 'ui/en.json': null, 'ui/ru.json': null }, 'ui/: no <language>.json'],
-    ['not JSON', { 'ui/en.json': '{' }, 'ui/en.json: not JSON'],
-    ['an array', { 'ui/ru.json': '[]' }, 'ui/ru.json: not an object of texts'],
-    ['a value not a string', { 'ui/ru.json': { title: 1 } }, 'ui/ru.json: title: not a string'],
-    ['markup', { 'ui/en.json': { title: '<b>T</b>' } }, 'ui/en.json: title: has markup'],
-    [
-      'a control character',
-      { 'ui/en.json': { title: 'T\u0007' } },
-      'title: has a control character',
-    ],
-    [
-      'a text too long',
-      { 'ui/en.json': { title: 'x'.repeat(501) } },
-      'title: longer than 500 characters',
-    ],
-    ['a bad key', { 'ui/en.json': { 'Bad Key': 'x' } }, 'ui/en.json: Bad Key: a key of'],
-    [
-      'a region as a language',
-      { 'ui/en-GB.json': { title: 'T' } },
-      'ui/en-GB.json: language en-GB is not one',
-    ],
-    ['another file', { 'ui/app.js': 'x()' }, 'ui/app.js: not a file of this package'],
-    ['a file out of ui', { 'strings.json': '{}' }, 'strings.json: not a file of this package'],
-    ['no manifest', { 'primer-package.yaml': null }, 'primer-package.yaml: missing'],
-  ])('refuses %s', (_name, change, problem) => {
-    const result = primer.checkTexts(texts(change), BUILT_IN)
-    expect(result.problems.join('\n')).toContain(problem)
+    ['of the contract before', MANIFEST, 'contract: 1.x: this frontend reads 2.x'],
+    ['with no manifest', null, 'missing'],
+  ])('takes nothing from a package %s', (_name, manifest, why) => {
+    const result = primer.checkTexts(texts({ 'primer-package.yaml': manifest }), RULES)
+    expect(wordsOf(result)).toEqual({ problems: [`primer-package.yaml: ${why}`], texts: {} })
   })
 
-  it("refuses everything when the product's built-in texts are not there", () => {
-    expect(primer.checkTexts(texts(), '/nonexistent/texts').problems).toContain(
-      "/nonexistent/texts: the product's built-in texts are not here",
+  it('has the phrases of each language, and names a file that is not there', () => {
+    const { problems, phrases } = primer.checkTexts(texts({ 'mc/ru.txt': null }), RULES)
+    expect(problems).toEqual(['mc/ru.txt: missing'])
+    expect(Object.keys(phrases)).toEqual(['en'])
+    expect(phrases.en?.untitled).toBe('it')
+    expect(phrases.en?.all.slice(0, 2)).toEqual([
+      { section: 'track', line: 'a track', bold: false, winter: false, spare: false },
+      { section: 'track', line: 'z track', bold: false, winter: false, spare: true },
+    ])
+  })
+
+  it("asks for this product's texts and language", () => {
+    const { languages, keys } = JSON.parse(readFileSync(OWN, 'utf-8')) as {
+      languages: string[]
+      keys: Record<string, string[]>
+    }
+    const { problems } = primer.checkTexts(
+      texts({ 'ui/en.json': null, 'mc/en.txt': null, 'ui/ru.json': {} }),
+      OWN,
     )
+    expect(languages).toEqual(['ru'])
+    expect(Object.keys(keys).length).toBeGreaterThan(170)
+    expect(problems).toEqual(Object.keys(keys).map((key) => `ui/ru.json: ${key}: is missing`))
   })
 })
 
@@ -597,14 +688,17 @@ describe('the engine', () => {
     return r
   }
 
-  it('serves the built-in theme and no texts when no package is mounted', () => {
+  it('serves the built-in theme, and no texts, when no package is mounted', () => {
     const css = request()
     primer.serveSkin(css, '/nonexistent/srv/skin')
     expect([css.status, css.headersOut['Content-Type']]).toEqual([200, 'text/css; charset=utf-8'])
     expect(css.body).not.toContain('--')
     const json = request()
-    primer.serveTexts(json, '/nonexistent/srv/texts', BUILT_IN)
-    expect([json.status, json.body]).toEqual([200, '{}'])
+    primer.serveTexts(json, '/nonexistent/srv/texts', RULES)
+    expect([json.status, json.errors]).toEqual([
+      500,
+      ['texts package: /nonexistent/srv/texts: not a directory'],
+    ])
   })
 
   it('serves a mounted package (the pair)', () => {
@@ -613,11 +707,8 @@ describe('the engine', () => {
     expect([css.status, css.errors]).toEqual([200, []])
     expect(css.body).toContain('--color-brand-primary: #1a73e8;')
     const json = request()
-    primer.serveTexts(json, texts(), BUILT_IN)
-    expect([json.status, JSON.parse(json.body)]).toEqual([
-      200,
-      { en: { api_label: 'A', config_error: 'E', title: 'T' }, ru: { title: 'Т' } },
-    ])
+    primer.serveTexts(json, texts(), RULES)
+    expect([json.status, JSON.parse(json.body)]).toEqual([200, { en: GOOD, ru: GOOD }])
   })
 
   // a dictionary of strings, as nginx's shared one: a missing key is undefined
@@ -651,9 +742,9 @@ describe('the engine', () => {
 
   it('keeps a refusal: 500 and its problems logged on every answer', () => {
     const cache = dictionary()
-    const root = texts({ 'ui/de.json': '{}' })
+    const root = texts({ 'primer-package.yaml': null })
     const answers = [request(), request()]
-    answers.forEach((r) => primer.serveTexts(r, root, BUILT_IN, cache))
+    answers.forEach((r) => primer.serveTexts(r, root, RULES, cache))
     expect(answers.map((r) => [r.status, r.errors.length])).toEqual([
       [500, 1],
       [500, 1],
@@ -665,11 +756,11 @@ describe('the engine', () => {
     const cache = dictionary()
     const root = texts()
     const first = request()
-    primer.serveTexts(first, root, BUILT_IN, cache)
+    primer.serveTexts(first, root, RULES, cache)
     write(root, 'notes.txt', 'x')
     const again = request()
-    primer.serveTexts(again, root, BUILT_IN, cache)
-    expect([first.status, again.status, cache.sets]).toEqual([200, 500, 2])
+    primer.serveTexts(again, root, RULES, cache)
+    expect([first.errors.length, again.errors.length, cache.sets]).toEqual([0, 1, 2])
   })
 
   it('refuses an invalid package with 500 and logs its problems', () => {
@@ -680,10 +771,36 @@ describe('the engine', () => {
       ['skin package: assets/logo.svg: a required asset is missing'],
     ])
     const json = request()
-    primer.serveTexts(json, texts({ 'ui/de.json': '{}' }), BUILT_IN)
+    primer.serveTexts(json, texts({ 'primer-package.yaml': MANIFEST }), RULES)
     expect([json.status, json.errors]).toEqual([
       500,
-      ["texts package: ui/de.json: language de is not one of the product's: en, ru"],
+      ['texts package: primer-package.yaml: contract: 1.x: this frontend reads 2.x'],
     ])
+  })
+
+  it('serves what can be read of a package that is refused, and logs what cannot', () => {
+    const json = request()
+    primer.serveTexts(json, texts({ 'ui/ru.json': { title: 'T' } }), RULES)
+    expect([json.status, JSON.parse(json.body), json.errors]).toEqual([
+      200,
+      { en: GOOD, ru: { title: 'T' } },
+      ['texts package: ui/ru.json: retry: is missing; ui/ru.json: room: is missing'],
+    ])
+  })
+
+  it('gives the texts and the phrases each by itself: neither spoils the other', () => {
+    const cache = dictionary()
+    const given = (change: Record<string, string | Tree | null>) => {
+      const root = texts(change)
+      return [primer.serveTexts, primer.servePhrases].map((serve) => {
+        const r = request()
+        serve(r, root, RULES, cache)
+        return r.status
+      })
+    }
+    expect(given({})).toEqual([200, 200])
+    expect(given({ 'mc/en.txt': null, 'mc/ru.txt': '{' })).toEqual([200, 500])
+    expect(given({ 'ui/en.json': '{', 'ui/ru.json': '[]' })).toEqual([500, 200])
+    expect(given({ 'primer-package.yaml': null })).toEqual([500, 500])
   })
 })

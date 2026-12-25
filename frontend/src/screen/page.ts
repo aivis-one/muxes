@@ -6,6 +6,7 @@
 
 import type { Texts } from '../texts'
 import css from './page.css?inline'
+import { loadPhrases } from './mc/coming'
 import { mountScreen } from './screen'
 import { ServerSource, WAITS_MS, type Over } from './server'
 
@@ -44,7 +45,12 @@ async function enter(api: string, token: string, waiting: () => void): Promise<s
   }
 }
 
-export async function openScreen(at: HTMLElement, api: string, texts: Texts): Promise<void> {
+export async function openScreen(
+  at: HTMLElement,
+  api: string,
+  texts: Texts,
+  language: string,
+): Promise<void> {
   // The cabinet that opened it has nothing to do with it.
   window.opener = null
   // Another link in the same tab is another page.
@@ -70,6 +76,7 @@ export async function openScreen(at: HTMLElement, api: string, texts: Texts): Pr
     at.replaceChildren(place)
   }
 
+  let phrases: ReturnType<typeof loadPhrases> | null = null
   function show(party: string): void {
     at.replaceChildren()
     const crowd = document.createElement('p')
@@ -84,7 +91,7 @@ export async function openScreen(at: HTMLElement, api: string, texts: Texts): Pr
       },
       crowded: (yes) => (crowd.hidden = !yes),
     })
-    const screen = mountScreen(at, source, texts)
+    const screen = mountScreen(at, source, texts, (phrases ??= loadPhrases(language)))
     at.append(crowd)
   }
 

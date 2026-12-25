@@ -8,10 +8,10 @@
 //
 // The instance's languages (protocol 5.2.2) come the same way: LANGUAGES --
 // the codes the instance turns on, by commas in the passport's order -- and
-// DEFAULT_LANGUAGE, one of them. Each is a language of the product (its
-// built-in texts, ./texts); anything else is an error, never a quiet subset.
+// DEFAULT_LANGUAGE, one of them. Each is a language of the product
+// (./texts); anything else is an error, never a quiet subset.
 
-import { BUILT_IN } from './texts'
+import { LANGUAGES } from './texts'
 
 export interface RuntimeConfig {
   // Exact https origin of the API, e.g. https://api.example.com
@@ -68,11 +68,8 @@ function parseLanguages(value: unknown, product: readonly string[]): string[] {
   return codes
 }
 
-// ``product`` -- the languages the page has: those of its built-in texts.
-export function parseConfig(
-  raw: unknown,
-  product: readonly string[] = Object.keys(BUILT_IN),
-): RuntimeConfig {
+// ``product`` -- the languages the page has.
+export function parseConfig(raw: unknown, product: readonly string[] = LANGUAGES): RuntimeConfig {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
     throw new ConfigError(`${CONFIG_PATH} is not a JSON object`)
   }

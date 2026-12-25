@@ -60,7 +60,7 @@ export class Evening {
   private stage = 0
   private resume: (Entry & { second: number }) | null = null // until something has sounded
   private sounded = false
-  private started = false // «Начать шоу» is pressed
+  private started = false // the show is begun
   private starting = false
   private closed = false
   private positionAt = 0

@@ -1,8 +1,8 @@
 // The phrases of the fly that leads the party, and which of them is next.
 //
-// ./phrases.txt tells its own form. Any text of that form will do as well: nothing here knows
-// what is in the one that came with the build. A bad line is passed by alone; a text with no
-// good one leaves the fly silent, and the show goes on.
+// They are in the brand (mc/<language>.txt there tells their form), and are read and checked
+// by nginx/package.js: a bad line is passed by alone, and /phrases.json has the good ones.
+// ./coming.ts brings them.
 
 export type Section = 'track' | 'between' | 'near' | 'after'
 
@@ -11,13 +11,12 @@ export interface Names {
   next: string | null // null -- there is no next one, and nothing is said of it
 }
 
-interface Phrase {
+export interface Phrase {
   section: Section
   line: string
   bold: boolean
   winter: boolean
   spare: boolean
-  marks: string[]
 }
 
 export interface Phrases {
@@ -31,61 +30,7 @@ export interface Chosen {
   names: { track: boolean; next: boolean } // of which tracks it speaks
 }
 
-export const LONGEST = 120
-const NAME_LONGEST = 50
-const FIELDS: Record<Section, string[]> = {
-  track: ['track'],
-  between: ['track', 'next'],
-  near: ['track', 'next'],
-  after: ['track', 'next'],
-}
 const FIELD = /\{(\w*)\}/g
-const MARKS = ['bold', 'winter', 'drink', 'spare']
-
-const lettersOf = (text: string): number => Array.from(text).length
-
-function isGood(line: string, section: Section): boolean {
-  const fields = Array.from(line.matchAll(FIELD), ([, name = '']) => name)
-  const words = line.replace(FIELD, '')
-  return (
-    fields.every((name) => FIELDS[section].includes(name)) &&
-    !/[{}\p{C}]/u.test(words) &&
-    /\p{L}/u.test(words) &&
-    lettersOf(words) + fields.length * NAME_LONGEST <= LONGEST
-  )
-}
-
-export function readPhrases(text: string): Phrases {
-  const all: Phrase[] = []
-  const without = new Set<string>()
-  let untitled = ''
-  let head: string[] = []
-  const bad = (line: string): void => console.warn(`a phrase is passed by: ${line.slice(0, 60)}`)
-  for (const raw of text.split(/\r\n|\r|\n/)) {
-    const line = raw.replace(/^\uFEFF/, '').trim()
-    if (line === '' || line.startsWith('#')) continue
-    if (line.startsWith('[')) {
-      head = /^\[([\w\s]+)\]$/.exec(line)?.[1]?.trim().split(/\s+/) ?? []
-      const [name = '', ...marks] = head
-      if (name === 'without') marks.forEach((mark) => without.add(mark))
-      const known = Object.hasOwn(FIELDS, name) || (name === 'untitled' && marks.length === 0)
-      if (name !== 'without' && !(known && marks.every((mark) => MARKS.includes(mark)))) {
-        bad(line)
-        head = []
-      }
-      continue
-    }
-    const [name, ...marks] = head
-    if (name === 'untitled' && lettersOf(line) <= NAME_LONGEST && !/[{}\p{C}]/u.test(line)) {
-      untitled ||= line
-    } else if (name && Object.hasOwn(FIELDS, name) && isGood(line, name as Section)) {
-      const has = (mark: string): boolean => marks.includes(mark)
-      const [bold, winter, spare] = [has('bold'), has('winter'), has('spare')]
-      all.push({ section: name as Section, line, bold, winter, spare, marks })
-    } else bad(line)
-  }
-  return { all: all.filter(({ marks }) => !marks.some((mark) => without.has(mark))), untitled }
-}
 
 export interface Wish {
   section: Section

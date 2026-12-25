@@ -14,7 +14,7 @@ editions:                             # the backend checks the passport's choice
 options: [telegram, login]
 options_required: [telegram, login]
 
-languages: [ru]                       # every language the product has: its built-in texts
+languages: [ru]                       # every language the product has (frontend/src/texts.json)
 
 stacks:
   muxes:                              # the stack's own entry: named as the stack
@@ -62,8 +62,8 @@ packages:
     validate: validate-skin <dir>
     mount:
       - { service: frontend, path: /srv/skin }
-  texts:
-    contract: ">=1,<2"
+  texts:                              # every word a person reads: there are none in the product
+    contract: ">=2,<3"
     apply: runtime
     validate: validate-texts <dir>
     mount:
