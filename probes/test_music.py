@@ -78,12 +78,17 @@ def test_probe_MX_7_a_file_goes_all_the_way(chain: Chain) -> None:
         links.append(link)
 
     # A file reaches the application as it comes, not when the nginx has it whole:
-    # with half of it sent the place is taken already.
+    # half of one is answered, by the application, and the rest is never sent. The
+    # place has served already, so nothing here depends on which request is first.
     body = music(3 * MIB)
     where = place(owner, party, body)
-    end = chain.begin("PUT", where, owner.headers | file, body, 2 * MIB)
-    assert chain.ask("PUT", where, owner.headers | file, body).status == 409
-    assert end().status == 200
+    whole = chain.ask("PUT", where, owner.headers | file, body)
+    assert whole.status == 200
+    half = chain.ask_with_part("PUT", where, owner.headers | file, body, 2 * MIB)
+    assert (half.status, said(half)["error"]) == (
+        409,
+        {"class": "conflict", "message": "The place has served"},
+    )
 
     # The limit of the path is its own: the application says no to what is over
     # 50 MB, and every other address takes no more than before.

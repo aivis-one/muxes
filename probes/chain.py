@@ -19,7 +19,6 @@ import socket
 import ssl
 import subprocess
 import time
-from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID
@@ -331,27 +330,24 @@ class Chain:
     ) -> Answer:
         return ask(self._address, self._trust, method, url, headers, body)
 
-    def begin(
+    def ask_with_part(
         self, method: str, url: str, headers: dict[str, str], body: bytes, sent: int
-    ) -> Callable[[], Answer]:
-        """A request whose first ``sent`` bytes are on their way; called, it sends
-        the rest and gives the answer."""
+    ) -> Answer:
+        """The answer to a request whose body stops after ``sent`` bytes and never
+        ends. An nginx that gathers a body first has nothing to pass on: then there
+        is no answer, and this is a ``TimeoutError``."""
         host, _, path = url.removeprefix("https://").partition("/")
         connection = _To(host, self._address, self._trust)
-        connection.putrequest(method, f"/{path}")
-        for name, value in {**headers, "Content-Length": str(len(body))}.items():
-            connection.putheader(name, value)
-        connection.endheaders(body[:sent])
-
-        def end() -> Answer:
-            try:
-                connection.send(body[sent:])
-                got = connection.getresponse()
-                return Answer(got.status, got.getheaders(), got.read())
-            finally:
-                connection.close()
-
-        return end
+        try:
+            connection.putrequest(method, f"/{path}")
+            for name, value in {**headers, "Content-Length": str(len(body))}.items():
+                connection.putheader(name, value)
+            connection.endheaders(body[:sent])
+            connection.sock.settimeout(20)
+            got = connection.getresponse()
+            return Answer(got.status, got.getheaders(), got.read())
+        finally:
+            connection.close()
 
     @property
     def _trust(self) -> Path:
