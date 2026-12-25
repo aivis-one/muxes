@@ -68,6 +68,17 @@ packages:
     validate: validate-texts <dir>
     mount:
       - { service: frontend, path: /srv/texts }
+  # The starter set of music, for those who have none of their own: `worker` checks it
+  # once more, lays it in the storage and keeps it there (backend/app/starter). The
+  # machine only warns of a package that is refused, and mounts it. `optional`: with no
+  # package there is no set, and everything else works.
+  starter:
+    contract: ">=1,<2"
+    apply: runtime
+    optional: true
+    validate: validate-starter <dir>
+    mount:
+      - { service: worker, path: /srv/starter }
 
 verbs:                                # run by the machine in their service (protocol 8.2)
   # The storage against its registry: reads, changes nothing.

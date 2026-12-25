@@ -32,6 +32,11 @@ EVERY function that writes a track is given ``Held``, the party under its lock.
 ``take`` needs the person's lock too, taken before the party's: the room is of all
 their parties. A leftover is written by whoever deletes the file, with no lock:
 its file is nobody's, and to delete it twice is no harm.
+
+THE STARTER SET (``app/starter``). A track of it is a row as any other and takes a
+place, but its file is the set's, one for all: it is not of anybody's room, and a row
+of it that goes leaves no leftover (``forget``, the one place where a row becomes a
+file to delete).
 """
 
 import logging
@@ -57,6 +62,9 @@ logger = logging.getLogger(__name__)
 
 File = tuple[uuid.UUID, uuid.UUID]
 """A file of the storage: the party and the track."""
+
+SET = uuid.UUID("f3b1c0de-5e7a-4c11-9a5d-0d15c0ba11ad")
+"""What the files of the starter set have in place of a party."""
 
 TRACKS_MOST = 200
 FILE_LARGEST = 50 * 2**20
@@ -90,30 +98,42 @@ class Place:
     artist: str
 
 
+def file_of(track: Track) -> File:
+    """Where the file of the track is."""
+    if track.starter_id is not None:
+        return SET, track.starter_id
+    return track.party_id, track.id
+
+
 def _counts(now: datetime | ColumnElement[datetime]) -> ColumnElement[bool]:
     return or_(Track.until.is_(None), Track.until > now)
 
 
 async def used(session: AsyncSession, owner_id: uuid.UUID) -> int:
-    """The bytes the person's music takes, that of every party of theirs."""
+    """The bytes the person's own music takes, that of every party of theirs."""
     found = await session.scalar(
         select(func.coalesce(func.sum(Track.size), 0))
         .join(Party, Party.id == Track.party_id)
-        .where(Party.owner_id == owner_id, _counts(func.now()))
+        .where(
+            Party.owner_id == owner_id,
+            _counts(func.now()),
+            Track.starter_id.is_(None),
+        )
     )
     return int(found or 0)
 
 
 async def forget(held: Held, *which: ColumnElement[bool]) -> list[File]:
     """Remove the rows of the party that are ``which``; the files there may be of
-    them, each a leftover now. Those that were measured leave the queue first."""
+    them, each a leftover now, but for those of the starter set, which are not the
+    party's. Those that were measured leave the queue first."""
     mine = (Track.party_id == held.party.id, *which)
     measured = select(Track.id).where(*mine, Track.verdict.is_not(None))
     if tracks := list(await held.session.scalars(measured)):
         await queue.leave(held, tracks)
     found = select(
         Track.id, Track.party_id, func.coalesce(Track.until, held.now)
-    ).where(*mine, Track.claimed)
+    ).where(*mine, Track.claimed, Track.starter_id.is_(None))
     columns = ["track_id", "party_id", "not_before"]
     kept = await held.session.scalars(
         insert(Leftover).from_select(columns, found).returning(Leftover.track_id)

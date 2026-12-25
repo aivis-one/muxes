@@ -11,12 +11,15 @@ end, as it disposes of the engine and closes Redis. Neither is a check of
 a new sign-in.
 """
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from functools import partial
 
 from fastapi import FastAPI
+from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.types import ASGIApp
 
 from app.access.comms import Comms
@@ -36,6 +39,7 @@ from app.core.redis import REDIS, make_redis, ping
 from app.core.state import Core, install
 from app.core.storage import Storage
 from app.editions import EDITIONS
+from app.music.models import Starter
 from app.music.router import router as music_router
 from app.parties.router import router as parties_router
 from primer_report import Limits, PrimerReport, Seams
@@ -47,7 +51,33 @@ SERVICE = "muxes"
 # the uploads has a limit of its own there; the machine compares the route's alone.
 MAX_UPLOAD_MB = 1
 
+# What /health waits for the words of the starter set, of the two seconds it has.
+SAID_S = 0.5
+
 logger = logging.getLogger(__name__)
+
+
+class Measured:
+    """The revision of the database, for the check ``db``, and with it what ``worker``
+    says of the starter set: ``warnings`` are built from memory, after the checks. A
+    failure to read the second is no failure of the database: the words stay as they
+    were."""
+
+    def __init__(self, core: Core) -> None:
+        self._core = core
+        self._said: list[str] = []
+
+    async def revision(self) -> str:
+        found = await read_revision(self._core.engine)
+        try:
+            async with asyncio.timeout(SAID_S), self._core.sessions() as session:
+                self._said = await session.scalar(select(Starter.said)) or []
+        except (SQLAlchemyError, OSError, TimeoutError):
+            logger.exception("what is said of the starter set is not read")
+        return found
+
+    def said(self) -> list[str]:
+        return self._said
 
 
 def create_app(settings: Settings | None = None) -> ASGIApp:
@@ -66,6 +96,7 @@ def create_app(settings: Settings | None = None) -> ASGIApp:
         comms=comms,
     )
     head = script_head()
+    measured = Measured(core)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -110,9 +141,10 @@ def create_app(settings: Settings | None = None) -> ASGIApp:
         limits=Limits(max_upload_mb=MAX_UPLOAD_MB),
         # It gives comms nothing, and does not start without what it takes of it.
         seams=Seams(provides=[], requires_satisfied=True),
-        db=partial(read_revision, engine),
+        db=measured.revision,
         head_checks={"schema": at_head(head)},
         checks={REDIS: partial(ping, redis)},
         details=lambda: {"script_head": head},
+        warnings=measured.said,
     )
     return report.install(app)

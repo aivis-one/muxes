@@ -11,12 +11,20 @@ import { ask } from './access'
 import { language } from './clock'
 import type { Texts } from './texts'
 
+// Where a track of the starter set is from. The addresses are https, or it has none.
+export interface Origin {
+  source: string
+  license: string
+  license_url: string
+}
+
 export interface Track {
   id: string
   title: string // empty: nothing said it
   artist: string
   seconds: number | null
   verdict: string | null // what the measure found; null: it is still to come
+  origin: Origin | null // of a track of the starter set
 }
 
 export interface Music {
@@ -24,6 +32,13 @@ export interface Music {
   most: number
   used: number // bytes of all the parties of the person
   room: number
+  starter: number | null // tracks of the starter set the party has not; null: no set
+}
+
+// What the starter set gave: so many tracks, and so many found no place.
+export interface Given {
+  added: number
+  lacked: number
 }
 
 // What the API says no to at once, said by the page before a file is even read.
@@ -60,6 +75,18 @@ export type Said<T> =
   | { said: 'refused'; wrong: keyof Texts }
   | { said: 'conflict' | 'missing' | 'out' | 'failed' }
 
+function isOrigin(raw: unknown): raw is Origin {
+  const given = raw as Partial<Record<keyof Origin, unknown>> | null
+  return (
+    typeof given === 'object' &&
+    given !== null &&
+    typeof given.license === 'string' &&
+    [given.source, given.license_url].every(
+      (each) => typeof each === 'string' && each.startsWith('https://'),
+    )
+  )
+}
+
 function isTrack(raw: unknown): raw is Track {
   const given = raw as Partial<Record<keyof Track, unknown>> | null
   return (
@@ -67,7 +94,8 @@ function isTrack(raw: unknown): raw is Track {
     given !== null &&
     [given.id, given.title, given.artist].every((each) => typeof each === 'string') &&
     (given.seconds === null || typeof given.seconds === 'number') &&
-    (given.verdict === null || typeof given.verdict === 'string')
+    (given.verdict === null || typeof given.verdict === 'string') &&
+    (given.origin === null || isOrigin(given.origin))
   )
 }
 
@@ -78,7 +106,8 @@ function isMusic(raw: unknown): raw is Music {
     given !== null &&
     Array.isArray(given.tracks) &&
     given.tracks.every(isTrack) &&
-    [given.most, given.used, given.room].every((each) => typeof each === 'number')
+    [given.most, given.used, given.room].every((each) => typeof each === 'number') &&
+    (given.starter === null || typeof given.starter === 'number')
   )
 }
 
@@ -134,6 +163,15 @@ export function musicOf(origin: string, party: string): Promise<Said<Music>> {
 
 export function removeTrack(origin: string, party: string, track: string): Promise<Said<true>> {
   return call(origin, 'DELETE', `${tracksOf(party)}/${track}`, undefined, () => true as const)
+}
+
+export function takeStarter(origin: string, party: string): Promise<Said<Given>> {
+  return call(origin, 'POST', `/api/v1/parties/${party}/starter`, undefined, (raw) => {
+    const given = raw as Partial<Record<keyof Given, unknown>> | null
+    return typeof given?.added === 'number' && typeof given.lacked === 'number'
+      ? { added: given.added, lacked: given.lacked }
+      : null
+  })
 }
 
 function takePlace(

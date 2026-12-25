@@ -24,6 +24,7 @@ export const REMOVE = `DELETE ${API}/api/v1${AT}`
 
 export const MUSIC = `${READ}/tracks`
 export const TAKE = `POST ${API}/api/v1${AT}/tracks`
+export const STARTER = `POST ${API}/api/v1${AT}/starter`
 export const UPLOADS = `${API}/api/v1/uploads/${ID}`
 
 export type Answer = () => Response | Promise<Response>
@@ -54,6 +55,7 @@ export const track = (id: string, given: Partial<Track> = {}): Track => ({
   artist: '',
   seconds: null,
   verdict: 'ok',
+  origin: null,
   ...given,
 })
 export const music = (tracks: Track[] = [], given: Partial<Music> = {}): Music => ({
@@ -61,6 +63,7 @@ export const music = (tracks: Track[] = [], given: Partial<Music> = {}): Music =
   most: 200,
   used: 0,
   room: 10 * 2 ** 30,
+  starter: null,
   ...given,
 })
 

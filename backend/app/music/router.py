@@ -31,10 +31,11 @@ from app.core.errors import PHRASE, AppError, ErrorClass, invalid_fields
 from app.core.state import Core, get_core
 from app.core.storage import StorageError
 from app.music import places
-from app.music.models import Track
+from app.music.models import StarterFile, Track
 from app.music.places import ROOM, TRACKS_MOST, Refusal
 from app.music.upload import BrokenError, NoMusicError, upload
 from app.parties.locks import Held, hold_party
+from app.starter.give import give, more
 
 logger = logging.getLogger(__name__)
 
@@ -57,35 +58,58 @@ class Taken(BaseModel):
     id: uuid.UUID
 
 
+class Origin(BaseModel):
+    """Where a track of the starter set is from, and the license it is under."""
+
+    source: str
+    license: str
+    license_url: str
+
+
 class TrackView(BaseModel):
     """A track as the owner sees it. No title -- nothing said it; no length -- the
     file does not say. ``verdict`` -- what the measure found (``Verdict``); none -- it
-    is still to come."""
+    is still to come. ``origin`` -- of a track of the starter set."""
 
     id: uuid.UUID
     title: str
     artist: str
     seconds: float | None
     verdict: str | None
+    origin: Origin | None = None
 
 
 class Music(BaseModel):
     """The tracks of the party in the order they came, and what is left: of the
-    places of the party, and of the bytes of its owner's room."""
+    places of the party, and of the bytes of its owner's room. ``starter`` -- how many
+    tracks of the starter set the party has not; none -- there is no set."""
 
     tracks: list[TrackView]
     most: int
     used: int
     room: int
+    starter: int | None
 
 
-def _view(track: Track) -> TrackView:
+class Added(BaseModel):
+    """What came of the button: so many tracks added, so many found no place."""
+
+    added: int
+    lacked: int
+
+
+def _view(track: Track, file: StarterFile | None = None) -> TrackView:
     return TrackView(
         id=track.id,
         title=track.title,
         artist=track.artist,
         seconds=track.seconds,
         verdict=track.verdict,
+        origin=None
+        if file is None
+        else Origin(
+            source=file.source, license=file.license, license_url=file.license_url
+        ),
     )
 
 
@@ -98,16 +122,18 @@ async def every(
     seen: Annotated[Seen, Depends(PartyRead())],
     session: Annotated[AsyncSession, Depends(get_db_reader)],
 ) -> Music:
-    there = await session.scalars(
-        select(Track)
+    there = await session.execute(
+        select(Track, StarterFile)
+        .outerjoin(StarterFile, StarterFile.id == Track.starter_id)
         .where(Track.party_id == seen.party.id, Track.until.is_(None))
         .order_by(Track.created_at, Track.id)
     )
     return Music(
-        tracks=[_view(track) for track in there],
+        tracks=[_view(track, file) for track, file in there],
         most=TRACKS_MOST,
         used=await places.used(session, seen.party.owner_id),
         room=ROOM,
+        starter=await more(session, seen.party),
     )
 
 
@@ -122,6 +148,21 @@ async def take(
     if isinstance(place, Refusal):
         raise invalid_fields({"file": place})
     return Taken(id=place.track_id)
+
+
+@router.post("/parties/{party_id}/starter")
+async def take_starter(
+    held: Annotated[Held, Depends(PartyWrite())],
+    core: Annotated[Core, Depends(get_core)],
+    after: BackgroundTasks,
+) -> Added:
+    """The starter set, as much of it as the party has not and has places for. Once
+    more, or with no set, it adds nothing."""
+    if held.party.ends_at <= held.now:
+        raise AppError(ErrorClass.CONFLICT, "The party is over")
+    given = await give(held)
+    after.add_task(places.sweep_due, core, given.left)
+    return Added(added=given.added, lacked=given.lacked)
 
 
 @router.put("/uploads/{party_id}/{track_id}")

@@ -87,7 +87,13 @@ def test_a_file_is_a_track(
     body = make_it("salt")
     party = make(owner)
     empty = owner.ask("GET", f"{party}/tracks")
-    assert empty.json() == {"tracks": [], "most": 200, "used": 0, "room": 10 * 2**30}
+    assert empty.json() == {
+        "tracks": [],
+        "most": 200,
+        "used": 0,
+        "room": 10 * 2**30,
+        "starter": None,
+    }
     # called an mp3 by its name and a page by its header: neither is asked
     where = place(owner, party, body, "Группа - Песня.mp3")
     assert titles(owner, party) == []  # not there yet
@@ -110,10 +116,12 @@ def test_a_file_is_a_track(
 
 
 def test_the_list_says_what_the_measure_found(owner: Browser, migrated_db: str) -> None:
-    """A word, and none before it; what was measured besides is not the page's."""
+    """A word, and none before it; what was measured besides is not the page's. Changed
+    by MX-18: ``origin``, of a track of the starter set alone."""
     party = make(owner)
     sent = send(owner, party, mp3()).json()
-    assert set(sent) == {"id", "title", "artist", "seconds", "verdict"}
+    assert set(sent) == {"id", "title", "artist", "seconds", "verdict", "origin"}
+    assert sent["origin"] is None
     assert sent["verdict"] is None
     execute(migrated_db, "UPDATE tracks SET verdict = 'silent'")
     (seen,) = owner.ask("GET", f"{party}/tracks").json()["tracks"]

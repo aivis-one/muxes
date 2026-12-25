@@ -26,6 +26,9 @@ COPY alembic.ini logging.json ./
 COPY migrations/ ./migrations/
 COPY primer_report/ ./primer_report/
 COPY app/ ./app/
+# The machine runs it on the starter set before it mounts one (primer.yaml packages).
+RUN chmod 0755 app/starter/validate.py \
+ && ln -s /app/app/starter/validate.py /usr/local/bin/validate-starter
 # PYTHONTZPATH: no zones of the system. They are those of the package tzdata, of
 # the lock: the system's leave out the old names browsers still send.
 ENV PATH="/opt/venv/bin:$PATH" \

@@ -121,10 +121,11 @@ def test_probe_MX_1_migrations_go_up_down_and_up(clean_db: str) -> None:
     up, on an empty database and on one with people; a table that is not ours
     keeps its rows. Changed by MX-5: the first tables of the product."""
     script = ScriptDirectory.from_config(Config(str(ALEMBIC_INI)))
-    assert script.get_heads() == ["0006"]
+    assert script.get_heads() == ["0007"]
     command.upgrade(alembic_config(), "head")
     assert query_scalar(clean_db, TABLES) == (
-        "alembic_version,leftovers,parties,playing,sessions,tracks,turns,users"
+        "alembic_version,leftovers,parties,playing,sessions,starter,starter_files,"
+        "tracks,turns,users"
     )
     execute(
         clean_db,
@@ -138,7 +139,7 @@ def test_probe_MX_1_migrations_go_up_down_and_up(clean_db: str) -> None:
         assert query_scalar(clean_db, version) == "0001"
         assert query_scalar(clean_db, TABLES) == "alembic_version,of_another"
         command.upgrade(alembic_config(), "head")
-        assert query_scalar(clean_db, version) == "0006"
+        assert query_scalar(clean_db, version) == "0007"
         assert query_scalar(clean_db, "SELECT count(*) FROM users") == 0
     assert query_scalar(clean_db, "SELECT count(*) FROM of_another") == 2
 
@@ -190,7 +191,7 @@ def test_the_step_of_the_measure_keeps_the_tracks(clean_db: str) -> None:
 
 def test_the_step_of_the_queue_keeps_the_music(clean_db: str) -> None:
     """Down and up again with a queue in the database: the tracks and their verdicts
-    stay, the queue goes."""
+    stay, the queue goes. Changed by MX-18: the step is named, as it is not the last."""
     command.upgrade(alembic_config(), "head")
     execute(
         clean_db,
@@ -203,7 +204,7 @@ def test_the_step_of_the_queue_keeps_the_music(clean_db: str) -> None:
         "INSERT INTO playing SELECT id, id, id, 't', '', 0, 9, -14, false FROM parties",
         "UPDATE parties SET version = 5, mix = 2",
     )
-    command.downgrade(alembic_config(), "-1")
+    command.downgrade(alembic_config(), "0005")
     assert query_scalar(clean_db, TABLES) == (
         "alembic_version,leftovers,parties,sessions,tracks,users"
     )

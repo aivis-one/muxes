@@ -1,0 +1,43 @@
+name: starter
+
+# The button that checks a starter set before it is released (README, "Стартовый
+# набор"): the same check a server makes, on the set of STARTER_REPOSITORY at the branch
+# or tag that is entered. It changes nothing anywhere.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Ветка или тег набора"
+        required: true
+        default: main
+
+permissions:
+  contents: read
+
+env:
+  STARTER_REPOSITORY: aivis-one/muxes-starter
+
+jobs:
+  starter:
+    name: The starter set
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install from the lock
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --require-hashes -r backend/requirements.lock
+      - name: The set
+        env:
+          REF: ${{ inputs.ref }}
+        run: git clone --depth 1 --branch "$REF" -- "https://github.com/$STARTER_REPOSITORY.git" "$RUNNER_TEMP/set"
+      - name: Check the set
+        run: |
+          cd backend
+          "$RUNNER_TEMP/venv/bin/python" -m app.starter.validate "$RUNNER_TEMP/set"

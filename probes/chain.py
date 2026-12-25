@@ -165,6 +165,7 @@ class Chain:
         self._env = at / "stack.env"
         self._images = {"app": backend, "frontend": frontend}
         self._address = ("", 0)
+        self._starter: Path | None = None
 
     # -- standing it up --------------------------------------------------------
 
@@ -199,11 +200,14 @@ class Chain:
             "command": f"{served} {log}".split(),
             "networks": own | point | joined("edge", "muxes-app"),
         }
-        worker = {
+        worker: dict[str, object] = {
             "image": self._images["app"],
             "pull_policy": "never",
             "networks": own | point,
         }
+        if self._starter is not None:  # as the machine binds a package
+            bound = {"source": str(self._starter), "target": "/srv/starter"}
+            worker["volumes"] = [{"type": "bind", "read_only": True, **bound}]
         frontend = {
             "image": self._images["frontend"],
             "pull_policy": "never",
@@ -304,6 +308,12 @@ class Chain:
         up = ("up", "-d", "--no-build", "--no-deps", "--wait")
         self._compose(PRODUCT, *up, "worker")
 
+    def mount_starter(self, package: Path | None) -> None:
+        """Another starter set, or none: the worker is made anew, as on a rollout."""
+        self._starter = package
+        self._overrides()
+        self.start_worker()
+
     def in_worker(self, code: str) -> str:
         """What ``code`` of Python prints in the container of the worker."""
         done = self._compose(PRODUCT, "exec", "-T", "worker", "python", "-c", code)
@@ -322,6 +332,12 @@ class Chain:
 
     def stop_storage(self) -> None:
         self._compose(STORAGE, "stop", "muxes-storage")
+
+    def wipe_storage(self) -> None:
+        """What a reinstall of the server does to the music: the volume is new."""
+        self._compose(STORAGE, "down", "-v")
+        self.start_storage()
+        self.prepare()
 
     def prepare(self, *args: str, key: str | None = None) -> str:
         """The job, as the machine runs it; what it said. ``key`` -- another

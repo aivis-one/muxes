@@ -22,12 +22,13 @@ def _of_code(text: str) -> list[str]:
 
 
 def test_a_row_is_locked_in_one_place() -> None:
+    """Changed by MX-18: and the starter set, by a number."""
     found = {
         str(path.relative_to(BACKEND)): _of_code(path.read_text(encoding="utf-8"))
         for path in sorted((BACKEND / "app").rglob("*.py"))
     }
     assert {name: forms for name, forms in found.items() if forms} == {
-        LOCKS: ["with_for_update", "with_for_update"]
+        LOCKS: ["with_for_update", "with_for_update", "pg_advisory", "pg_advisory"]
     }
 
 

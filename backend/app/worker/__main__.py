@@ -1,8 +1,9 @@
 """The process beside ``app``: ``python -m app.worker``.
 
-It measures the tracks and removes what is out of its term (``work.py``). It has the
-database and the storage, and neither Redis nor comms. It does not start on a schema
-that is not of this code: ``restart`` tries again, and the machine migrates first.
+It measures the tracks, removes what is out of its term (``work.py``) and keeps the
+starter set (``app/starter/keep.py``). It has the database and the storage, and neither
+Redis nor comms. It does not start on a schema that is not of this code: ``restart``
+tries again, and the machine migrates first.
 
 Where ``ffmpeg`` cannot be shut in (``app/music/cage.py``) nothing is measured, and the
 log says so at every start; the rest is done.
@@ -23,10 +24,12 @@ from app.config import Common
 from app.core.database import make_engine, make_sessions, read_revision, script_head
 from app.core.storage import Storage
 from app.music.measure import NoCageError, check_cage
+from app.starter.keep import DIRECTORY, Keeper
 from app.worker.pulse import Loop, Pulse
 from app.worker.work import (
     MEASURE_AT_ONCE,
     MEASURE_BOUND_S,
+    STARTER_BOUND_S,
     TIDY_BOUND_S,
     measuring,
     tidying,
@@ -71,7 +74,11 @@ async def run(settings: Common) -> None:
         head = script_head()
         if (revision := await read_revision(engine)) != head:
             raise RuntimeError(f"the schema is {revision}, this code is of {head}")
-        work = [(Loop("tidy", TIDY_BOUND_S), tidying(own))]
+        starter = Loop("starter", STARTER_BOUND_S)
+        work = [
+            (Loop("tidy", TIDY_BOUND_S), tidying(own)),
+            (starter, Keeper(own, starter, DIRECTORY).act),
+        ]
         if await _can_measure():
             work += [
                 (Loop(f"measure-{number}", MEASURE_BOUND_S), measuring(own))

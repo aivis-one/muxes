@@ -18,6 +18,8 @@ class Double:
     types: list[str | None] = field(default_factory=list)
     there: dict[str, bytes] = field(default_factory=dict)
     """What was put and not deleted, by its path."""
+    looks: bool = False
+    """HEAD of a file is answered by what is ``there``."""
     writes: threading.Event = field(default_factory=threading.Event)
     """Cleared, it holds every PUT that has come whole, before it is kept."""
     cut: int | None = None
@@ -59,6 +61,9 @@ def s3_double() -> Iterator[Double]:
                     double.there[self.path] = double.bodies[-1]
             elif self.command == "DELETE" and status == 200:
                 double.there.pop(self.path, None)
+            elif self.command == "HEAD" and double.looks and status == 200:
+                if self.path.count("/") > 2 and self.path not in double.there:
+                    status, code = 404, "NoSuchKey"
             elif self.command == "GET" and (status, code) == (200, ""):
                 body = double.there.get(self.path)
                 if body is None:

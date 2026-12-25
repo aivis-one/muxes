@@ -16,8 +16,8 @@ installs it from `primer.yaml`.
   its exact version, and what it must know of the product. It signs people in
   through Telegram; the product itself goes nowhere outside.
 - `docker-compose.yml` -- `app`, `worker`, `frontend`, `postgres`, `redis`. `worker`
-  is the image of `app` with another command: it measures the tracks and removes the
-  old music. Redis keeps nothing on disk, for a restart may empty it: the limits of
+  is the image of `app` with another command: it measures the tracks, removes the
+  old music and keeps the starter set. Redis keeps nothing on disk, for a restart may empty it: the limits of
   requests and the attempts to sign in.
 - `docker-compose.storage.yml` -- the stack `muxes-storage`, the tracks of the
   parties: RustFS, closed, and the job that prepares it from
@@ -30,8 +30,8 @@ installs it from `primer.yaml`.
   (`storage.py`), the one form of every error (`errors.py`), the refusal of
   other sites (`origin.py`). `app/access/` is the sign-in, the sessions and the
   rules of access, `app/parties/` the parties, `app/music/` their music,
-  `app/queue/` what of it sounds and what is next, `app/worker/` the process
-  `worker`.
+  `app/queue/` what of it sounds and what is next, `app/starter/` the starter set,
+  `app/worker/` the process `worker`.
   `primer_report/` serves `/health` and `/ready` and writes JSON logs.
 - `frontend/` -- the page. It reads `/config.json`, which its container renders
   from `API_BASE_URL`, `LANGUAGES` and `DEFAULT_LANGUAGE` at start; the image
@@ -44,7 +44,8 @@ installs it from `primer.yaml`.
   mounts them read-only, `frontend/nginx/package.js` checks and serves them as
   `/skin.css` and `/texts.json`. With no brand the page keeps its neutral look
   and its own texts. CI checks the core with the product's brand,
-  `aivis-one/muxes-brand`, at its pinned tag.
+  `aivis-one/muxes-brand`, at its pinned tag. A third package, `starter`, is the music
+  for those who have none: `worker` alone sees it (below).
 - `probes/` -- checks of the built images and of the way of a track through both
   proxies (they need a docker daemon, and the machine for the config of its
   nginx), of the compose files, `primer.yaml` and the names in the tree.
@@ -60,8 +61,9 @@ the places (`primer_report/logs.py`).
 No state is kept at module level: `python -m tests.singletons` in `backend/`
 holds it.
 
-CI (`.github/workflows/ci.yml`) runs four jobs: backend, frontend, image and
-check.
+CI (`.github/workflows/ci.yml`) runs five jobs: backend, frontend, screen, image
+and check. The button **starter** (`starter.yml`) checks a starter set and changes
+nothing.
 
 ## How a person signs in
 
@@ -162,13 +164,142 @@ said twice or late changes nothing. A shuffle, which has no such number, brings 
 count of the shuffles before it. It mixes what was not heard, or, once everything was,
 all but what sounds and the nearest.
 
-A track enters the queue when `worker` finds it good and leaves it when it is removed;
+A track enters the queue when `worker` finds it good, one of the starter set at once when
+it is taken, and leaves it when it is removed;
 what sounds then sounds to its end. **One that the screen cannot play is no good from
 then on**, though `worker` could: remove it and upload it again. Three such refusals
 running, `queue.refused` in the log of `app` with no `queue.started` between them, mean
 that the screen is broken, not the files.
 
 The `version` of a party grows when what the screen is shown changes, and only then.
+
+## The starter set
+
+Music for a host who brought none, one for all the parties. It comes as a package of the
+machine, `starter`: a repository of its own at a tag the passport names, bound read-only
+to `worker` at `/srv/starter`. At its start and every five minutes `worker` looks at it
+(`backend/app/starter/keep.py`): checks and measures it once, lays in the storage
+whatever is not there, and in one transaction makes it the set. So it comes back by itself
+after a reinstall. The machine runs the same check, `validate-starter`, on every rollout,
+but only warns: the set that is refused by `worker` leaves the one before it in its place.
+
+A set is taken whole or not at all (`package.py`). What is wrong with it stands in
+`warnings` of `/health`, where the Panel shows it; that there is no package at all stands
+there too, as one line, and is no fault.
+
+The files lie as `<set>/<file>`, a UUID of the set in place of a party's (`places.SET`).
+A track of it in a party is a row as any other, takes a place, and says whose file it has
+(`tracks.starter_id`); it is not of the person's 10 GB, and its removal touches no file. A
+file that is in the set no more is kept while a party has it, then goes through
+`leftovers`. **After the storage is wiped only the set of the package comes back**: tracks
+of a set before it are lost with the rest of the music.
+
+To put a set on a server:
+
+1. the repository, `aivis-one/muxes-starter`, public, its files as below;
+2. the button **starter** of this repository on its branch `main` -- green;
+3. in that repository: Releases -> Draft a new release, the tag `v0.1.0`, the next one
+   `v0.1.1`. A tag that was given is never moved;
+4. the passport of the server, `packages`:
+   `starter: { repo: "git@github.com:aivis-one/muxes-starter.git", version: 0.1.0 }`;
+5. the key the Panel shows for the new repository goes to its Deploy keys, then **Update**.
+   In a minute or two `/health` has no line of the set, and the page has the button.
+
+The machine takes the whole history of the repository, so a file that was replaced goes on
+taking its place on the disk of the server: some 300 MB of music are 600 on the disk and
+300 more in the storage.
+
+### Стартовый набор: как его собрать
+
+Этот раздел -- для того, кто подбирает музыку. Программировать не нужно.
+
+**Что лежит в репозитории набора:**
+
+```
+primer-package.yaml
+starter.yaml
+tracks/
+  01.mp3
+  02.mp3
+  03.flac
+```
+
+**1. Файлы.** Кладите музыку в папку `tracks`. Называйте файлы номерами: `01.mp3`,
+`02.mp3` и так далее, после `99` -- `100.mp3`. Названий и имён в имени файла быть не
+должно: они пишутся в список. Подходят MP3, M4A, AAC, FLAC, WAV, OGG и OPUS, до 50 МБ
+каждый, не больше 200 файлов. Лишних файлов в папке `tracks` быть не должно.
+
+**2. Файл `primer-package.yaml`.** Скопируйте эти две строки и больше его не трогайте:
+
+```yaml
+schema: 1
+contract: "1.0"
+```
+
+**3. Список `starter.yaml`.** Про каждый файл -- шесть строк. Все шесть обязательны:
+
+| Строка | Что вписать |
+|---|---|
+| `file` | имя файла из папки `tracks` |
+| `title` | название трека |
+| `artist` | исполнитель |
+| `source` | адрес страницы, откуда трек взят; начинается с `https://` |
+| `license` | название лицензии, как на той странице |
+| `license_url` | адрес текста лицензии; начинается с `https://` |
+
+Готовый пример. Скопируйте и замените своим:
+
+```yaml
+tracks:
+  - file: 01.mp3
+    title: "Ночной проспект"
+    artist: "Группа «Пример»"
+    source: "https://example.com/music/night-avenue"
+    license: "CC BY 4.0"
+    license_url: "https://creativecommons.org/licenses/by/4.0/"
+
+  - file: 02.mp3
+    title: "1999"
+    artist: "Another Example"
+    source: "https://example.com/music/1999"
+    license: "CC0 1.0"
+    license_url: "https://creativecommons.org/publicdomain/zero/1.0/"
+```
+
+Правила простые: текст -- в кавычках; отступы -- пробелами, как в примере, не клавишей
+Tab; порядок в списке -- это порядок треков на вечеринке. Если кавычка нужна внутри
+текста, берите «ёлочки». Название, исполнителя, источник и лицензию увидит хозяин
+вечеринки.
+
+**4. Лицензия.** Берите трек, только если на его странице прямо написано, что его можно
+использовать на публичных мероприятиях бесплатно. Нет такой строки или вы сомневаетесь --
+не берите. Сохраните ссылку на страницу: она и есть `source`.
+
+**5. Отправка файлов.** Через сайт GitHub проходят файлы до 25 МБ. Файлы больше отправляйте
+программой GitHub Desktop.
+
+**6. Проверка, до выпуска.** Откройте репозиторий `muxes` на GitHub -> **Actions** ->
+слева **starter** -> **Run workflow** -> оставьте `main` -> зелёная кнопка. Через пару минут
+рядом появится знак:
+
+- зелёный -- набор годен, скажите владельцу, что его можно выпускать;
+- красный -- нажмите на строку, потом на **The starter set**, потом на **Check the set**. Там
+  написано, что не так и с каким файлом. Исправьте и запустите ещё раз.
+
+Что может быть написано:
+
+| Сообщение | Что сделать |
+|---|---|
+| `01.mp3: no license` | в списке не заполнена строка `license`; так же с другими строками |
+| `title is not a text: put it in quotes` | поставьте кавычки вокруг названия |
+| `is not an address that begins with https://` | проверьте адрес: без пробелов, начинается с `https://` |
+| `there is no such file` | файла нет в папке `tracks` или номер написан иначе |
+| `files in tracks/ that starter.yaml does not name` | лишний файл: впишите его в список или удалите |
+| `its file is not named by a number` | переименуйте файл в номер, например `07.mp3` |
+| `it is the same file as 01.mp3` | один и тот же трек лежит дважды, удалите второй |
+| `nothing is heard in it`, `less than five seconds` | в файле тишина, или он слишком короткий |
+| `it is not music`, `it does not play`, `it is ALAC` | файл испорчен или не того вида: сохраните его в MP3 |
+| `starter.yaml: it cannot be read, line 12` | в списке ошибка возле строки 12: кавычка, отступ или двоеточие |
 
 ## How long the music is kept
 

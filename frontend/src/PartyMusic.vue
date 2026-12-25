@@ -9,6 +9,7 @@ import {
   musicOf,
   removeTrack,
   sizeOf,
+  takeStarter,
   Uploads,
   type Music,
   type Stage,
@@ -34,6 +35,9 @@ const emit = defineEmits<{ over: []; missing: []; out: [] }>()
 const music = shallowRef<Music | null>(null)
 const failed = ref(false)
 const wrong = ref(false)
+const taking = ref(false)
+const starterFailed = ref(false)
+const lacked = ref(0)
 const removing = ref(new Set<string>())
 const chooser = ref<HTMLInputElement | null>(null)
 
@@ -112,6 +116,27 @@ async function look(): Promise<void> {
   }
 }
 
+// Whatever came of it the list says: another tab may have taken the set before.
+async function take(): Promise<void> {
+  taking.value = true
+  starterFailed.value = false
+  lacked.value = 0
+  const given = await takeStarter(props.apiOrigin, props.party)
+  if (given.said === 'done') {
+    lacked.value = given.value.lacked
+    await look()
+  } else if (given.said === 'conflict') {
+    emit('over')
+  } else if (given.said === 'missing') {
+    emit('missing')
+  } else if (given.said === 'out') {
+    emit('out')
+  } else {
+    starterFailed.value = true
+  }
+  taking.value = false
+}
+
 function seen(): void {
   window.clearTimeout(timer)
   timer = undefined
@@ -133,6 +158,7 @@ function chosen(): void {
 
 async function remove(track: Track): Promise<void> {
   wrong.value = false
+  lacked.value = 0 // there is a place now
   removing.value.add(track.id)
   const done = await removeTrack(props.apiOrigin, props.party, track.id)
   removing.value.delete(track.id)
@@ -201,6 +227,21 @@ defineExpose({ stop: () => uploads.stop() })
           {{ texts.music_add }}
         </button>
         <p class="hint">{{ texts.music_hint }}</p>
+        <div v-if="music.starter !== null" class="starter" data-test="starter">
+          <template v-if="music.starter > 0">
+            <button type="button" :disabled="taking" data-test="take-starter" @click="take">
+              {{ texts.starter_take }}
+            </button>
+            <p class="hint">{{ filled(texts.starter_hint, { count: String(music.starter) }) }}</p>
+          </template>
+          <p v-else class="hint" data-test="starter-taken">{{ texts.starter_taken }}</p>
+          <p v-if="lacked > 0" role="status" data-test="starter-lacked">
+            {{ filled(texts.starter_lacked, { count: String(lacked), most: String(music.most) }) }}
+          </p>
+          <p v-if="starterFailed" role="alert" data-test="starter-failed">
+            {{ texts.starter_failed }}
+          </p>
+        </div>
       </template>
 
       <ul v-if="uploads.list.length > 0" data-test="uploads">
@@ -228,6 +269,18 @@ defineExpose({ stop: () => uploads.stop() })
           <div>
             <bdi class="title">{{ named(track) }}</bdi>
             <bdi v-if="track.artist" data-test="artist">{{ track.artist }}</bdi>
+            <span v-if="track.origin" class="origin" data-test="origin">
+              <a :href="track.origin.source" target="origin" rel="noopener noreferrer">{{
+                texts.track_source
+              }}</a>
+              <a
+                :href="track.origin.license_url"
+                target="origin"
+                rel="noopener noreferrer"
+                :aria-label="`${texts.track_license}: ${track.origin.license}`"
+                ><bdi>{{ track.origin.license }}</bdi></a
+              >
+            </span>
             <span v-if="track.verdict === null" data-test="waits">{{ texts.track_waiting }}</span>
             <span v-else-if="flawed(track)" data-test="flaw">{{ flawed(track) }}</span>
           </div>
@@ -283,6 +336,21 @@ li div {
 progress {
   width: 100%;
   accent-color: var(--color-brand-primary);
+}
+
+.starter {
+  margin-top: 1rem;
+}
+
+.starter button {
+  width: 100%;
+}
+
+.origin {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  font-size: 0.875rem;
 }
 
 .hint {

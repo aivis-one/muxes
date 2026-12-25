@@ -1,4 +1,5 @@
-"""The loops of the worker: two measure tracks, one tidies up.
+"""The loops of the worker: two measure tracks, one tidies up, one keeps the starter
+set (``app/starter/keep.py``).
 
 A failure that is no fault of a file -- the storage or the database is down -- stops
 nobody for good: the loop waits, each time twice as long, and tries for ever. A track
@@ -17,6 +18,7 @@ from app.music import jobs
 from app.music.jobs import Job
 from app.music.measure import NoCageError, RefusedError, Sound, Verdict, measure
 from app.parties.locks import hold_party
+from app.starter.package import MEASURE_S, TRIES
 from app.worker.pulse import Loop
 from app.worker.tidy import tidy
 
@@ -38,6 +40,9 @@ MEASURE_BOUND_S = (jobs.DOWNLOAD + jobs.MEASURE).total_seconds() + MARGIN_S
 # A pass of tidying steps at its ends alone: a storage that hangs takes half a minute
 # to say no, and the first no ends the pass.
 TIDY_BOUND_S = 15 * 60.0
+# The longest step of the starter set is a track measured as often as it may be; to
+# write a file, or to wait for the lock of the set, is less.
+STARTER_BOUND_S = TRIES * MEASURE_S + MARGIN_S
 
 
 async def _take(stores: Stores) -> Job | None:

@@ -57,6 +57,20 @@ def test_the_music_is_in_no_backup_and_never_laid_on_disk() -> None:
     assert "proxy_max_temp_file_size 0;" in template.read_text(encoding="utf-8")
 
 
+def test_the_starter_set_is_mounted_where_the_worker_looks() -> None:
+    """The slot the passport may leave empty; its check is in the image of the worker,
+    for the machine runs it in the service it mounts the package into."""
+    slot = _entry(_primer(), "packages", "starter")
+    assert isinstance(slot, dict)
+    assert slot["optional"] is True
+    assert slot["validate"] == "validate-starter <dir>"
+    assert slot["mount"] == [{"service": "worker", "path": "/srv/starter"}]
+    keep = (ROOT / "backend" / "app" / "starter" / "keep.py").read_text("utf-8")
+    assert 'DIRECTORY = Path("/srv/starter")' in keep
+    dockerfile = (ROOT / "backend" / "Dockerfile").read_text(encoding="utf-8")
+    assert "/usr/local/bin/validate-starter" in dockerfile
+
+
 def test_the_worker_is_the_image_of_app_with_another_command() -> None:
     """What it asks of its environment is all it is given, and the machine stops it
     before the schema is changed under it."""

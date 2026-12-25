@@ -5,7 +5,8 @@ is after the change, and writes the difference, in the transaction of ``Held``, 
 party under its lock. Whoever comes there:
 
 - ``act`` -- a command: of the screen, of the remote;
-- ``enter`` -- a track is found good (``app/music/jobs.py``);
+- ``enter`` -- a track is found good (``app/music/jobs.py``), or is of the starter set,
+  good beforehand (``app/starter/give.py``);
 - ``leave`` -- tracks go (``app/music/places.py``);
 - ``anew`` -- the party is held once more (``app/parties/router.py``).
 

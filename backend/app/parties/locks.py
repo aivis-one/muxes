@@ -7,19 +7,27 @@ second way to take it, and a test holds that (``tests/test_locks.py``): a route
 comes through the rule ``PartyWrite``, which calls it; whoever is no route, by
 ``hold_party`` itself.
 
-THE ORDER is one: the row of a person, then that of a party. Whoever holds a party
-takes no person after it.
+THE LOCK OF THE STARTER SET is a number of the database and no row. A party that takes
+the set shares it, ``worker`` that changes the set has it alone. Rows would do but for
+one thing: Postgres lets those who share a row in past the one who waits for it alone,
+and while parties go on taking the set it would wait for ever (seen: 45 s under eight
+of them, and ``lock_timeout`` did not end it). This lock has a queue.
+
+THE ORDER is one: the row of a person, then that of a party, then the starter set.
+Whoever holds a party takes no person after it; whoever holds the set takes nothing.
 
 WHO WRITES A PARTY today: ``POST`` (under the lock of its owner, for there is no
 row yet), ``PUT`` (under both: a party that was over counts again), ``DELETE`` (under
 its own). WHO WRITES ITS MUSIC (``app/music/places.py``): a place for a file is
 taken under both, for the room is of all the parties of a person; everything else --
-the beginning and the end of an upload, a removal -- under the party's own. So does
+the beginning and the end of an upload, a removal, the starter set taken (under the
+set's too, shared) -- under the party's own. So does
 the worker (``app/worker``), by itself: it takes a track to measure and writes what came
 of it, removes the music of a party that is closed, clears uploads out of term.
 
 WHO WRITES ITS QUEUE (``app/queue/store.py``), always under the party's own: the
 commands of the screen and of the remote; the worker, when a track is found good;
+the starter set taken;
 whoever removes a track; ``PUT``, when a party that was over is held once more. The
 version of the party and the number of its shuffles are written there too, and the
 verdict of a track the screen could not play.
@@ -34,11 +42,16 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.models import User
 from app.parties.models import Party
+
+SET_LOCK = 1808
+"""The number of the lock of the starter set; the product has no other."""
+
+SET_WAIT_S = 30
 
 
 @dataclass(frozen=True)
@@ -81,4 +94,17 @@ async def hold_person(session: AsyncSession, user_id: uuid.UUID) -> datetime:
     requests that add to it go one after the other. The time after it is taken."""
     query = select(User.id).where(User.id == user_id).with_for_update(key_share=True)
     await session.execute(query)
+    return await _now(session)
+
+
+async def share_set(session: AsyncSession) -> None:
+    """The starter set stays as it is to the end of the transaction."""
+    await session.execute(select(func.pg_advisory_xact_lock_shared(SET_LOCK)))
+
+
+async def hold_set(session: AsyncSession) -> datetime:
+    """The lock of the starter set, to change it; the time after it is taken. No longer
+    than ``SET_WAIT_S`` is waited: then it is an error of the database."""
+    await session.execute(text(f"SET LOCAL lock_timeout = '{SET_WAIT_S}s'"))
+    await session.execute(select(func.pg_advisory_xact_lock(SET_LOCK)))
     return await _now(session)

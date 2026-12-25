@@ -85,6 +85,13 @@ export interface Texts {
   music_failed: string
   no_tracks: string
   music_kept: string
+  starter_take: string
+  starter_hint: string
+  starter_taken: string
+  starter_lacked: string
+  starter_failed: string
+  track_source: string
+  track_license: string
   music_gone: string
   untitled: string
   track_waiting: string

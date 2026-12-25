@@ -25,7 +25,7 @@ class RegistryError(ValueError):
     """The registry has not the shape this module requires."""
 
 
-class _UniqueKeyLoader(yaml.SafeLoader):
+class UniqueKeyLoader(yaml.SafeLoader):
     """A mapping key written twice is refused: YAML keeps the last in silence."""
 
     def construct_mapping(
@@ -109,7 +109,7 @@ def _key(name: str, raw: object) -> ServiceKey:
 def parse_registry(text: str) -> Registry:
     """The registry of the YAML ``text``."""
     # The loader is SafeLoader with one refusal more.
-    raw: object = yaml.load(text, Loader=_UniqueKeyLoader)  # noqa: S506
+    raw: object = yaml.load(text, Loader=UniqueKeyLoader)  # noqa: S506
     buckets, keys = _fields("registry", raw, "buckets", "service_keys")
     found = tuple(_key(name, entry) for name, entry in _named("service_keys", keys))
     if len({key.secret_env for key in found}) != len(found):
