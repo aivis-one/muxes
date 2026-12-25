@@ -5,14 +5,23 @@ has no limits to give (the machine takes none), so the process takes them on its
 for good, and only then becomes ``ffmpeg``:
 
 - it dies with ``parent``, whatever ends that;
-- it can gain no rights, and gives way to everybody (``nice``);
+- it has no rights of root, whoever runs it, and can gain none; it gives way to
+  everybody (``nice``);
 - so much of memory, of the processor and of open files; not a byte to a file;
+- **nobody's memory** and nobody's environment, where the secrets are: neither the
+  parent's, nor of the ``ffmpeg`` beside it, nor of the healthcheck, a process of its
+  own every ten seconds with every secret of the container. ``/proc`` is read as any
+  file, and seccomp sees no names: it is Landlock that lets a process look into those
+  alone that are as shut as it is. The worker hides itself besides (``hide``);
+- it can stop nobody: the calls that send a signal are refused, and those that take
+  another's memory by its number;
 - **no network**: the calls that make a socket, and ``io_uring``, which makes one
   without them, are refused by the kernel (seccomp). A number of a call means
   itself on one architecture alone: on any other nothing is run at all.
 
 Whatever of it cannot be done ends the process with ``NO_CAGE``: a file is never
-decoded without it. ``check`` in place of a command says that it holds.
+decoded without it, and the last line it writes names the layer (``SAYS``). ``check`` in
+place of a command tries them from inside.
 
 Nothing of the product is imported: ``-I -S`` start it in some 10 ms.
 """
@@ -27,54 +36,107 @@ import struct
 import sys
 
 NO_CAGE = 97
+SAYS = "no cage: "
 
 MEMORY = 2**30
 CPU_S = 300
 FILES = 64
 
 _PR_SET_PDEATHSIG = 1
+_PR_GET_DUMPABLE = 3
+_PR_SET_DUMPABLE = 4
 _PR_SET_SECCOMP = 22
 _PR_SET_NO_NEW_PRIVS = 38
 _MODE_FILTER = 2
 
 _ARCH_X86_64 = 0xC000003E
-_SOCKET, _SOCKETPAIR, _IO_URING_SETUP = 41, 53, 425
+REFUSED = {
+    "socket": 41,
+    "socketpair": 53,
+    "io_uring_setup": 425,
+    "kill": 62,
+    "tkill": 200,
+    "tgkill": 234,
+    "rt_sigqueueinfo": 129,
+    "rt_tgsigqueueinfo": 297,
+    "pidfd_send_signal": 424,
+    "ptrace": 101,
+    "process_vm_readv": 310,
+    "process_vm_writev": 311,
+    "pidfd_getfd": 438,
+}
 _X32 = 0x40000000  # the same calls once more, for programs of 32-bit pointers
 
 _LOAD, _EQUAL, _AT_LEAST, _RETURN = 0x20, 0x15, 0x35, 0x06
 _ALLOW, _REFUSE = 0x7FFF0000, 0x00050000 | 1  # EPERM
 
+_CAPSET, _CAPSET_VERSION = 126, 0x20080522
+_LANDLOCK_CREATE_RULESET, _LANDLOCK_RESTRICT_SELF = 444, 446
+# A set of rules must be of something. No program of ours makes a device, and it could
+# not; what is wanted is that whoever is under rules looks into nobody who is not.
+_LANDLOCK_MAKE_BLOCK = 1 << 11
+
 
 def _filter() -> bytes:
     """The program the kernel runs on every call: the architecture, then the
-    number. A jump counts the lines it passes."""
+    number. A jump counts the lines it passes, to the last one here."""
+    many = len(REFUSED)
     lines = (
         (_LOAD, 0, 0, 4),
-        (_EQUAL, 0, 6, _ARCH_X86_64),
+        (_EQUAL, 0, many + 3, _ARCH_X86_64),
         (_LOAD, 0, 0, 0),
-        (_AT_LEAST, 4, 0, _X32),
-        (_EQUAL, 3, 0, _SOCKET),
-        (_EQUAL, 2, 0, _SOCKETPAIR),
-        (_EQUAL, 1, 0, _IO_URING_SETUP),
+        (_AT_LEAST, many + 1, 0, _X32),
+        *((_EQUAL, many - at, 0, call) for at, call in enumerate(REFUSED.values())),
         (_RETURN, 0, 0, _ALLOW),
         (_RETURN, 0, 0, _REFUSE),
     )
     return b"".join(struct.pack("HBBI", *line) for line in lines)
 
 
-def _prctl(*args: object) -> None:
+class NotShutError(Exception):
+    """A layer that is not there: its name, and why."""
+
+
+def _prctl(layer: str, *args: object) -> None:
     libc = ctypes.CDLL(None, use_errno=True)
     if libc.prctl(*args, *(0,) * (5 - len(args))) != 0:
-        raise OSError(ctypes.get_errno(), "prctl")
+        raise NotShutError(f"{layer}: {os.strerror(ctypes.get_errno())}")
+
+
+def _rights() -> None:
+    """The image has no root, but the kernel shows root what Landlock would not."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    whom = ctypes.create_string_buffer(struct.pack("Ii", _CAPSET_VERSION, 0), 8)
+    if libc.syscall(_CAPSET, whom, ctypes.create_string_buffer(24)) != 0:
+        raise NotShutError(f"rights of root: {os.strerror(ctypes.get_errno())}")
+
+
+def _landlock() -> None:
+    libc = ctypes.CDLL(None, use_errno=True)
+    rules = ctypes.create_string_buffer(struct.pack("Q", _LANDLOCK_MAKE_BLOCK), 8)
+    held = libc.syscall(_LANDLOCK_CREATE_RULESET, rules, ctypes.c_size_t(8), 0)
+    if held < 0 or libc.syscall(_LANDLOCK_RESTRICT_SELF, held, 0) != 0:
+        raise NotShutError(f"landlock: {os.strerror(ctypes.get_errno())}")
+    os.close(held)
+
+
+def hide() -> None:
+    """Nobody but root looks into this process from now on, however it is shut itself.
+    A program begun by it is not hidden: that is why it is not enough."""
+    _prctl("dumpable", _PR_SET_DUMPABLE, 0)
+
+
+def is_hidden() -> bool:
+    return bool(ctypes.CDLL(None).prctl(_PR_GET_DUMPABLE, 0, 0, 0, 0) == 0)
 
 
 def shut(parent: int) -> None:
     """Everything above, for this process and whatever it becomes."""
     if platform.machine() != "x86_64":
-        raise OSError(f"no cage for {platform.machine()}")
-    _prctl(_PR_SET_PDEATHSIG, int(signal.SIGKILL))
+        raise NotShutError(f"seccomp: no numbers for {platform.machine()}")
+    _prctl("death with the parent", _PR_SET_PDEATHSIG, int(signal.SIGKILL))
     if os.getppid() != parent:
-        raise OSError("the parent is gone")
+        raise NotShutError("death with the parent: it is gone")
     os.nice(19 - os.nice(0))
     for what, most in (
         (resource.RLIMIT_AS, MEMORY),
@@ -87,27 +149,37 @@ def shut(parent: int) -> None:
     lines = _filter()
     held = ctypes.create_string_buffer(lines, len(lines))
     program = struct.pack("HxxxxxxP", len(lines) // 8, ctypes.addressof(held))
-    _prctl(_PR_SET_NO_NEW_PRIVS, 1)
-    _prctl(_PR_SET_SECCOMP, _MODE_FILTER, program)
+    _prctl("no new rights", _PR_SET_NO_NEW_PRIVS, 1)
+    _rights()
+    _landlock()
+    _prctl("seccomp", _PR_SET_SECCOMP, _MODE_FILTER, program)
 
 
-def holds() -> bool:
-    """Is the network shut."""
+def tried(parent: int) -> None:
+    """From inside: the network, and the parent as a file of ``/proc``."""
     try:
         socket.socket().close()
     except PermissionError:
-        return True
-    return False
+        pass
+    else:
+        raise NotShutError("seccomp: a socket is made")
+    for name, how in (("environ", os.O_RDONLY), ("mem", os.O_RDWR)):
+        try:
+            os.close(os.open(f"/proc/{parent}/{name}", how))
+        except PermissionError:
+            continue
+        raise NotShutError(f"landlock: {name} of the parent is open")
 
 
 def main(parent: str, *command: str) -> int:
     try:
         shut(int(parent))
         if command == ("check",):
-            return 0 if holds() else NO_CAGE
+            tried(int(parent))
+            return 0
         os.execv(command[0], command)  # noqa: S606 -- its own arguments, no shell
-    except OSError as error:
-        print(f"no cage: {error.strerror or error}", file=sys.stderr)
+    except (NotShutError, OSError) as error:
+        print(f"{SAYS}{error}", file=sys.stderr)
         return NO_CAGE
 
 

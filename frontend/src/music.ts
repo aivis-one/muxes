@@ -24,6 +24,7 @@ export interface Track {
   artist: string
   seconds: number | null
   verdict: string | null // what the measure found; null: it is still to come
+  late: boolean // it is to come for longer than it should
   origin: Origin | null // of a track of the starter set
 }
 
@@ -53,6 +54,8 @@ const WORDS = new Map<string, keyof Texts>([
   ['too_many', 'file_too_many'],
   ['no_room', 'file_no_room'],
   ['broken', 'file_broken'],
+  ['at_once', 'file_at_once'],
+  ['no_disk', 'file_no_disk'],
 ])
 const VERDICTS = new Map<string, keyof Texts>([
   ['silent', 'track_silent'],
@@ -60,7 +63,12 @@ const VERDICTS = new Map<string, keyof Texts>([
   ['lost', 'track_lost'],
 ])
 // What may go well the second time.
-const PASSING: readonly (keyof Texts)[] = ['file_broken', 'file_unread', 'file_failed']
+const PASSING: readonly (keyof Texts)[] = [
+  'file_broken',
+  'file_unread',
+  'file_failed',
+  'file_no_disk',
+]
 
 // Why a track is not played, `null` -- it is, or is still to be measured. A word the
 // page does not know is one that is not played all the same.
@@ -95,6 +103,7 @@ function isTrack(raw: unknown): raw is Track {
     [given.id, given.title, given.artist].every((each) => typeof each === 'string') &&
     (given.seconds === null || typeof given.seconds === 'number') &&
     (given.verdict === null || typeof given.verdict === 'string') &&
+    typeof given.late === 'boolean' &&
     (given.origin === null || isOrigin(given.origin))
   )
 }
@@ -223,8 +232,9 @@ async function fingerprint(file: File): Promise<string> {
 
 // -- the files on their way ----------------------------------------------------------
 
-// `reading` -- its fingerprint and its place; `saving` -- it has gone, the API judges.
-export type Stage = 'waiting' | 'reading' | 'sending' | 'saving' | 'refused'
+// `reading` -- its fingerprint and its place; `saving` -- it has gone, the API judges;
+// `held` -- the person has as many files on their way as they may, in other tabs too.
+export type Stage = 'waiting' | 'held' | 'reading' | 'sending' | 'saving' | 'refused'
 
 export interface Upload {
   readonly key: number
@@ -243,8 +253,10 @@ export interface Heard {
 }
 
 export const AT_ONCE = 2
+export const HELD_MS = 5000
 
-// Two files go at once, the rest wait. A refusal is one file's; a party that is over
+// Two files go at once, the rest wait. One that is held tries again by itself, and until
+// then nobody after it does: they would hear the same. A refusal is one file's; a party that is over
 // refuses every file that has no place yet, and one that is gone, or a session, ends
 // them all.
 export class Uploads {
@@ -340,8 +352,18 @@ export class Uploads {
     upload.again = PASSING.includes(wrong)
   }
 
+  private hold(upload: Upload): void {
+    upload.stage = 'held'
+    window.setTimeout(() => {
+      if (upload.stage === 'held' && this.live(upload)) {
+        upload.stage = 'waiting'
+      }
+      this.next()
+    }, HELD_MS)
+  }
+
   private next(): void {
-    while (this.going < AT_ONCE) {
+    while (this.going < AT_ONCE && !this.list.some((each) => each.stage === 'held')) {
       const upload = this.list.find((each) => each.stage === 'waiting')
       if (upload === undefined) {
         return
@@ -379,6 +401,8 @@ export class Uploads {
     if (said.said === 'done') {
       this.drop(upload)
       this.heard.stored(said.value, file.size)
+    } else if (said.said === 'refused' && said.wrong === 'file_at_once') {
+      this.hold(upload)
     } else if (said.said === 'refused') {
       this.refuse(upload, said.wrong)
     } else if (said.said === 'out') {
@@ -397,7 +421,9 @@ export class Uploads {
     upload.stage = 'reading'
     const place = await takePlace(this.origin, this.party, file, sha256)
     if (place.said === 'conflict') {
-      for (const each of this.list.filter((one) => ['waiting', 'reading'].includes(one.stage))) {
+      for (const each of this.list.filter((one) =>
+        ['waiting', 'held', 'reading'].includes(one.stage),
+      )) {
         this.refuse(each, 'file_over')
       }
       this.heard.over()

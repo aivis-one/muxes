@@ -4,7 +4,7 @@ party, and an end of any step half-way."""
 import asyncio
 import socket
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -132,22 +132,30 @@ def test_probe_MX_7_a_slow_upload_holds_nothing(
     the party is changed at once, and nobody has a connection to the database."""
 
     async def run() -> None:
-        async with pages(app(), 1) as (page,):
-            await sign_in(page)
-            party = await make(page)
+        async with pages(app(), 3) as people:
+            parties = []
+            # eight of one person at most go at once
+            for number, each in enumerate(people):
+                await sign_in(each, f"{number + 7}.Anna")
+                parties.append(await make(each))
+            page, party = people[0], parties[0]
             engine = make_engine(migrated_db)
             go = asyncio.Event()
 
-            async def slowly(body: bytes) -> httpx.Response:
-                async def pieces() -> object:
+            async def slowly(number: int) -> httpx.Response:
+                body = mp3(str(number))
+                sender, its = people[number % 3], parties[number % 3]
+
+                async def pieces() -> AsyncIterator[bytes]:
                     yield body[:1000]
                     await go.wait()
                     yield body[1000:]
 
-                return await page.put(await place(page, party, body), content=pieces())  # type: ignore[arg-type]
+                where = await place(sender, its, body)
+                return await sender.put(where, content=pieces())
 
             # as many as the pool has, and more
-            slow = [asyncio.create_task(slowly(mp3(str(n)))) for n in range(20)]
+            slow = [asyncio.create_task(slowly(n)) for n in range(20)]
             claimed = "SELECT count(*) FROM tracks WHERE claimed"
             deadline = time.monotonic() + 10
             while await count(migrated_db, claimed) != 20:

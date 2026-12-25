@@ -10,17 +10,19 @@ The second has a path of its own: ``primer.yaml`` lets large bodies through by t
 beginning of an address, and there only.
 
 What is wrong with a file is ``fields: {"file": <word>}`` of ``invalid``; the words
-are ``Refusal``, ``NoMusic`` and ``broken``. ``conflict`` of the first is a party that
-is over; of the second -- the place has served, and the page takes another.
-"""
+are ``Refusal``, ``NoMusic`` and ``broken``. ``at_once`` and ``no_disk`` are said by
+either request, and are of the moment: the same file may be taken later. ``conflict``
+of the first is a party that is over; of the second -- the place has served, and the
+page takes another."""
 
+import errno
 import logging
 import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import ClientDisconnect
 
@@ -31,8 +33,9 @@ from app.core.errors import PHRASE, AppError, ErrorClass, invalid_fields
 from app.core.state import Core, get_core
 from app.core.storage import StorageError
 from app.music import places
+from app.music.jobs import LATE
 from app.music.models import StarterFile, Track
-from app.music.places import ROOM, TRACKS_MOST, Refusal
+from app.music.places import ROOM, TRACKS_MOST, Place, Refusal
 from app.music.upload import BrokenError, NoMusicError, upload
 from app.parties.locks import Held, hold_party
 from app.starter.give import give, more
@@ -69,13 +72,15 @@ class Origin(BaseModel):
 class TrackView(BaseModel):
     """A track as the owner sees it. No title -- nothing said it; no length -- the
     file does not say. ``verdict`` -- what the measure found (``Verdict``); none -- it
-    is still to come. ``origin`` -- of a track of the starter set."""
+    is still to come. ``late`` -- it waits for that longer than it should.
+    ``origin`` -- of a track of the starter set."""
 
     id: uuid.UUID
     title: str
     artist: str
     seconds: float | None
     verdict: str | None
+    late: bool = False
     origin: Origin | None = None
 
 
@@ -98,13 +103,16 @@ class Added(BaseModel):
     lacked: int
 
 
-def _view(track: Track, file: StarterFile | None = None) -> TrackView:
+def _view(
+    track: Track, file: StarterFile | None = None, *, late: bool = False
+) -> TrackView:
     return TrackView(
         id=track.id,
         title=track.title,
         artist=track.artist,
         seconds=track.seconds,
         verdict=track.verdict,
+        late=late,
         origin=None
         if file is None
         else Origin(
@@ -123,13 +131,17 @@ async def every(
     session: Annotated[AsyncSession, Depends(get_db_reader)],
 ) -> Music:
     there = await session.execute(
-        select(Track, StarterFile)
+        select(
+            Track,
+            StarterFile,
+            and_(Track.verdict.is_(None), Track.created_at < func.now() - LATE),
+        )
         .outerjoin(StarterFile, StarterFile.id == Track.starter_id)
         .where(Track.party_id == seen.party.id, Track.until.is_(None))
         .order_by(Track.created_at, Track.id)
     )
     return Music(
-        tracks=[_view(track, file) for track, file in there],
+        tracks=[_view(track, file, late=late) for track, file, late in there],
         most=TRACKS_MOST,
         used=await places.used(session, seen.party.owner_id),
         room=ROOM,
@@ -139,12 +151,20 @@ async def every(
 
 @router.post("/parties/{party_id}/tracks", status_code=201)
 async def take(
-    file: File, held: Annotated[Held, Depends(PartyWrite(owner_first=True))]
+    file: File,
+    held: Annotated[Held, Depends(PartyWrite(owner_first=True))],
+    core: Annotated[Core, Depends(get_core)],
 ) -> Taken:
     """A place for one file."""
     if held.party.ends_at <= held.now:
         raise AppError(ErrorClass.CONFLICT, "The party is over")
-    place = await places.take(held, name=file.name, size=file.size, sha256=file.sha256)
+    place = await places.take(
+        held,
+        name=file.name,
+        size=file.size,
+        sha256=file.sha256,
+        disk_is_low=core.arriving.disk_is_low(),
+    )
     if isinstance(place, Refusal):
         raise invalid_fields({"file": place})
     return Taken(id=place.track_id)
@@ -174,15 +194,33 @@ async def receive(
 ) -> TrackView:
     """The file of a place, as it is: the body is nothing else."""
     person, party_id = mine
+    # Before the place is claimed: refused, it is still good.
+    with core.arriving.one(person.id) as coming:
+        if isinstance(coming, Refusal):
+            raise invalid_fields({"file": coming})
+        async with core.sessions.begin() as session:
+            held = await hold_party(session, party_id, owner_id=person.id)
+            place = await places.claim(held, id_of(track_id)) if held else None
+        if place is None:
+            raise _not_found()
+        if isinstance(place, bool):
+            raise AppError(ErrorClass.CONFLICT, "The place has served")
+        coming.size = place.size
+        track = await _stored(core, person, place, request)
+    if track is not None:
+        return _view(track)
     async with core.sessions.begin() as session:
         held = await hold_party(session, party_id, owner_id=person.id)
-        place = await places.claim(held, id_of(track_id)) if held else None
-    if place is None:
-        raise _not_found()
-    if isinstance(place, bool):
-        raise AppError(ErrorClass.CONFLICT, "The place has served")
+        there = held is not None and await places.has(held, place.sha256)
+    raise invalid_fields({"file": Refusal.TWICE}) if there else _not_found()
+
+
+async def _stored(
+    core: Core, person: Person, place: Place, request: Request
+) -> Track | None:
+    """``upload``, and what is wrong with the file in the words of the API."""
     try:
-        track = await upload(core, person.id, place, request.stream())
+        return await upload(core, person.id, place, request.stream())
     except NoMusicError as refused:
         raise invalid_fields({"file": refused.why}) from None
     except (BrokenError, ClientDisconnect):  # nobody reads the answer to the second
@@ -190,12 +228,11 @@ async def receive(
     except StorageError:
         logger.exception("a file is not stored", extra={"event": "music.not_stored"})
         raise AppError(ErrorClass.UNAVAILABLE, PHRASE[ErrorClass.UNAVAILABLE]) from None
-    if track is not None:
-        return _view(track)
-    async with core.sessions.begin() as session:
-        held = await hold_party(session, party_id, owner_id=person.id)
-        there = held is not None and await places.has(held, place.sha256)
-    raise invalid_fields({"file": Refusal.TWICE}) if there else _not_found()
+    except OSError as error:
+        if error.errno not in (errno.ENOSPC, errno.EDQUOT):
+            raise
+        logger.exception("the disk is full", extra={"event": "disk.full"})
+        raise invalid_fields({"file": Refusal.NO_DISK}) from None
 
 
 @router.delete("/parties/{party_id}/tracks/{track_id}", status_code=204)

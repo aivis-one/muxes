@@ -100,6 +100,10 @@ law on time gets into the product.
 What a person has entered and not saved lives in their tab, `sessionStorage`
 (`frontend/src/kept.ts`): it outlives a page loaded again and a sign-in.
 
+When another person has signed in in the tab its page is opened anew. **A page that is
+closed writes nothing and leads nowhere**: after every `await` it asks `closed()`
+(`frontend/src/closed.ts`), for the answer may come when the tab is somebody else's.
+
 ## How a file becomes a track
 
 The page asks for a place, `POST /api/v1/parties/<party>/tracks`: the name, the size
@@ -114,12 +118,20 @@ length are read from its tags by `tinytag`, which is let to read so much and no 
 else from its name (`about.py`).
 
 The limits (`places.py`): 200 tracks a party, 50 MB a file, 10 GB a person, over all
-of their parties; two minutes to begin an upload, thirty to end it.
+of their parties; two minutes to begin an upload, thirty to end it. Eight files of a
+person are on their way at once, over all their parties and tabs: the page holds the
+ninth and tries again by itself.
+
+**Under 10 GB of the disk free no new music is taken** (`backend/app/core/disk.py`), of
+the hosts or of a new starter set. The host is told so, the administrator reads it in
+`warnings` of `/health`, and everything else works. It is the disk of docker: that of
+the database and of the storage too.
 
 **No file lies in the storage that the database does not know.** The row of a track
 is there before its file. What is removed is written into `leftovers` first, then
 deleted from the storage, then struck out; what the storage did not delete stays
-written down, and `worker` deletes it later.
+written down, and `worker` tries again every minute. A file that does not go holds up
+none of the others.
 
 ## How a track is measured
 
@@ -132,14 +144,22 @@ five seconds of sound, the file is lost. Such a track keeps its place until it i
 removed, and holds up nobody.
 
 A worker that died leaves its track to the next one, once the six minutes are out; one
-that was asked to stop gives it back at once. A storage or a database that is down is
-no fault of a track: the worker waits and tries for ever. A file no try of which came
-to any end is given up after the fifth (`jobs.py`).
+that was asked to stop gives it back at once. A file the storage does not give rests a
+minute and is tried again, for ever, and those nobody has tried go before it: one bad
+file, or a storage that is down, stops nobody and is no fault of a track. The log has the
+first failure of a file whole, then a line a minute with their count. After an hour the
+owner is told that it takes long. A file no try of which came to any end is given up
+after the fifth (`jobs.py`).
 
-`ffmpeg` runs shut in (`cage.py`): no network, no writing, so much memory and time and
-no more, and it dies with the worker. **Where docker does not let the worker shut it in
-nothing is measured**, and the log of `worker` says `worker.no_cage`; so it is on any
-processor but x86-64.
+`ffmpeg` runs shut in (`cage.py`): no network, no writing, nobody's memory and nobody's
+environment, so much memory and time and no more, and it dies with the worker. **Where
+the server does not let the worker shut it in nothing is measured, and no music of a host
+is ever played**: the log of `worker` says `worker.no_cage` and names the layer. A server
+needs x86-64 and Landlock: Linux 5.13 or newer with `landlock` in
+`/sys/kernel/security/lsm`, and a docker whose own rules let it be asked for. One command
+tells of both, a number from 1 up is well, `-1` is not:
+
+    docker run --rm python:3.12-slim python -c "import ctypes; print(ctypes.CDLL(None).syscall(444, None, 0, 1))"
 
 **The program `ffmpeg` is of the package `imageio-ffmpeg`**, by the lock, and nothing
 tells of a hole in it by itself. New versions: `pypi.org/project/imageio-ffmpeg`, and
@@ -148,7 +168,7 @@ is says the name of its file, `imageio_ffmpeg/binaries/ffmpeg-linux-x86_64-v9.0.
 what was mended in `ffmpeg` itself: `ffmpeg.org/security.html`.
 To take one: the version in `backend/pyproject.toml`, both locks by `pip-compile
 --strip-extras --generate-hashes --allow-unsafe` (`--extra dev` for the second), then
-`python -m pytest tests/test_measure.py tests/test_jobs.py` in `backend/` -- the
+`python -m pytest tests/test_measure.py tests/test_cage.py tests/test_jobs.py` in `backend/` -- the
 measure reads the words `ffmpeg` prints, and these tests hold them -- and `pytest
 probes/test_worker.py`, the same in the image.
 

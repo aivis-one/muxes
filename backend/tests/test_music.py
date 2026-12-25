@@ -120,7 +120,9 @@ def test_the_list_says_what_the_measure_found(owner: Browser, migrated_db: str) 
     by MX-18: ``origin``, of a track of the starter set alone."""
     party = make(owner)
     sent = send(owner, party, mp3()).json()
-    assert set(sent) == {"id", "title", "artist", "seconds", "verdict", "origin"}
+    assert set(sent) == {
+        *("id", "title", "artist", "seconds", "verdict", "origin", "late")
+    }
     assert sent["origin"] is None
     assert sent["verdict"] is None
     execute(migrated_db, "UPDATE tracks SET verdict = 'silent'")
@@ -516,17 +518,17 @@ def test_a_party_goes_with_all_its_music(
     assert known(migrated_db, s3) == (1, 0, 1)
 
 
-def test_the_first_failure_stops_the_removal(
+def test_a_file_that_does_not_go_stops_no_other(
     owner: Browser, migrated_db: str, s3: Double
 ) -> None:
-    """What was deleted before it is struck, the rest is not tried."""
+    """Changed by MX-19: every one is tried, and the one that stays is written down."""
     party = make(owner)
     for salt in "abcd":
         assert send(owner, party, mp3(salt)).status_code == 200
-    s3.answers = [(200, ""), (503, "SlowDown")]
+    s3.answers = [(200, ""), (503, "SlowDown"), (200, "")]
     assert owner.ask("DELETE", party).status_code == 204
-    assert known(migrated_db, s3) == (0, 3, 3)
-    assert [method for method, _ in s3.asked].count("DELETE") == 2
+    assert known(migrated_db, s3) == (0, 1, 1)
+    assert [method for method, _ in s3.asked].count("DELETE") == 4
 
 
 # -- the rows hold what they can -----------------------------------------------------

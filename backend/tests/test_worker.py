@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from app.core.storage import StorageError
+from app.music import places
 from app.worker import pulse, work
 from app.worker.pulse import STALE_S, STUCK, Loop, Pulse, is_alive
 from tests.conftest import BACKEND, COMMIT, RELEASE, STORAGE_ENV, execute, query_scalar
@@ -243,11 +244,16 @@ def test_a_loop_waits_longer_and_longer_and_starts_afresh(
     assert waited == [5, 10, 20, 40, 80, 160, 300, 300, 300, 2, 5]
 
 
-def test_files_that_stay_are_a_pause(migrated_db: str, s3: Double) -> None:
-    """A minute of rest after a pass that did all; a failure after one that did not."""
+def test_a_silent_storage_is_a_pause(
+    migrated_db: str, s3: Double, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A minute of rest after a pass, though a file of it did not go; a failure after
+    one that was cut short."""
+    mine = party(migrated_db, "-8 days", "-7 days")
+    s3.bad.add(f"/music/{mine}/{track(migrated_db, s3, mine, b'old')}")
     assert by_worker(migrated_db, s3.url, lambda own: work.tidying(own)()) == 60
-    track(migrated_db, s3, party(migrated_db, "-8 days", "-7 days"), b"old")
-    s3.answers = [(503, "SlowDown")]
+    execute(migrated_db, "UPDATE leftovers SET not_before = now()")
+    monkeypatch.setattr(places, "FAILURES_S", 0.0001)
     with pytest.raises(StorageError):
         by_worker(migrated_db, s3.url, lambda own: work.tidying(own)())
 

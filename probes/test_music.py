@@ -45,13 +45,17 @@ def new_party(owner: Browser) -> str:
     return str(said(made)["id"])
 
 
-def place(owner: Browser, party: str, body: bytes) -> str:
+def ask_place(owner: Browser, party: str, body: bytes) -> Answer:
     form = {
         "name": f"{NAME}.mp3",
         "size": len(body),
         "sha256": hashlib.sha256(body).hexdigest(),
     }
-    taken = owner.ask("POST", f"{PARTIES}/{party}/tracks", json.dumps(form).encode())
+    return owner.ask("POST", f"{PARTIES}/{party}/tracks", json.dumps(form).encode())
+
+
+def place(owner: Browser, party: str, body: bytes) -> str:
+    taken = ask_place(owner, party, body)
     assert taken.status == 201, taken.body
     return f"https://{API}/api/v1/uploads/{party}/{said(taken)['id']}"
 

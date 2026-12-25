@@ -194,11 +194,28 @@ async def _caged(*command: str, fd: int | None, heard: _Heard) -> int:
         await process.wait()
 
 
+@dataclass
+class _Said(_Heard):
+    """The words of the cage about itself. They are the product's own when it runs no
+    program, and only then they are read."""
+
+    layer: str = ""
+
+    def err(self, line: bytes) -> None:
+        text = line.decode(errors="replace")
+        if text.startswith(cage.SAYS):
+            self.layer = text.removeprefix(cage.SAYS)
+
+
 async def check_cage() -> None:
-    """The cage holds here, or ``NoCageError``."""
+    """The cage holds here, or ``NoCageError`` with the name of the layer that does
+    not."""
     ffmpeg()
-    if (code := await _caged("check", fd=None, heard=_Heard())) != 0:
-        raise NoCageError(f"the cage of ffmpeg does not hold: code {code}")
+    said = _Said()
+    if (code := await _caged("check", fd=None, heard=said)) != 0:
+        raise NoCageError(
+            f"the cage of ffmpeg does not hold: {said.layer or f'code {code}'}"
+        )
 
 
 async def measure(file: BinaryIO, within: float) -> Sound | Verdict:

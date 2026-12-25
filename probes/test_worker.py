@@ -203,16 +203,17 @@ def test_probe_MX_8_a_track_goes_while_it_is_measured(
 
 def test_probe_MX_8_the_storage_was_down(chain: Chain, owner: Browser) -> None:
     """Nothing is lost by it and nothing blamed: the track is measured and the files
-    of a party removed meanwhile go, both by themselves once it is back."""
+    of a party removed meanwhile go, both by themselves once it is back. Changed by
+    MX-19: the track rests, and the loop does not wait."""
     party, gone = new_party(owner), new_party(owner)
     chain.kill_worker()
     track = send(chain, owner, party, sound(8))
     old = send(chain, owner, gone, sound(8))
     chain.stop_storage()
-    waits = chain.log("worker").count("worker.waits")
+    told = chain.log("worker").count("music.not_given")
     chain.start_worker()
     assert owner.ask("DELETE", f"{PARTIES}/{gone}").status == 204
-    until(lambda: chain.log("worker").count("worker.waits") > waits)
+    until(lambda: chain.log("worker").count("music.not_given") > told)
     assert verdicts(owner, party) == {track: None}
     assert left(chain) == "1"
     chain.start_storage()

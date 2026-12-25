@@ -40,6 +40,7 @@ from sqlalchemy import delete, exists, insert, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import disk
 from app.core.state import Stores
 from app.core.storage import StorageError
 from app.music.measure import NoCageError, Sound
@@ -55,8 +56,9 @@ DIRECTORY = Path("/srv/starter")
 """Where the machine mounts the package (primer.yaml ``packages.starter``)."""
 
 REST_S = 300.0
-# What /health takes: ten lines, the first of them ours.
-SAID_MOST = 8
+# What /health takes: ten lines, one of them kept for the disk, the first of ours and
+# the last saying what they are.
+SAID_MOST = 7
 SAID_LONGEST = 250
 
 NONE = (
@@ -69,6 +71,10 @@ REFUSED = (
 WAITS = "The starter set is not laid in the storage yet, and is tried again by itself: "
 FAILED = "The starter set could not be looked at: the log of `worker` says why."
 NO_CAGE = "ffmpeg cannot be shut in on this server, so nothing can be measured"
+
+
+class DiskLowError(StorageError):
+    """No new file is laid: the set there is stays, and the loop comes again."""
 
 
 @dataclass(frozen=True)
@@ -149,6 +155,8 @@ async def _put(stores: Stores, number: UUID, entry: Entry) -> bool:
     """The file is in the storage; ``True`` -- it was not."""
     if await stores.storage.exists(SET, number):
         return False
+    if disk.is_low():
+        raise DiskLowError("music: too little of the disk is free")
     try:
         async with asyncio.timeout(WRITE.total_seconds()):
             with entry.file.open("rb") as file:

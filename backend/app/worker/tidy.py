@@ -54,7 +54,9 @@ async def _of_parties(
 
 
 async def tidy(stores: Stores) -> bool:
-    """One pass. ``False`` -- the storage does not delete: the rest waits."""
+    """One pass. ``False`` -- the storage is silent (``places.sweep``): the rest waits.
+    A file that does not go is no reason: it is let be for a minute, so it is not found
+    again by the same pass."""
     old = (
         select(Track.party_id)
         .join(Party, Party.id == Track.party_id)

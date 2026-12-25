@@ -95,6 +95,7 @@ export interface Texts {
   music_gone: string
   untitled: string
   track_waiting: string
+  track_late: string
   track_unplayable: string
   track_silent: string
   track_short: string
@@ -119,6 +120,8 @@ export interface Texts {
   file_unread: string
   file_over: string
   file_wrong: string
+  file_at_once: string
+  file_no_disk: string
   file_failed: string
   screen_start: string
   screen_now: string

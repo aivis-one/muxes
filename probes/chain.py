@@ -86,6 +86,14 @@ cloud: {{}}
 """
 
 
+# The disk of `app` and `worker`, for the one of the machine the probes run on is no
+# matter of theirs: a little over the ten gigabytes under which no new music is taken.
+# It is memory, and takes as much of it as is written.
+DISK_MB = 10 * 1024 + 160
+OVER_MB = 200
+TMP = [f"/tmp:size={DISK_MB}m,mode=1777"]  # noqa: S108 -- the container's own
+
+
 @dataclass(frozen=True)
 class Answer:
     """What came back: the status, every header, the body."""
@@ -198,9 +206,11 @@ class Chain:
             "volumes": [f"{ROOT / 'probes'}:/probe/probes:ro"],
             "environment": {"PYTHONPATH": "/app:/probe"},
             "command": f"{served} {log}".split(),
+            "tmpfs": TMP,
             "networks": own | point | joined("edge", "muxes-app"),
         }
         worker: dict[str, object] = {
+            "tmpfs": TMP,
             "image": self._images["app"],
             "pull_policy": "never",
             "networks": own | point,
@@ -324,10 +334,35 @@ class Chain:
         self._overrides()
         self.start_worker()
 
+    worker_pid = 1
+
+    def _python(self, service: str, code: str) -> str:
+        done = self._compose(PRODUCT, "exec", "-T", service, "python", "-c", code)
+        return done.strip()
+
     def in_worker(self, code: str) -> str:
         """What ``code`` of Python prints in the container of the worker."""
-        done = self._compose(PRODUCT, "exec", "-T", "worker", "python", "-c", code)
-        return done.strip()
+        return self._python("worker", code)
+
+    # -- the disk of `app` -----------------------------------------------------
+
+    def health(self) -> dict[str, object]:
+        """What the machine reads of ``app``, from inside, as it does."""
+        asked = "urlopen('http://127.0.0.1:8000/health').read().decode()"
+        code = f"from urllib.request import urlopen; print({asked})"
+        found = json.loads(self._python("app", code))
+        assert isinstance(found, dict)
+        return found
+
+    def fill_disk(self) -> None:
+        self._python(
+            "app",
+            "import os; file = os.open('/tmp/fill', os.O_CREAT | os.O_WRONLY); "
+            f"os.posix_fallocate(file, 0, {OVER_MB} * 2**20)",
+        )
+
+    def free_disk(self) -> None:
+        self._python("app", "import os; os.unlink('/tmp/fill')")
 
     def sql(self, statement: str) -> str:
         """What a hand could do in the database; the first value it gives."""

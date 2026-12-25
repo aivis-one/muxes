@@ -8,7 +8,9 @@ of them, the person ends on the page.
    the browser's cookie, a mark of it (the hash) to Redis, both for ten minutes;
    the browser goes to Telegram.
 2. ``GET /auth/telegram/return`` -- Telegram sent the browser back. The ``state``
-   of the address must be the cookie's: the attempt is this browser's. The mark is
+   of the address must be the cookie's: the attempt is this browser's. Another one is
+   refused and touches nothing: it is of an older tab, or somebody's link, and the
+   attempt of the cookie is still to come back. The mark is
    taken, by one command: of two returns at once one has it. Only then comms is
    asked who came, and the person and the session are written in one transaction.
    No transaction is open while comms answers.
@@ -94,13 +96,16 @@ def _put(response: Response, name: str, value: str, seconds: int) -> None:
     )
 
 
-def _ended(core: Core, end: End, why: str) -> RedirectResponse:
+def _ended(
+    core: Core, end: End, why: str, *, attempt_stays: bool = False
+) -> RedirectResponse:
     """The page with the word of the refusal; ``why`` is for the log, a word too."""
     level = logging.ERROR if end is End.BROKEN else logging.WARNING
     ctx = {"end": end.value, "why": why}
     logger.log(level, "no sign-in", extra={"event": "login.refused", "ctx": ctx})
     response = _to(f"{core.settings.frontend_origin}/#login={end.value}")
-    _put(response, ATTEMPT_COOKIE, "", 0)
+    if not attempt_stays:
+        _put(response, ATTEMPT_COOKIE, "", 0)
     return response
 
 
@@ -159,7 +164,7 @@ async def finish(request: Request, _: Anybody, core: TheCore) -> Response:
         if not STATE.fullmatch(state) or not hmac.compare_digest(
             state.encode(), kept.encode()
         ):
-            return _ended(core, End.AGAIN, "foreign_state")
+            return _ended(core, End.AGAIN, "foreign_state", attempt_stays=True)
         if await core.redis.getdel(_mark(state)) is None:
             return _ended(core, End.AGAIN, "taken_or_expired")
         if not code:

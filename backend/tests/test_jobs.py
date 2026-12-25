@@ -11,7 +11,6 @@ from uuid import UUID
 import pytest
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.core.storage import StorageError
 from app.music import jobs, measure
 from app.music.measure import NoCageError, Sound, Verdict
 from app.music.models import Track
@@ -199,17 +198,15 @@ def test_either_part_of_it_is_stopped_in_time(
             program.chmod(0o755)
             monkeypatch.setattr(measure, "ffmpeg", lambda: str(program))
         began = asyncio.get_running_loop().time()
-        if part == "DOWNLOAD":
-            with pytest.raises(StorageError):
-                await measure_next(own)
-        else:
-            await measure_next(own)
+        assert await measure_next(own) is True
         return asyncio.get_running_loop().time() - began
 
     assert by_worker(migrated_db, s3.url, run) < 5
     # the storage is not the file's fault; an endless file is
     left = "coalesce(verdict, '-') || tries || (again_at IS NULL)"
-    assert of(migrated_db, mine, left) == ("-0true" if part == "DOWNLOAD" else "-1true")
+    assert of(migrated_db, mine, left) == (
+        "-0false" if part == "DOWNLOAD" else "-1true"
+    )
 
 
 def test_what_is_taken_is_taken_by_nobody_else(migrated_db: str, s3: Double) -> None:
@@ -252,6 +249,7 @@ def test_who_lost_the_lease_writes_nothing(migrated_db: str, s3: Double) -> None
         assert second is not None
         await work._settle(own, first, Verdict.SILENT)
         await work._give_back(own, first, counted=False)
+        await work._rest(own, first)
         await work._settle(own, second, sound)
         await work._settle(own, first, Verdict.SILENT)
         await work._settle(own, second, Verdict.SILENT)
@@ -309,14 +307,13 @@ def test_a_track_that_kills_is_given_up(migrated_db: str, s3: Double) -> None:
     assert of(migrated_db, deadly) == "unplayable"
 
 
-@pytest.mark.parametrize("what", ["storage", "cage", "stop"])
+@pytest.mark.parametrize("what", ["cage", "stop"])
 def test_a_failure_that_is_not_of_the_file_is_not_counted(
     what: str, migrated_db: str, s3: Double, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """However many times: the track is there for the next one at once."""
     mine = track(migrated_db, s3, party(migrated_db), GOOD)
     errors = {
-        "storage": StorageError("down"),
         "cage": NoCageError("no"),
         "stop": asyncio.CancelledError(),
     }
@@ -364,10 +361,12 @@ def test_a_storage_that_is_down_loses_no_track(
     """Nor one that has lost its bucket: only a file it says is not there is lost."""
     mine = track(migrated_db, s3, party(migrated_db), GOOD)
     s3.answers = [answer]
+    again = "UPDATE tracks SET again_at = now()"
     for _ in range(jobs.TRIES_MOST + 1):
-        with pytest.raises(StorageError):
-            all_of(migrated_db, s3)
-    assert of(migrated_db, mine, "coalesce(verdict, '-') || tries") == "-0"
+        assert all_of(migrated_db, s3) == 1
+        assert all_of(migrated_db, s3) == 0  # it rests
+        assert of(migrated_db, mine, "coalesce(verdict, '-') || tries") == "-0"
+        execute(migrated_db, again)
     s3.answers = [(200, "")]
     assert all_of(migrated_db, s3) == 1
     assert of(migrated_db, mine) == "ok"

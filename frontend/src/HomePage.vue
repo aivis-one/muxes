@@ -34,7 +34,7 @@ async function look(): Promise<void> {
   }
 }
 
-// In: another's drafts go, and the address kept before the way to Telegram is
+// In: another's drafts go, another's page is opened anew (its `key`), and the address kept before the way to Telegram is
 // opened. The API brings everybody to `/`; an address the page does not know leads
 // there again.
 async function entered(id: string): Promise<void> {
@@ -76,7 +76,20 @@ async function leave(): Promise<void> {
   leaving.value = false
 }
 
-// Signed out in another tab, or out of term: seen when the person comes back.
+// Signed out in another tab, out of term, or another person is in: seen when somebody
+// comes back to the tab, or to its window that stood beside another one.
+//
+// KNOWN CEILING: until the API has answered who is in, the page is of the one before.
+// 1. Mechanism: the cookie is the browser's, not the tab's. A form of Anna's sent after
+//    Boris has signed in elsewhere, and before `look` is answered, makes a party of his
+//    with her words. What is of a party already there is safe: it is hers, he gets 404.
+// 2. Status: acknowledged by design.
+// 3. Card: none yet, told in the report of MX-19.
+// 4. Trigger: a party somebody did not make is found in their list, or two people are to
+//    use one browser as a matter of course (a remote on a shared tablet).
+// 5. Fix: every request that writes says whose page it is (the id of `/me` in a header),
+//    and the API refuses another's.
+// 6. Rejected: a question to `/me` before every press: it only makes the moment shorter.
 function returned(): void {
   if (document.visibilityState === 'visible') {
     void look()
@@ -95,11 +108,13 @@ onMounted(() => {
     void router.replace(route.path)
   }
   document.addEventListener('visibilitychange', returned)
+  window.addEventListener('focus', returned)
   window.addEventListener('pageshow', shown)
   void look()
 })
 onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', returned)
+  window.removeEventListener('focus', returned)
   window.removeEventListener('pageshow', shown)
 })
 </script>
@@ -133,7 +148,7 @@ onBeforeUnmount(() => {
     <RouterView v-slot="{ Component }">
       <component
         :is="Component"
-        :key="route.path"
+        :key="`${who.id} ${route.path}`"
         :api-origin="apiOrigin"
         :texts="texts"
         :person="who.id"

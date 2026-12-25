@@ -13,13 +13,19 @@ one thing: Postgres lets those who share a row in past the one who waits for it 
 and while parties go on taking the set it would wait for ever (seen: 45 s under eight
 of them, and ``lock_timeout`` did not end it). This lock has a queue.
 
+THE LOCK OF FILES THAT ARE LEFT (``hold_leftovers``) is theirs alone: they are of no
+party any more. ``worker`` and ``app`` may sweep the same ones at once, so they are
+taken in the order of their numbers, by whoever holds nothing else and takes nothing
+after.
+
 THE ORDER is one: the row of a person, then that of a party, then the starter set.
 Whoever holds a party takes no person after it; whoever holds the set takes nothing.
 
 WHO WRITES A PARTY today: ``POST`` (under the lock of its owner, for there is no
 row yet), ``PUT`` (under both: a party that was over counts again), ``DELETE`` (under
 its own). WHO WRITES ITS MUSIC (``app/music/places.py``): a place for a file is
-taken under both, for the room is of all the parties of a person; everything else --
+taken under both, for the room and the files on their way are of all the parties of a
+person; everything else --
 the beginning and the end of an upload, a removal, the starter set taken (under the
 set's too, shared) -- under the party's own. So does
 the worker (``app/worker``), by itself: it takes a track to measure and writes what came
@@ -43,6 +49,7 @@ be changed.
 """
 
 import uuid
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -50,6 +57,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.models import User
+from app.music.models import Leftover
 from app.parties.models import Party
 
 SET_LOCK = 1808
@@ -99,6 +107,12 @@ async def hold_person(session: AsyncSession, user_id: uuid.UUID) -> datetime:
     query = select(User.id).where(User.id == user_id).with_for_update(key_share=True)
     await session.execute(query)
     return await _now(session)
+
+
+async def hold_leftovers(session: AsyncSession, numbers: Collection[uuid.UUID]) -> None:
+    """The files left, each in its turn by its number, and those there are of them."""
+    query = select(Leftover.track_id).where(Leftover.track_id.in_(numbers))
+    await session.execute(query.order_by(Leftover.track_id).with_for_update())
 
 
 async def share_set(session: AsyncSession) -> None:

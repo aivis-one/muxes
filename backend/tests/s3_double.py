@@ -13,6 +13,10 @@ class Double:
     """``answers`` -- (status, S3's code) by turn, the last one kept on."""
 
     answers: list[tuple[int, str]] = field(default_factory=lambda: [(200, "")])
+    puts: list[tuple[int, str]] = field(default_factory=list)
+    """Answers to PUT alone, if there are any, in the same way."""
+    bad: set[str] = field(default_factory=set)
+    """Paths of the files that are neither given nor deleted."""
     asked: list[tuple[str, str]] = field(default_factory=list)
     bodies: list[bytes] = field(default_factory=list)
     types: list[str | None] = field(default_factory=list)
@@ -26,8 +30,11 @@ class Double:
     """After so many bytes of an answer the connection breaks."""
     url: str = ""
 
-    def turn(self) -> tuple[int, str]:
-        return self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+    def turn(self, method: str = "", path: str = "") -> tuple[int, str]:
+        if path in self.bad and method in ("GET", "DELETE"):
+            return 503, "SlowDown"
+        given = self.puts if method == "PUT" and self.puts else self.answers
+        return given.pop(0) if len(given) > 1 else given[0]
 
 
 @contextmanager
@@ -53,7 +60,7 @@ def s3_double() -> Iterator[Double]:
             double.bodies.append(self._body())
             double.types.append(self.headers.get("Content-Type"))
             double.asked.append((self.command, self.path))
-            status, code = double.turn()
+            status, code = double.turn(self.command, self.path)
             body: bytes | None = None
             if self.command == "PUT":
                 double.writes.wait(20)

@@ -230,10 +230,9 @@ def test_a_code_too_long_for_comms(browser: Browser, comms: Double) -> None:
 
 
 def test_of_two_tabs_the_last_one_signs_in(browser: Browser) -> None:
+    """The browser's cookies are its own all the way: nobody puts them back."""
     first, second = browser.start(), browser.start()
-    kept = httpx.Cookies(browser.cookies)
     assert end(browser.back(first)) == "again"
-    browser.cookies = kept
     assert end(browser.back(second)) == "in"
 
 

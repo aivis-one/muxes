@@ -2,6 +2,7 @@
 import { onMounted, ref, shallowRef } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { clockInWords, zoneLabel } from './clock'
+import { useClosed } from './closed'
 import { draftOf, dropDraft, keepDraft } from './kept'
 import {
   changeParty,
@@ -24,6 +25,7 @@ const emit = defineEmits<{ out: [] }>()
 
 const path = useRoute().path
 const router = useRouter()
+const closed = useClosed()
 
 const party = shallowRef<Party | null>(null)
 const state = ref<'loading' | 'failed' | 'missing' | 'here'>('loading')
@@ -46,6 +48,9 @@ function gone(): void {
 async function look(): Promise<void> {
   state.value = 'loading'
   const found = await oneParty(props.apiOrigin, props.id)
+  if (closed()) {
+    return
+  }
   if (found.said === 'done') {
     const { name, zone, starts, ends } = found.value
     const entered: Form = { name, zone, starts, ends }
@@ -85,8 +90,14 @@ async function save(): Promise<void> {
   wrong.value = null
   saved.value = false
   const done = await changeParty(props.apiOrigin, props.id, form)
+  if (closed()) {
+    return
+  }
   // Too many, or this one has closed while the page was open: the party itself says.
   const now = done.said === 'conflict' ? await oneParty(props.apiOrigin, props.id) : null
+  if (closed()) {
+    return
+  }
   busy.value = false
   faults.value = done.said === 'faults' ? done.faults : {}
   if (now?.said === 'done' && now.value.state === 'closed') {
@@ -118,6 +129,9 @@ async function remove(): Promise<void> {
   busy.value = true
   wrong.value = null
   const done = await removeParty(props.apiOrigin, props.id)
+  if (closed()) {
+    return
+  }
   busy.value = false
   asking.value = false
   if (done.said === 'done' || done.said === 'missing') {

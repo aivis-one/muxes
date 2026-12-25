@@ -8,7 +8,7 @@ anything that is not a ``Core``.
 """
 
 from dataclasses import dataclass
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from fastapi import FastAPI, Request
 from redis.asyncio import Redis
@@ -18,6 +18,9 @@ from app.access.comms import Comms
 from app.config import Settings
 from app.core.storage import Storage
 from app.screens.crowd import Crowd
+
+if TYPE_CHECKING:  # it is of the music, and the music needs this module
+    from app.music.arriving import Arriving
 
 
 class Stores(Protocol):
@@ -42,6 +45,7 @@ class Core:
     storage: Storage
     comms: Comms
     crowd: Crowd
+    arriving: "Arriving"
 
 
 def install(app: FastAPI, core: Core) -> None:

@@ -24,14 +24,20 @@ written or not by then -- the storage may finish one a second after its client
 has gone (seen). Rows out of term count for nothing; the next ``take`` in the party
 clears them.
 
-WHAT IS LEFT goes from the storage twice: right after the answer that left it, by
-``app``, and every minute by ``worker`` (``app/worker/tidy.py``), which also clears the
-rows out of term of the parties nobody comes to.
+WHAT IS LEFT is asked to go from the storage twice: right after the answer that left
+it, by ``app``, and every minute by ``worker`` (``app/worker/tidy.py``), which also
+clears the rows out of term of the parties nobody comes to. A file that does not go
+rests for ``REST`` and holds up none of the others.
 
 EVERY function that writes a track is given ``Held``, the party under its lock.
-``take`` needs the person's lock too, taken before the party's: the room is of all
-their parties. A leftover is written by whoever deletes the file, with no lock:
-its file is nobody's, and to delete it twice is no harm.
+``take`` needs the person's lock too, taken before the party's: the room and the files
+on their way are of all their parties. A leftover is written by whoever deletes the
+file, with no lock of a party: its file is nobody's, and to delete it twice is no
+harm. Several of them are taken in the order of their numbers (``_deleted``), so that
+two sweeps of the same files do not stop each other for ever.
+
+ON THEIR WAY AT ONCE a person has ``AWAITED_MOST`` files: here their rows are counted,
+and ``app/music/arriving.py`` counts the bodies, which may outlive their rows.
 
 THE STARTER SET (``app/starter``). A track of it is a row as any other and takes a
 place, but its file is the set's, one for all: it is not of anybody's room, and a row
@@ -40,25 +46,29 @@ file to delete).
 """
 
 import logging
+import time
 import uuid
 from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
 
-from sqlalchemy import ColumnElement, delete, func, insert, or_, select
+from sqlalchemy import ColumnElement, delete, func, insert, or_, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.refusals import Refusals
 from app.core.state import Stores
 from app.core.storage import StorageError
 from app.music.about import About, by_name
 from app.music.models import Leftover, Track
-from app.parties.locks import Held
+from app.parties.locks import Held, hold_leftovers
 from app.parties.models import Party
 from app.queue import store as queue
 
 logger = logging.getLogger(__name__)
+
+_left = Refusals(logger, "music.left", "a file is left in the storage")
 
 File = tuple[uuid.UUID, uuid.UUID]
 """A file of the storage: the party and the track."""
@@ -68,12 +78,19 @@ SET = uuid.UUID("f3b1c0de-5e7a-4c11-9a5d-0d15c0ba11ad")
 
 TRACKS_MOST = 200
 FILE_LARGEST = 50 * 2**20
+AWAITED_MOST = 8
+"""So many files of a person are on their way at once, over all their parties."""
 ROOM = 10 * 2**30
 
 START = timedelta(minutes=2)
 BODY = timedelta(minutes=30)
 WRITE = timedelta(minutes=4)
 HOLD = timedelta(minutes=35)
+
+REST = timedelta(minutes=1)
+"""How long a file the storage did not delete is let be."""
+FAILURES_S = 60.0
+"""So long, in all, a sweep waits for deletions that fail."""
 
 
 class Refusal(StrEnum):
@@ -84,6 +101,8 @@ class Refusal(StrEnum):
     TWICE = "twice"
     TOO_MANY = "too_many"
     NO_ROOM = "no_room"
+    AT_ONCE = "at_once"
+    NO_DISK = "no_disk"
 
 
 @dataclass(frozen=True)
@@ -123,6 +142,17 @@ async def used(session: AsyncSession, owner_id: uuid.UUID) -> int:
     return int(found or 0)
 
 
+async def _awaited(session: AsyncSession, owner_id: uuid.UUID) -> int:
+    """The files of the person on their way, by the rows that wait for them."""
+    found = await session.scalar(
+        select(func.count())
+        .select_from(Track)
+        .join(Party, Party.id == Track.party_id)
+        .where(Party.owner_id == owner_id, Track.until > func.now())
+    )
+    return int(found or 0)
+
+
 async def forget(held: Held, *which: ColumnElement[bool]) -> list[File]:
     """Remove the rows of the party that are ``which``; the files there may be of
     them, each a leftover now, but for those of the starter set, which are not the
@@ -145,7 +175,9 @@ async def forget(held: Held, *which: ColumnElement[bool]) -> list[File]:
     return left
 
 
-async def take(held: Held, *, name: str, size: int, sha256: str) -> Place | Refusal:
+async def take(
+    held: Held, *, name: str, size: int, sha256: str, disk_is_low: bool
+) -> Place | Refusal:
     """A place for a file. The same file again: one that is there is refused, one
     that is still awaited gives way -- its answer was lost, or it is of another
     tab, which will find its row gone."""
@@ -159,12 +191,16 @@ async def take(held: Held, *, name: str, size: int, sha256: str) -> Place | Refu
     mine = Track.party_id == party.id
     if await session.scalar(select(Track.id).where(mine, same, Track.until.is_(None))):
         return Refusal.TWICE
+    if disk_is_low:
+        return Refusal.NO_DISK
     await forget(held, same)
     count = await session.scalar(select(func.count()).select_from(Track).where(mine))
     if (count or 0) >= TRACKS_MOST:
         return Refusal.TOO_MANY
     if await used(session, party.owner_id) + size > ROOM:
         return Refusal.NO_ROOM
+    if await _awaited(session, party.owner_id) >= AWAITED_MOST:
+        return Refusal.AT_ONCE
     title, artist = by_name(name)
     track = Track(
         id=uuid.uuid4(),
@@ -235,27 +271,51 @@ async def strike(session: AsyncSession, files: Collection[File]) -> None:
     await session.execute(delete(Leftover).where(Leftover.track_id.in_(numbers)))
 
 
-async def sweep(stores: Stores, files: Collection[File]) -> bool:
-    """Delete ``files``, then what says they are left. The first failure stops it:
-    the rest stays written down, and the answer is ``False``."""
-    gone = []
-    try:
-        for party_id, track_id in files:
-            await stores.storage.delete(party_id, track_id)
-            gone.append((party_id, track_id))
-    except StorageError:
-        logger.exception(
-            "%s files are left in the storage",
-            len(files) - len(gone),
-            extra={"event": "music.left"},
+async def _deleted(
+    session: AsyncSession, gone: Collection[File], stay: Collection[File]
+) -> None:
+    """``gone`` are struck out; ``stay`` rest, and no term is made shorter by it."""
+    await hold_leftovers(session, [track_id for _, track_id in (*gone, *stay)])
+    await strike(session, gone)
+    await session.execute(
+        update(Leftover)
+        .where(Leftover.track_id.in_([track_id for _, track_id in stay]))
+        .values(
+            not_before=func.greatest(Leftover.not_before, func.clock_timestamp() + REST)
         )
+        .execution_options(synchronize_session=False)
+    )
+
+
+async def sweep(stores: Stores, files: Collection[File]) -> bool:
+    """Delete ``files``, then what says they are left. One that does not go is left to
+    rest, and the next is tried. ``False`` -- not all of them were tried, or it is not
+    written down: failures took ``FAILURES_S`` in all, so the storage is silent and not
+    one file is bad. A storage that says no at once is asked for each."""
+    gone: list[File] = []
+    stay: list[File] = []
+    spent = 0.0
+    for party_id, track_id in files:
+        if spent >= FAILURES_S:
+            break
+        began = time.monotonic()
+        try:
+            await stores.storage.delete(party_id, track_id)
+        except StorageError:
+            spent += time.monotonic() - began
+            stay.append((party_id, track_id))
+            _left.failed(track_id)
+        else:
+            gone.append((party_id, track_id))
+            _left.went_well(track_id)
+    _left.tell()
     try:
         async with stores.sessions.begin() as session:
-            await strike(session, gone)
+            await _deleted(session, gone, stay)
     except (SQLAlchemyError, OSError):
-        logger.exception("deleted files are still written down")
+        logger.exception("what became of the files left is not written down")
         return False
-    return len(gone) == len(files)
+    return spent < FAILURES_S
 
 
 async def due(

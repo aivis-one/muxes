@@ -598,7 +598,7 @@ def test_what_health_takes_of_the_worst_set(
     listed = [entry(1, "x" * 9999, file="\u0007" * 400)] * 200
     keep(migrated_db, s3.url, write(tmp_path / "set", listed, {}))
     said = client.get("/health").json()["warnings"]
-    assert len(said) == 10
+    assert len(said) == 9
     assert "|".join(said) == query_scalar(migrated_db, SAID)
 
 

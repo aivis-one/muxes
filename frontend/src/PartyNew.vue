@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { browserZone } from './clock'
+import { useClosed } from './closed'
 import { draftOf, dropDraft, keepDraft } from './kept'
 import { createParty, FIELDS, type Faults, type Form } from './parties'
 import PartyForm from './PartyForm.vue'
@@ -16,6 +17,7 @@ const emit = defineEmits<{ out: [] }>()
 
 const path = useRoute().path
 const router = useRouter()
+const closed = useClosed()
 
 const draft = draftOf(props.person, path)
 const start: Form = { name: '', zone: browserZone(), starts: '', ends: '' }
@@ -47,6 +49,9 @@ async function create(): Promise<void> {
   pressed ??= crypto.randomUUID()
   keepDraft(props.person, path, { ...form, pressed })
   const made = await createParty(props.apiOrigin, form, pressed)
+  if (closed()) {
+    return
+  }
   busy.value = false
   faults.value = made.said === 'faults' ? made.faults : {}
   if (made.said === 'done') {

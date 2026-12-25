@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { termInWords } from './clock'
+import { useClosed } from './closed'
 import {
   filled,
   flaw,
@@ -46,7 +47,7 @@ let timer: number | undefined
 // The last question about the list, or change of it here: an answer to a question before
 // it knows less than the page does.
 let last = 0
-let open = true
+const closed = useClosed()
 
 const uploads = new Uploads(props.apiOrigin, props.party, {
   stored: (track, size) => {
@@ -64,6 +65,7 @@ const uploads = new Uploads(props.apiOrigin, props.party, {
 
 const STAGES: Record<Exclude<Stage, 'refused'>, keyof Texts> = {
   waiting: 'file_waiting',
+  held: 'file_at_once',
   reading: 'file_reading',
   sending: 'file_sending',
   saving: 'file_saving',
@@ -89,7 +91,7 @@ const room = computed(() => {
 
 function wait(): void {
   const waits = music.value?.tracks.some((each) => each.verdict === null)
-  if (open && waits && timer === undefined && document.visibilityState === 'visible') {
+  if (waits && timer === undefined && document.visibilityState === 'visible') {
     timer = window.setTimeout(look, LOOK_MS)
   }
 }
@@ -100,7 +102,7 @@ async function look(): Promise<void> {
   failed.value = false
   const asked = (last += 1)
   const found = await musicOf(props.apiOrigin, props.party)
-  if (!open || asked !== last) {
+  if (closed() || asked !== last) {
     return // whatever came meanwhile asks again by itself
   }
   if (found.said === 'done') {
@@ -122,6 +124,9 @@ async function take(): Promise<void> {
   starterFailed.value = false
   lacked.value = 0
   const given = await takeStarter(props.apiOrigin, props.party)
+  if (closed()) {
+    return
+  }
   if (given.said === 'done') {
     lacked.value = given.value.lacked
     await look()
@@ -161,6 +166,9 @@ async function remove(track: Track): Promise<void> {
   lacked.value = 0 // there is a place now
   removing.value.add(track.id)
   const done = await removeTrack(props.apiOrigin, props.party, track.id)
+  if (closed()) {
+    return
+  }
   removing.value.delete(track.id)
   if (done.said === 'done' || done.said === 'missing') {
     if (music.value !== null) {
@@ -192,7 +200,6 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('beforeunload', closing)
   document.removeEventListener('visibilitychange', seen)
-  open = false
   window.clearTimeout(timer)
   uploads.stop()
 })
@@ -281,7 +288,9 @@ defineExpose({ stop: () => uploads.stop() })
                 ><bdi>{{ track.origin.license }}</bdi></a
               >
             </span>
-            <span v-if="track.verdict === null" data-test="waits">{{ texts.track_waiting }}</span>
+            <span v-if="track.verdict === null" data-test="waits">{{
+              track.late ? texts.track_late : texts.track_waiting
+            }}</span>
             <span v-else-if="flawed(track)" data-test="flaw">{{ flawed(track) }}</span>
           </div>
           <span v-if="track.verdict === 'ok' && track.seconds !== null" data-test="length">{{

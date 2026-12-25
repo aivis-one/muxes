@@ -114,9 +114,9 @@ def test_what_the_storage_did_not_delete_goes_later(
     track(migrated_db, s3, party(migrated_db, "-8 days", "-7 days"), b"x")
     s3.answers = [(503, "SlowDown")]
     for _ in range(3):
-        assert by_worker(migrated_db, s3.url, tidy) is False
+        assert by_worker(migrated_db, s3.url, tidy) is True
         assert known(migrated_db, s3) == (0, 1, 1)
-    assert len(s3.asked) == 3  # the first no ends the pass
+    assert len(s3.asked) == 1  # it is let be for a minute
     s3.answers = [(200, "")]
     execute(migrated_db, "UPDATE leftovers SET not_before = now() + interval '1 hour'")
     assert by_worker(migrated_db, s3.url, tidy) is True

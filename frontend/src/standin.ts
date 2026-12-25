@@ -55,6 +55,7 @@ export const track = (id: string, given: Partial<Track> = {}): Track => ({
   artist: '',
   seconds: null,
   verdict: 'ok',
+  late: false,
   origin: null,
   ...given,
 })

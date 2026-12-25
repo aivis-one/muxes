@@ -21,6 +21,7 @@ from starlette.types import ASGIApp
 from app.core.database import get_db_session
 from app.main import create_app
 from primer_report import RequestIdMiddleware
+from tests.disks import roomy
 
 FAILING_FACTORY = "tests.failing:create_failing_app"
 FAILING_PATH = "/probe/failing"
@@ -130,7 +131,9 @@ def create_refusing_app() -> ASGIApp:
 
 
 def create_leaking_app() -> ASGIApp:
-    """``create_app()`` with a route for every error of ``LEAKS``."""
+    """``create_app()`` with a route for every error of ``LEAKS``: the server of the
+    tests, on a disk that is not the machine's."""
+    roomy()
     served = create_app()
     for path, (route, _) in LEAKS.items():
         form = _Form if route is _off_its_form else None

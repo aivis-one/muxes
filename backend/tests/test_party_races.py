@@ -8,6 +8,7 @@ import httpx
 import pytest
 from redis import Redis
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core.database import make_engine, make_sessions
 from app.main import create_app
@@ -44,29 +45,61 @@ def test_probe_MX_6_a_change_and_a_removal_at_once(
     app: Callable[[], object], migrated_db: str
 ) -> None:
     """Many rounds, two changes and two removals of one party: whoever comes after
-    the removal finds no party, and nobody a failure or a deadlock."""
+    the removal finds no party, and nobody a failure or a deadlock. Two rounds of three
+    have their order made: the party is held until the first of them waits for it. So a
+    change that goes through and one that does not are both seen, whatever the luck."""
 
-    async def run() -> set[int]:
-        changed = set()
+    async def waits(watch: AsyncConnection, many: int) -> None:
+        query = text(
+            "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
+            "AND datname = current_database()"
+        )
+        async with asyncio.timeout(10):
+            while await watch.scalar(query) != many:  # noqa: ASYNC110 -- of the database
+                await asyncio.sleep(0.01)
+
+    async def run() -> list[tuple[int, list[int]]]:
+        rounds = []
+        engine = make_engine(migrated_db)
+        watch = await engine.connect()
+        await watch.execution_options(isolation_level="AUTOCOMMIT")
         async with pages(app(), 4) as made:
             for page in made:
                 await sign_in(page)
-            for _ in range(25):
+            for number in range(24):
                 path = await make(made[0])
-                answers = await asyncio.gather(
-                    made[0].put(path, json=form(name="one")),
-                    made[1].put(path, json=form(name="two")),
-                    made[2].delete(path),
-                    made[3].delete(path),
-                )
-                codes = [each.status_code for each in answers]
+                calls = [
+                    lambda path=path: made[0].put(path, json=form(name="one")),
+                    lambda path=path: made[2].delete(path),
+                    lambda path=path: made[1].put(path, json=form(name="two")),
+                    lambda path=path: made[3].delete(path),
+                ]
+                first = number % 3  # a change, a removal, nobody by our will
+                tasks = {}
+                if first < 2:
+                    async with engine.begin() as holder:
+                        await holder.execute(text("SELECT 1 FROM parties FOR UPDATE"))
+                        tasks[first] = asyncio.create_task(calls[first]())
+                        await waits(watch, 1)
+                        for at in {0, 1, 2, 3} - {first}:
+                            tasks[at] = asyncio.create_task(calls[at]())
+                        await waits(watch, 4)
+                else:
+                    tasks = {at: asyncio.create_task(calls[at]()) for at in range(4)}
+                codes = [(await tasks[at]).status_code for at in (0, 2, 1, 3)]
                 assert set(codes[:2]) <= {200, 404}
                 assert sorted(codes[2:]) == [204, 404]
-                changed.update(codes[:2])
+                rounds.append((first, codes))
                 assert (await made[0].get(path)).status_code == 404
-        return changed
+        await watch.close()
+        await engine.dispose()
+        return rounds
 
-    asyncio.run(run())
+    rounds = asyncio.run(run())
+    assert {codes[0] for first, codes in rounds if first == 0} == {200}
+    assert {code for first, codes in rounds if first == 1 for code in codes[:2]} == {
+        404
+    }
     assert query_scalar(migrated_db, COUNT) == 0
 
 

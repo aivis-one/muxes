@@ -1,9 +1,12 @@
 """The loops of the worker: two measure tracks, one tidies up, one keeps the starter
 set (``app/starter/keep.py``).
 
-A failure that is no fault of a file -- the storage or the database is down -- stops
-nobody for good: the loop waits, each time twice as long, and tries for ever. A track
-is then given back, or its lease runs out."""
+A failure that is no fault of a file stops nobody for good. A file the storage does
+not give rests a minute, and the loop takes the next at once: one bad file, a hundred
+of them or a storage that is down are the same to it, and nothing is lost by any. When
+it is the database that is down there is nothing to take: the loop waits, each time
+twice as long, and tries for ever; the track in hand is taken again when its lease
+runs out."""
 
 import asyncio
 import logging
@@ -12,6 +15,7 @@ from tempfile import TemporaryFile
 
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.core.refusals import EVERY_S, Refusals
 from app.core.state import Stores
 from app.core.storage import StorageError, TrackMissingError
 from app.music import jobs
@@ -24,8 +28,12 @@ from app.worker.tidy import tidy
 
 logger = logging.getLogger(__name__)
 
-# The storage or the database is down, or the disk is full: no fault of a file.
-DOWN = (StorageError, SQLAlchemyError, OSError)
+_not_given = Refusals(logger, "music.not_given", "a file is not given by the storage")
+
+# The storage does not give a file, or the disk does not take it: no fault of a file.
+NOT_GIVEN = (StorageError, OSError)
+# The loop waits, and does not end.
+DOWN = (*NOT_GIVEN, SQLAlchemyError)
 
 MEASURE_AT_ONCE = 2
 IDLE_S = 2.0
@@ -38,7 +46,7 @@ GIVE_BACK_S = 5.0
 
 MEASURE_BOUND_S = (jobs.DOWNLOAD + jobs.MEASURE).total_seconds() + MARGIN_S
 # A pass of tidying steps at its ends alone: a storage that hangs takes half a minute
-# to say no, and the first no ends the pass.
+# to say no, and a minute of that ends the pass (``places.FAILURES_S``).
 TIDY_BOUND_S = 15 * 60.0
 # The longest step of the starter set is a track measured as often as it may be; to
 # write a file, or to wait for the lock of the set, is less.
@@ -79,6 +87,13 @@ async def _give_back(stores: Stores, job: Job, *, counted: bool) -> None:
             await jobs.give_back(held, job, counted=counted)
 
 
+async def _rest(stores: Stores, job: Job) -> None:
+    async with stores.sessions.begin() as session:
+        held = await hold_party(session, job.party_id, owner_id=None)
+        if held is not None:
+            await jobs.rest(held, job)
+
+
 async def _judged(stores: Stores, job: Job) -> Sound | Verdict | None:
     """What the track is; ``None`` -- refused, and to be tried once more."""
     with TemporaryFile() as file:
@@ -97,23 +112,30 @@ async def _judged(stores: Stores, job: Job) -> Sound | Verdict | None:
 
 
 async def measure_next(stores: Stores) -> bool:
-    """Take a track and measure it. ``False`` -- there was none to take."""
+    """Take a track and measure it, or let it rest. ``False`` -- there was none to
+    take."""
+    _not_given.tell(EVERY_S)
     job = await _take(stores)
     if job is None:
         return False
     try:
         result = await _judged(stores, job)
+    except NOT_GIVEN:
+        _not_given.failed(job.track_id)
+        await _rest(stores, job)
+        return True
     except (Exception, asyncio.CancelledError) as error:
         # A stop too: the next worker takes it at once. No longer than GIVE_BACK_S,
         # for the machine waits; if not, the lease runs out by itself. What nobody
         # expected may be of the file, and is counted.
-        counted = not isinstance(error, (*DOWN, NoCageError, asyncio.CancelledError))
+        counted = not isinstance(error, (NoCageError, asyncio.CancelledError))
         try:
             async with asyncio.timeout(GIVE_BACK_S):
                 await _give_back(stores, job, counted=counted)
         except (SQLAlchemyError, OSError):
             logger.exception("a track is not given back")
         raise
+    _not_given.went_well(job.track_id)
     if result is None:
         await _give_back(stores, job, counted=True)
     else:
@@ -148,7 +170,7 @@ def measuring(stores: Stores) -> Callable[[], Awaitable[float]]:
 def tidying(stores: Stores) -> Callable[[], Awaitable[float]]:
     async def act() -> float:
         if not await tidy(stores):
-            raise StorageError("music: files are left")
+            raise StorageError("music: the storage is silent, and files are left")
         return TIDY_S
 
     return act

@@ -6,11 +6,12 @@ Redis nor comms. It does not start on a schema that is not of this code: ``resta
 tries again, and the machine migrates first.
 
 Where ``ffmpeg`` cannot be shut in (``app/music/cage.py``) nothing is measured, and the
-log says so at every start; the rest is done.
+log says so at every start, and which layer of the cage is not there; the rest is done.
 
 SIGTERM: the loops are cancelled, ``ffmpeg`` killed, the tracks given back."""
 
 import asyncio
+import contextlib
 import json
 import logging
 import logging.config
@@ -23,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.config import Common
 from app.core.database import make_engine, make_sessions, read_revision, script_head
 from app.core.storage import Storage
+from app.music import cage
 from app.music.measure import NoCageError, check_cage
 from app.starter.keep import DIRECTORY, Keeper
 from app.worker.pulse import Loop, Pulse
@@ -51,11 +53,14 @@ class Own:
 
 async def _can_measure() -> bool:
     try:
+        if not cage.is_hidden():
+            raise NoCageError("dumpable: the memory of the worker is not hidden")
         await check_cage()
-    except NoCageError:
+    except NoCageError as error:
         logger.exception(
-            "nothing is measured: ffmpeg cannot be shut in",
-            extra={"event": "worker.no_cage"},
+            "nothing is measured, ffmpeg cannot be shut in: %s",
+            error,
+            extra={"event": "worker.no_cage", "ctx": {"why": str(error)}},
         )
         return False
     return True
@@ -104,7 +109,15 @@ async def run(settings: Common) -> None:
         await engine.dispose()
 
 
+def hide() -> None:
+    """Out of sight of whatever runs beside. If it cannot be, nothing is measured
+    (``_can_measure``), and the rest of the work is done."""
+    with contextlib.suppress(cage.NotShutError):
+        cage.hide()
+
+
 def main() -> int:
+    hide()  # before anything of a person's file is near
     logging.config.dictConfig(json.loads(LOGGING.read_text(encoding="utf-8")))
     try:
         asyncio.run(run(Common()))

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { nextTick, ref } from 'vue'
+import { useClosed } from './closed'
 import { giveScreen, takeScreensBack } from './parties'
 import type { Texts } from './texts'
 
@@ -9,6 +10,7 @@ import type { Texts } from './texts'
 const props = defineProps<{ apiOrigin: string; texts: Texts; party: string }>()
 const emit = defineEmits<{ missing: []; out: [] }>()
 
+const closed = useClosed()
 const busy = ref(false)
 const asking = ref(false)
 const said = ref<'screen_copied' | 'screen_taken_back' | null>(null)
@@ -31,6 +33,7 @@ function failed(why: string): void {
 async function newLink(): Promise<string | null> {
   busy.value = true
   const given = await giveScreen(props.apiOrigin, props.party)
+  if (closed()) return null
   busy.value = false
   if (given.said === 'done') return `${location.origin}/screen#${given.value}`
   failed(given.said)

@@ -20,6 +20,7 @@ from app.worker.pulse import Loop, is_alive
 from app.worker.tidy import tidy
 from app.worker.work import MEASURE_AT_ONCE, STARTER_BOUND_S
 from tests.conftest import execute, query_scalar
+from tests.disks import PLANT
 from tests.music import LEFT, TRACKS
 from tests.s3_double import Double, s3_double
 from tests.sounds import NOISE
@@ -151,8 +152,8 @@ def test_a_bad_first_set_is_no_set(
     listed = [entry(at, "x", license=...) for at in range(1, 21)]
     keep(migrated_db, s3.url, write(tmp_path / "set", listed, {}))
     said = str(query_scalar(migrated_db, SAID)).split("|")
-    assert len(said) == 10  # what /health takes
-    assert said[-1] == "and 32 more"
+    assert len(said) == 9  # what /health takes, and one for the disk
+    assert said[-1] == "and 33 more"
     assert s3.there == {}
     assert query_scalar(migrated_db, "SELECT count(*) FROM starter_files") == 0
 
@@ -237,13 +238,16 @@ def test_a_storage_that_does_not_take_it(
     is told to come again. Then it goes to its end, with what was put already."""
     keep(migrated_db, s3.url, package(tmp_path / "old", "a"))
     new = package(tmp_path / "new", "b", "c")
-    s3.answers = [(200, "")] * 3 + [(503, code)]  # b is looked for and put, c is not
+    s3.puts = [(200, ""), (503, code)]  # b is put, c is not
+    before = asked(s3, "PUT")
     with pytest.raises(StorageError):
         keep(migrated_db, s3.url, new)
+    # it is the writing that was refused, twice asked for, once done
+    assert (asked(s3, "PUT") - before, len(s3.there)) == (2, 2)
     assert query_scalar(migrated_db, CURRENT) == "a"
     said = str(query_scalar(migrated_db, SAID))
     assert said.startswith(keeping.WAITS)
-    s3.answers = [(200, "")]
+    s3.puts = []
     puts = asked(s3, "PUT")
     keep(migrated_db, s3.url, new)
     assert (laid(migrated_db, s3), query_scalar(migrated_db, SAID)) == ("b,c", "")
@@ -295,7 +299,7 @@ def test_with_no_cage_the_set_measured_before_goes_on(
 
 
 def _mounted(at: Path, more: str = "") -> str:
-    return f"from pathlib import Path\nm.DIRECTORY = Path({str(at)!r})\n{more}"
+    return f"{PLANT}\nfrom pathlib import Path\nm.DIRECTORY = Path({str(at)!r})\n{more}"
 
 
 def test_killed_in_the_middle_it_goes_on(

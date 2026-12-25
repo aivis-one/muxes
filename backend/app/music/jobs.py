@@ -8,10 +8,14 @@ one is done sooner: ``DOWNLOAD`` and ``MEASURE`` together are shorter.
 
 What came of it is written under the same lock, and only to a track that is still
 there and still taken by the same try. A try that failed for no fault of the file is
-given back uncounted. A track that is good enters the queue of its party with its
-verdict (``app/queue/store.py``).
+given back uncounted. A file the storage does not give rests for ``REST`` (``rest``):
+it is never called bad for it, and is in nobody's way meanwhile. A track that is good
+enters the queue of its party with its verdict (``app/queue/store.py``).
 
-THE ORDER: parties that are not over, the first to begin first; then those that are.
+THE ORDER: what was not tried yet goes first: parties that are not over, the first to
+begin first; then those that are. After them what was tried and rested, whoever is free
+the longest. So a file that is never given has its turn once a minute, and not before
+the ones that nobody has looked at.
 
 A file ``ffmpeg`` refuses is tried ``REFUSALS_MOST`` times. A file no try of which came
 to any end -- the worker died with each -- is given up after ``TRIES_MOST``: a worker
@@ -35,6 +39,9 @@ from app.queue import store as queue
 DOWNLOAD = timedelta(minutes=2)
 MEASURE = timedelta(minutes=3)
 LEASE = timedelta(minutes=6)
+REST = timedelta(minutes=1)
+LATE = timedelta(hours=1)
+"""A track that waits longer than this is late: the owner is told."""
 
 REFUSALS_MOST = 2
 TRIES_MOST = 5
@@ -60,7 +67,13 @@ async def find(session: AsyncSession) -> tuple[uuid.UUID, uuid.UUID] | None:
             or_(Track.again_at.is_(None), Track.again_at <= now),
             Party.ends_at > now - KEPT,
         )
-        .order_by(Party.ends_at <= now, Party.starts_at, Track.created_at, Track.id)
+        .order_by(
+            Track.again_at.asc().nulls_first(),
+            Party.ends_at <= now,
+            Party.starts_at,
+            Track.created_at,
+            Track.id,
+        )
         .limit(1)
     )
     first = found.first()
@@ -122,3 +135,12 @@ async def give_back(held: Held, job: Job, *, counted: bool) -> None:
     if track is not None:
         track.again_at = None
         track.tries -= 0 if counted else 1
+
+
+async def rest(held: Held, job: Job) -> None:
+    """The storage did not give the file, or there was nowhere to put it: nobody takes
+    it for ``REST``, and the try is not counted."""
+    track = await _taken(held, job)
+    if track is not None:
+        track.again_at = held.now + REST
+        track.tries -= 1

@@ -27,9 +27,11 @@ from sqlalchemy.engine import make_url
 from starlette.types import ASGIApp
 
 from app.config import Settings
+from app.core import disk
 from app.core.database import ALEMBIC_INI, at_head, make_engine
 from app.main import create_app
 from primer_report import Limits, PrimerReport, Seams
+from tests.disks import Disk
 
 BACKEND = Path(__file__).resolve().parent.parent
 
@@ -45,6 +47,14 @@ PROTOCOL_CHECK_TIMEOUT_S = 2.0
 
 # The Redis database of the suite; the stack's live one is 0.
 TEST_REDIS_DB = 15
+
+
+@pytest.fixture(autouse=True)
+def room(monkeypatch: pytest.MonkeyPatch) -> Disk:
+    """The disk every test has; a test makes it smaller by ``room.there``."""
+    there = Disk()
+    monkeypatch.setattr(disk, "free", lambda: there.there)
+    return there
 
 
 @pytest.fixture(scope="session")

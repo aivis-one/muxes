@@ -27,6 +27,7 @@ from app.access.comms import Comms
 from app.access.login import router as login_router
 from app.access.router import router as access_router
 from app.config import Settings
+from app.core import disk
 from app.core.database import (
     at_head,
     make_engine,
@@ -40,6 +41,7 @@ from app.core.redis import REDIS, make_redis, ping
 from app.core.state import Core, install
 from app.core.storage import Storage
 from app.editions import EDITIONS
+from app.music.arriving import Arriving
 from app.music.models import Starter
 from app.music.router import router as music_router
 from app.parties.router import router as parties_router
@@ -47,6 +49,7 @@ from app.screens.crowd import Crowd
 from app.screens.router import router as screens_router
 from app.screens.stream import ended_by_sigterm
 from primer_report import Limits, PrimerReport, Seams
+from primer_report.health import WARNINGS_MOST
 
 SERVICE = "muxes"
 
@@ -81,7 +84,8 @@ class Measured:
         return found
 
     def said(self) -> list[str]:
-        return self._said
+        """The disk first. One line too many, and none is shown at all."""
+        return [*disk.said(), *self._said][:WARNINGS_MOST]
 
 
 def create_app(settings: Settings | None = None) -> ASGIApp:
@@ -99,6 +103,7 @@ def create_app(settings: Settings | None = None) -> ASGIApp:
         storage=storage,
         comms=comms,
         crowd=Crowd(),
+        arriving=Arriving(),
     )
     head = script_head()
     measured = Measured(core)
