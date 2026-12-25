@@ -12,9 +12,13 @@ from probes.chain import Chain
 from probes.docker import LABEL, docker
 from probes.test_music import PARTIES, new_party, said, tracks
 from probes.test_signin import Browser
-from probes.test_worker import sound, until
+from probes.test_worker import left, sound, until
 
 SET = UUID("f3b1c0de-5e7a-4c11-9a5d-0d15c0ba11ad")
+UNUSED = (
+    "SELECT count(*) FROM starter_files WHERE NOT EXISTS "
+    "(SELECT FROM tracks WHERE starter_id = starter_files.id)"
+)
 WARNINGS = (
     "import json, urllib.request; "
     "print(json.dumps(json.load(urllib.request.urlopen('http://app:8000/health'))"
@@ -48,7 +52,20 @@ def owner(chain: Chain) -> Iterator[Browser]:
     browser = Browser(chain)
     browser.sign_in("7000000018.Invented-Zoya")
     yield browser
+    clear(chain)
+
+
+def clear(chain: Chain) -> None:
+    """No set, and nothing of it left behind: the server is one for all the probes, and
+    others count what is left. The files of a set that went wait four minutes, for one
+    may still be written: the moment is moved, and the worker deletes them when it
+    starts."""
     chain.mount_starter(None)
+    until(lambda: chain.sql(UNUSED) == "0")
+    chain.kill_worker()
+    chain.sql(f"UPDATE leftovers SET not_before = now() WHERE party_id = '{SET}'")  # noqa: S608
+    chain.start_worker()
+    until(lambda: left(chain) == "0")
 
 
 def current(chain: Chain) -> str:
