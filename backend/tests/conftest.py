@@ -12,6 +12,7 @@ import asyncio
 import os
 import socket
 from collections.abc import Awaitable, Callable, Iterator, Mapping
+from functools import _lru_cache_wrapper
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -19,6 +20,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi import FastAPI
+from fastapi.dependencies import models
 from fastapi.testclient import TestClient
 from pydantic import JsonValue
 from redis import ConnectionPool, Redis
@@ -55,6 +57,22 @@ def room(monkeypatch: pytest.MonkeyPatch) -> Disk:
     there = Disk()
     monkeypatch.setattr(disk, "free", lambda: there.there)
     return there
+
+
+def forget() -> None:
+    """FastAPI remembers the last 4096 functions it was given, and by a method of its
+    own each app that ran: with its loop, its database and its storage. A process of
+    the product has one app; the suite has hundreds, and at its end one collection of
+    garbage stopped everything for 5 seconds -- longer than a connect may take."""
+    for each in vars(models).values():
+        if isinstance(each, _lru_cache_wrapper):
+            each.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def forgotten() -> Iterator[None]:
+    yield
+    forget()
 
 
 @pytest.fixture(scope="session")

@@ -36,7 +36,20 @@ for name, how in (("environ", os.O_RDONLY), ("mem", os.O_RDWR), ("maps", os.O_RD
     except OSError as error:
         print(name, type(error).__name__)
 """
+# Ubuntu has a fence of its own (Yama): only an ancestor opens another's memory. It
+# would hold where the cage does not, so whoever is looked into here opens it for all;
+# a kernel without Yama has no such call.
+OPEN = "import ctypes; ctypes.CDLL(None).prctl(0x59616D61, ctypes.c_ulong(-1), 0, 0, 0)"
 SHUT = "environ PermissionError\nmem PermissionError\nmaps PermissionError\n"
+
+
+@pytest.fixture
+def looked_into() -> Iterator[None]:
+    """The parent of the cage is these tests themselves."""
+    libc = ctypes.CDLL(None)
+    libc.prctl(0x59616D61, ctypes.c_ulong(-1), 0, 0, 0)
+    yield
+    libc.prctl(0x59616D61, 0, 0, 0, 0)
 
 
 @pytest.fixture
@@ -48,7 +61,7 @@ def neighbour() -> Iterator[int]:
             "-I",
             "-S",
             "-c",
-            "import time; print(flush=True); time.sleep(60)",
+            f"{OPEN}; import time; print(flush=True); time.sleep(60)",
         ],
         env={"SECRET": SECRET},
         stdout=subprocess.PIPE,
@@ -60,6 +73,7 @@ def neighbour() -> Iterator[int]:
     beside.wait()
 
 
+@pytest.mark.usefixtures("looked_into")
 def test_nobody_is_read_from_it(neighbour: int) -> None:
     """Neither the one beside nor the parent; and with no cage the first is read, so
     there is what to read."""
@@ -68,6 +82,7 @@ def test_nobody_is_read_from_it(neighbour: int) -> None:
         [sys.executable, "-I", "-c", look], capture_output=True, text=True, check=True
     )
     assert SECRET in free.stdout
+    assert free.stdout.endswith("\nmem open\nmaps open\n")
     done = caged(look)
     assert (done.stdout, done.returncode) == (SHUT, 0), done.stderr
     assert caged(LOOK.format(os.getpid())).stdout == SHUT
@@ -76,7 +91,7 @@ def test_nobody_is_read_from_it(neighbour: int) -> None:
 def test_another_cage_is_not_read_from_it() -> None:
     """Two tracks are measured at once, and are of two persons."""
     command = (sys.executable, "-I", "-S", cage.__file__, str(os.getpid()))
-    wait = "import time; print(flush=True); time.sleep(60)"
+    wait = f"{OPEN}; import time; print(flush=True); time.sleep(60)"
     one = subprocess.Popen(
         [*command, sys.executable, "-I", "-S", "-c", wait], stdout=subprocess.PIPE
     )
@@ -158,6 +173,7 @@ LAYERS = {
 }
 
 
+@pytest.mark.usefixtures("looked_into")
 @pytest.mark.parametrize("says", sorted(LAYERS))
 def test_the_layer_that_is_not_there_is_named(
     says: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
