@@ -13,6 +13,23 @@ export interface Look {
   light: string
 }
 
+// The measured beat of a track, or of a stretch of it: a line of beats, of bars of four and of
+// phrases, seconds of the file, and the borders of the phrases where another track may go over
+// into it, and it into another.
+export interface Piece {
+  firstBeat: number
+  beatInterval: number
+  downbeat: number
+  barInterval: number
+  phraseAnchor: number
+  phraseInterval: number
+  inBorders: number[]
+  outBorders: number[]
+}
+
+// An uneven track has one where it is entered and one where it is left.
+export type Grid = Piece | { entry: Piece | null; exit: Piece | null }
+
 export interface Entry {
   play: string // one playing: the same track again in one evening is another `play`
   track: string
@@ -23,6 +40,8 @@ export interface Entry {
   to: number
   loudness: number // LUFS
   link: string // a secret: never on the console
+  file: string // which file it is: the server may put a better one in its place, with a grid
+  grid: Grid | null // of that very file; null -- there is none, or it is not sure
 }
 
 // The midnight of the New Year by the hours of the party's place, known from its beginning.
@@ -88,6 +107,40 @@ const isFields = (raw: unknown): raw is Fields => typeof raw === 'object' && raw
 const isText = (raw: unknown): raw is string => typeof raw === 'string'
 const isSecond = (raw: unknown): raw is number => Number.isFinite(raw) && (raw as number) >= 0
 
+const COUNTS = ['firstBeat', 'downbeat', 'phraseAnchor'] as const
+const INTERVALS = ['beatInterval', 'barInterval', 'phraseInterval'] as const
+const SHORTEST_BEAT_S = 0.1 // a shorter one is none, and a tiny one counts to infinity
+
+function readPiece(raw: unknown): Piece | null {
+  if (!isFields(raw)) return null
+  if (!COUNTS.every((name) => Number.isFinite(raw[name]))) return null
+  if (
+    !INTERVALS.every((name) => Number.isFinite(raw[name]) && Number(raw[name]) >= SHORTEST_BEAT_S)
+  )
+    return null
+  const numbers = raw as unknown as Piece
+  const borders = (list: unknown): number[] =>
+    Array.isArray(list) ? list.filter(isSecond).sort((a, b) => a - b) : []
+  return {
+    firstBeat: numbers.firstBeat,
+    beatInterval: numbers.beatInterval,
+    downbeat: numbers.downbeat,
+    barInterval: numbers.barInterval,
+    phraseAnchor: numbers.phraseAnchor,
+    phraseInterval: numbers.phraseInterval,
+    inBorders: borders(raw.inBorders),
+    outBorders: borders(raw.outBorders),
+  }
+}
+
+// A grid that is not one takes nothing from the track: it fades plainly.
+function readGrid(raw: unknown): Grid | null {
+  const whole = readPiece(raw)
+  if (whole || !isFields(raw)) return whole
+  const [entry, exit] = [readPiece(raw.entry), readPiece(raw.exit)]
+  return entry || exit ? { entry, exit } : null
+}
+
 function readEntry(raw: Fields): Entry | null {
   const { play, track, title, artist, said, from, to, loudness, link } = raw
   if (!isText(play) || !isText(track) || !isText(title) || !isText(artist) || !isText(link)) {
@@ -100,6 +153,8 @@ function readEntry(raw: Fields): Entry | null {
     ...{ play, track, title, artist, from, to, link },
     said: isText(said) ? said : '',
     loudness: loudness as number,
+    file: isText(raw.file) ? raw.file : track,
+    grid: readGrid(raw.grid),
   }
 }
 

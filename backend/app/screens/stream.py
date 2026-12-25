@@ -6,7 +6,10 @@
   stream, and what comes later in it is newer. The page counts them itself. ``stage``
   -- the number of the stage now, for whoever will take it. ``said`` of a track -- its
   name as the fly may say it; ``winter`` -- the phrases of the New Year are in season;
-  ``invite`` -- where the code on the screen leads a guest, none when the party is over;
+  ``invite`` -- where the code on the screen leads a guest, none when the party is over.
+  ``file`` of a track -- which file it is, another when a better one took its place
+  (``app/grid``); ``grid`` -- its beat, or ``None``: it is not sure, or the screen
+  cannot seek in the file to the sample;
 - ``skip`` -- ``{play}``: to leave that playing; after every snapshot until the screen
   has left it, so a line that was down has lost nothing;
 - ``rehearse`` -- ``{id, at}``: the scene of midnight, once for an ``id``, to the screen
@@ -56,6 +59,7 @@ from starlette.types import Receive, Scope, Send
 from app.core.state import Core
 from app.mc import titles
 from app.music import places
+from app.music.models import Gridded, StarterFile, Track
 from app.parties.looks import LOOKS
 from app.parties.models import Party
 from app.parties.term import State, state_of
@@ -163,7 +167,44 @@ async def _mark(
     )
 
 
-Files = Mapping[uuid.UUID, places.File]
+COUNTED = (
+    *("firstBeat", "beatInterval", "downbeat", "barInterval"),
+    *("phraseAnchor", "phraseInterval", "inBorders", "outBorders"),
+)
+"""What of a grid the screen reads (``readPiece`` of ``form.ts``)."""
+
+
+def _piece(grid: Mapping[str, object]) -> dict[str, object]:
+    return {name: grid[name] for name in COUNTED if name in grid}
+
+
+def grid_of(row: Gridded) -> dict[str, object] | None:
+    """The beat of the file as the screen has it."""
+    grid = row.grid
+    if grid is None or row.exact is not True:
+        return None
+    if "beatInterval" in grid:
+        return _piece(grid)
+    entry, leave = grid.get("entry"), grid.get("exit")
+    if isinstance(entry, dict) and isinstance(leave, dict):
+        return {"entry": _piece(entry), "exit": _piece(leave)}
+    return None
+
+
+@dataclass(frozen=True)
+class Sounding:
+    """The file of a track, and its beat: read at once, so of one another."""
+
+    place: places.File
+    grid: dict[str, object] | None
+
+
+def sounding(track: Track, starter: StarterFile | None) -> Sounding:
+    place = places.file_of(track, starter.file_id if starter else None)
+    return Sounding(place, grid_of(starter or track))
+
+
+Files = Mapping[uuid.UUID, Sounding]
 
 
 async def _read(core: Core, party_id: uuid.UUID) -> tuple[View | None, Files]:
@@ -174,13 +215,18 @@ async def _read(core: Core, party_id: uuid.UUID) -> tuple[View | None, Files]:
             return None, {}
         shown = [*view.next, *([view.playing] if view.playing else [])]
         tracks = [each.track for each in shown]
-        return view, await places.files_of(session, party_id, tracks)
+        found = await session.execute(
+            select(Track, StarterFile)
+            .outerjoin(StarterFile, StarterFile.id == Track.starter_id)
+            .where(Track.party_id == party_id, Track.id.in_(tracks))
+        )
+        return view, {track.id: sounding(track, starter) for track, starter in found}
 
 
 async def _entry(core: Core, files: Files, item: Item) -> dict[str, object]:
     """An ``Entry`` of the form; the link is ``None`` when the track is no more."""
     file = files.get(item.track)
-    link = None if file is None else await core.storage.link(*file, LINK_S)
+    link = None if file is None else await core.storage.link(*file.place, LINK_S)
     return {
         "play": str(item.play),
         "track": str(item.track),
@@ -191,6 +237,8 @@ async def _entry(core: Core, files: Files, item: Item) -> dict[str, object]:
         "to": item.sound_to,
         "loudness": item.loudness,
         "link": link,
+        "file": str(item.track if file is None else file.place[1]),
+        "grid": None if file is None else file.grid,
     }
 
 

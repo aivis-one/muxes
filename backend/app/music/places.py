@@ -71,7 +71,7 @@ from app.core.state import Stores
 from app.core.storage import StorageError
 from app.guests.models import UNDER_WAY, Offer
 from app.music.about import About, by_name
-from app.music.models import Leftover, StarterFile, Track
+from app.music.models import Leftover, Track
 from app.parties.locks import Held, hold_leftovers
 from app.parties.models import Party
 from app.queue import store as queue
@@ -135,18 +135,6 @@ def file_of(track: Track, starter_file: uuid.UUID | None = None) -> File:
     if track.starter_id is not None:
         return SET, starter_file or track.starter_id
     return track.party_id, track.file_id or track.id
-
-
-async def files_of(
-    session: AsyncSession, party_id: uuid.UUID, tracks: Collection[uuid.UUID]
-) -> dict[uuid.UUID, File]:
-    """Where the files of these tracks of the party are, of those there are."""
-    found = await session.execute(
-        select(Track, StarterFile.file_id)
-        .outerjoin(StarterFile, StarterFile.id == Track.starter_id)
-        .where(Track.party_id == party_id, Track.id.in_(tracks))
-    )
-    return {track.id: file_of(track, other) for track, other in found}
 
 
 def _counts(now: datetime | ColumnElement[datetime]) -> ColumnElement[bool]:

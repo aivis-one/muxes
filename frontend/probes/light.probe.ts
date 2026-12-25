@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Bench } from './bench'
 import { MOST, brightness, rises } from './light'
+import { gridOf, song } from './beats'
 import { planted, type Edit } from './plant'
 import { noise } from './tones'
 
@@ -44,9 +45,9 @@ async function open(dist?: string): Promise<void> {
   await bench.pause(200) // the picture is given the sound
 }
 
-async function seen(flies: string, light: string, after = 0): Promise<number[][]> {
+async function seen(flies: string, light: string, after = 0, track = false): Promise<number[][]> {
   await bench.tell([], { look: { flies, scene: LOOKS[flies] as string, light } })
-  return brightness(bench, SECONDS, after)
+  return brightness(bench, SECONDS, after, track)
 }
 
 describe('test_probe_MX_11_no_more_than_three_flashes', () => {
@@ -61,6 +62,42 @@ describe('test_probe_MX_11_no_more_than_three_flashes', () => {
     console.log(`${flies}, ${light}: ${most} rises, light ${low.toFixed(3)} to ${high.toFixed(3)}`)
     expect(low).toBeGreaterThan(0.001) // a picture there is
     expect(most).toBeLessThanOrEqual(MOST)
+  })
+})
+
+// The beat comes from the grid of the track, four a second, and what is heard goes on and off as
+// before: with no limit on it the light would go by every one.
+describe('test_probe_MX_23_flashes_by_the_grid', () => {
+  const bpm = 240
+  beforeAll(async () => {
+    await open()
+    const body = song({ bpm, tick: 'low' })
+    const track = bench.entry('beat', { body }, { to: 120, grid: gridOf({ bpm }) })
+    await bench.tell([track])
+    await bench.until({ type: 'started', play: track.play }, 30)
+    await bench.pause(9000) // the one before it is over
+  })
+  afterAll(() => bench?.close())
+
+  it.each(PAIRS.map((pair, i) => [...pair, i] as const))('%s, %s', async (flies, light, i) => {
+    const most = rises(await seen(flies, light, i, true))
+    console.log(`${flies}, ${light}, by the grid: ${most} rises`)
+    expect(most).toBeLessThanOrEqual(MOST)
+  })
+
+  it.skipIf(PART === 'second')('goes by it', async () => {
+    // 60 beats a minute, and what is heard has a kick six times a second
+    const slow = gridOf({ bpm: 60 })
+    const body = song({ bpm: 60, tick: 'low' })
+    const track = bench.entry('slow', { body }, { to: 120, grid: slow })
+    await bench.tell([track])
+    await bench.page.evaluate(() => {
+      const place = { configurable: true, get: () => 119.9, set() {} }
+      Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', place)
+    })
+    await bench.until({ type: 'started', play: track.play }, 30)
+    await bench.pause(9000)
+    expect(rises(await seen('plain', 'show', 9, true))).toBeLessThan(MOST)
   })
 })
 

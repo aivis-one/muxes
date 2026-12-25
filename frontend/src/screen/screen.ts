@@ -125,7 +125,7 @@ export function mountScreen(
     warning.hidden = start.hidden
     code.show(start.hidden ? invite : null) // it comes with the show
     say(status, view.trouble && start.hidden ? troubles[view.trouble] : '')
-    if (evening.analyser && view.current) stage?.hear(evening.analyser)
+    if (evening.analyser && view.current) stage?.hear(evening.analyser, evening.counts)
   }
 
   const evening: Evening = new Evening({

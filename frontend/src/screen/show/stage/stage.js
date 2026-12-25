@@ -2,7 +2,7 @@
 // The stage: the club, the flies and their looks, lit by the music.
 // CHANGED: it was the script of the donor's page. Here it is a part that is made, told a look and a sound, and taken
 // down; the words over it are of the screen (src/screen/screen.ts). The hands on it -- the address, the keys, the
-// commands -- and the code, the guests, the MC's voice and the beat grid are not taken. Midnight joins it from outside.
+// commands -- and the code, the guests and the MC's voice are not taken. Midnight joins it from outside.
 import * as THREE from "three";
 import { createBeat, createSimulated } from "../fly/beat.js";
 import { Fly, mesh } from "../fly/fly.js";
@@ -104,6 +104,7 @@ export function createStage(sign) {
   // music: the player's own analyser once it plays, a silent simulated beat before
   let read = createSimulated();
   let heard = null;
+  let counts = () => null; // where the track is in its beat grid, if it has one
   const pulse = createPulse();
   const direct = createDirector(pulse);
   let spectrum = null;
@@ -118,8 +119,11 @@ export function createStage(sign) {
     last = now;
     const music = read(dt);
     if (spectrum) heard.getByteFrequencyData(spectrum.bins);
-    const flash = pulse(dt, music.beat);
-    const cue = direct(dt, spectrum, music, flash);
+    // the measured beat where the track has one, else the beat heard in the sound
+    const grid = counts();
+    const beat = grid && music.playing && music.bass > 0.12 ? Number(grid.beat.phase < 0.25) : music.beat;
+    const flash = pulse(dt, beat);
+    const cue = direct(dt, spectrum, music, flash, grid);
     if (nextLight !== light && pulse.ready()) light = nextLight;
     if ((wanted.flies !== skins.flies || wanted.scene !== skins.scene) && pulse.ready()) dress();
     const bass = lit.bass + (music.bass - lit.bass) * (1 - Math.exp(-dt * 3)); // the light swells with the bass, never flickers with it
@@ -158,7 +162,8 @@ export function createStage(sign) {
       if (sceneOf(look.scene)) wanted.scene = look.scene;
       if (isProgramme(look.light)) nextLight = look.light;
     },
-    hear(analyser) {
+    hear(analyser, grid) {
+      counts = grid;
       if (analyser === heard) return;
       heard = analyser;
       read = createBeat(heard);

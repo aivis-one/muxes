@@ -8,7 +8,7 @@
 import type { Why } from './form'
 
 export interface Wanted {
-  track: string
+  file: string // a track may get another one, at another address
   link: string
 }
 
@@ -26,17 +26,17 @@ interface Attempt {
 }
 
 export class TrackStore {
-  private readonly held = new Map<string, string>() // track -> its address in the memory
+  private readonly held = new Map<string, string>() // file -> its address in the memory
   private wanted: Wanted[] = []
   private readonly spent = new Set<string>() // links that gave a final refusal
-  private readonly waits = new Map<string, { tries: number; until: number }>() // by track
+  private readonly waits = new Map<string, { tries: number; until: number }>() // by file
   private attempt: Attempt | null = null
   private timer: ReturnType<typeof setTimeout> | undefined
 
   constructor(private readonly hooks: StoreHooks) {}
 
-  address(track: string): string | null {
-    return this.held.get(track) ?? null
+  address(file: string): string | null {
+    return this.held.get(file) ?? null
   }
 
   // the last attempt at a track that is wanted now came to no answer
@@ -47,16 +47,16 @@ export class TrackStore {
   // wanted: what is to be here, the nearest first; kept: what sounds now
   want(wanted: Wanted[], kept: readonly string[]): void {
     this.wanted = wanted
-    const needed = new Set([...wanted.map(({ track }) => track), ...kept])
-    for (const [track, address] of this.held) {
-      if (needed.has(track)) continue
+    const needed = new Set([...wanted.map(({ file }) => file), ...kept])
+    for (const [file, address] of this.held) {
+      if (needed.has(file)) continue
       URL.revokeObjectURL(address)
-      this.held.delete(track)
+      this.held.delete(file)
     }
-    for (const track of this.waits.keys()) if (!needed.has(track)) this.waits.delete(track)
+    for (const file of this.waits.keys()) if (!needed.has(file)) this.waits.delete(file)
     const links = new Set(wanted.map(({ link }) => link))
     for (const link of this.spent) if (!links.has(link)) this.spent.delete(link)
-    if (this.attempt && !needed.has(this.attempt.wanted.track)) {
+    if (this.attempt && !needed.has(this.attempt.wanted.file)) {
       this.attempt.controller.abort()
       this.attempt = null
     }
@@ -77,10 +77,10 @@ export class TrackStore {
     clearTimeout(this.timer)
     if (this.attempt) return
     const missing = this.wanted.filter(
-      ({ track, link }) => !this.held.has(track) && !this.spent.has(link),
+      ({ file, link }) => !this.held.has(file) && !this.spent.has(link),
     )
     const now = performance.now()
-    const until = ({ track }: Wanted): number => this.waits.get(track)?.until ?? 0
+    const until = ({ file }: Wanted): number => this.waits.get(file)?.until ?? 0
     const next = missing.find((each) => until(each) <= now)
     if (next) {
       void this.bring(next)
@@ -96,16 +96,16 @@ export class TrackStore {
     if (this.attempt !== attempt) return // needed no more
     this.attempt = null
     if (got instanceof Blob) {
-      this.held.set(wanted.track, URL.createObjectURL(got))
-      this.waits.delete(wanted.track)
+      this.held.set(wanted.file, URL.createObjectURL(got))
+      this.waits.delete(wanted.file)
       this.hooks.brought()
     } else {
       if (got !== 'network') {
         this.spent.add(wanted.link)
       } else {
-        const tries = this.waits.get(wanted.track)?.tries ?? 0
+        const tries = this.waits.get(wanted.file)?.tries ?? 0
         const wait = RETRY_MS[Math.min(tries, RETRY_MS.length - 1)] as number
-        this.waits.set(wanted.track, { tries: tries + 1, until: performance.now() + wait })
+        this.waits.set(wanted.file, { tries: tries + 1, until: performance.now() + wait })
       }
       this.hooks.failed(wanted, got)
     }

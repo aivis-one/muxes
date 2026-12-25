@@ -4,10 +4,10 @@ import { RETRY_MS, STALLED_MS, TrackStore, type Wanted } from './store'
 const told: string[] = []
 const hooks = {
   brought: () => void told.push('brought'),
-  failed: ({ track }: Wanted, why: string) => void told.push(`${track} ${why}`),
+  failed: ({ file }: Wanted, why: string) => void told.push(`${file} ${why}`),
 }
-const want = (...tracks: string[]): Wanted[] =>
-  tracks.map((track) => ({ track, link: `https://files.example.com/${track}` }))
+const want = (...files: string[]): Wanted[] =>
+  files.map((file) => ({ file, link: `https://files.example.com/${file}` }))
 const fetched = vi.fn<(link: string, init: RequestInit) => Promise<Response>>()
 const asked = (): string[] => fetched.mock.calls.map(([link]) => link.split('/').pop() as string)
 
@@ -112,7 +112,7 @@ describe('the store of tracks', () => {
     store.want(want('a'), [])
     await vi.advanceTimersByTimeAsync(60_000)
     expect(asked()).toEqual(['a'])
-    store.want([{ track: 'a', link: 'https://files.example.com/new' }], [])
+    store.want([{ file: 'a', link: 'https://files.example.com/new' }], [])
     await vi.waitFor(() => expect(store.address('a')).not.toBeNull())
   })
 

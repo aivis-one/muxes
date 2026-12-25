@@ -41,3 +41,5 @@ DJMUXES
   The voice of the fly that leads the party, show/mc/voices.js, and the measure of its bubble,
   mc/bubble.ts, are of aivis-one/DJMUXES@822ef83: show/mc and show/stage/hud.js. So are its first
   phrases, server/phrases.txt there; they are in the brand now.
+  The plan of a mix on the beat, show/audio/logic.js, the player's part of it, and the count of
+  the beats for the light, show/stage/grid.js, are of the same show: show/audio and show/stage.

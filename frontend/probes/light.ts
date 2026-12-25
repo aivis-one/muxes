@@ -21,7 +21,13 @@ const heardAt = (seconds: number, half: number): { bass: number; rest: number } 
 }
 
 // `after`: how many times this page was looked at before: its clock goes on.
-export async function brightness(bench: Bench, seconds: number, after = 0): Promise<number[][]> {
+// `track`: the clock of the track goes with the frames, for a light that has its grid.
+export async function brightness(
+  bench: Bench,
+  seconds: number,
+  after = 0,
+  track = false,
+): Promise<number[][]> {
   const zero = 1_000_000 * (after + 1)
   const count = Math.round((WARM_S + seconds) * FPS)
   const sound = Array.from({ length: count }, (_, i) => heardAt(i / FPS, seconds / 2))
@@ -30,7 +36,12 @@ export async function brightness(bench: Bench, seconds: number, after = 0): Prom
     const part = sound.slice(from, from + 15)
     frames.push(
       ...(await bench.page.evaluate(
-        ({ part, from, fps, zero }) => {
+        ({ part, from, fps, zero, track }) => {
+          let place = 0
+          if (track) {
+            const currentTime = { configurable: true, get: () => place, set() {} }
+            Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', currentTime)
+          }
           const canvas = document.querySelector('.screen > canvas') as HTMLCanvasElement
           const gl = canvas.getContext('webgl2') as WebGL2RenderingContext
           const [w, h] = [gl.drawingBufferWidth, gl.drawingBufferHeight]
@@ -42,6 +53,7 @@ export async function brightness(bench: Bench, seconds: number, after = 0): Prom
           return part.map(({ bass, rest }, i) => {
             window.heard.fill(rest)
             window.heard.fill(bass, 0, 8)
+            place = (from + i) / fps
             window.draw(zero + ((from + i) * 1000) / fps)
             gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
             const sums = new Array<number>(81).fill(0)
@@ -58,7 +70,7 @@ export async function brightness(bench: Bench, seconds: number, after = 0): Prom
             return sums.map((sum, cell) => sum / counts[cell]!)
           })
         },
-        { part, from, fps: FPS, zero },
+        { part, from, fps: FPS, zero, track },
       )),
     )
   }

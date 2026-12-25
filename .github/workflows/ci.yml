@@ -122,7 +122,10 @@ jobs:
           - { part: light 1, files: light, light: first }
           - { part: light 2, files: light, light: second }
           - { part: sound and picture, files: probes/sound source probes/look build }
-          - { part: midnight, files: midnight }
+          - { part: midnight, files: probes/midnight probes/mc-midnight }
+          - { part: the beat, files: probes/beat.probe }
+          - { part: the beat and what changes, files: probes/beat-changes }
+          - { part: the beat and midnight, files: probes/beat-midnight }
           - { part: light of midnight 1, files: whole, midnight: first }
           - { part: light of midnight 2, files: whole broken, midnight: second }
           - { part: the fly that leads, files: probes/mc-sound probes/mc-look }

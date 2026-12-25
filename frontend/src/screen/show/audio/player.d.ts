@@ -20,8 +20,9 @@ export class AutoDjPlayer<T extends PlayerTrack> {
   readonly currentTrack: T | null
   readonly incoming: T | null
   readonly analyser: AnalyserNode | null
-  readonly sounding: { id: string; position: number } | null
+  readonly sounding: { id: string; position: number; from: number } | null
   readonly position: number
+  readonly leavesAt: number
   readonly context: AudioContext | null
   readonly resting: boolean
   ensureAudio(): Promise<void>

@@ -14,9 +14,10 @@ import {
   type ScreenEvent,
   type Why,
 } from './form'
-import { analysisFor } from './show/audio/logic.js'
+import { analysisFor, entryOf, startingAt } from './show/audio/logic.js'
 import type { WayOut } from './show/audio/out.js'
 import { AutoDjPlayer, type PlayerTrack } from './show/audio/player.js'
+import { beatGrid, type Counts } from './show/stage/grid.js'
 import { TrackStore } from './store'
 
 const POSITION_EVERY_MS = 5_000
@@ -67,15 +68,17 @@ export class Evening {
   private positionAt = 0
   private readonly done = new Set<string>() // plays that have sounded, or never will
   private readonly told = new Set<string>()
+  private readonly held = new Map<string, Entry>() // track -> the entry its last file came with
   private readonly store: TrackStore
   private readonly player: AutoDjPlayer<Track>
 
   constructor(private readonly hooks: EveningHooks) {
     this.store = new TrackStore({
       brought: () => this.go(),
-      failed: ({ track, link }, why) => {
+      failed: ({ file, link }, why) => {
         for (const entry of this.ahead()) {
-          if (entry.track === track && (why !== 'link' || entry.link === link)) {
+          if (why === 'file' && this.here(entry)) continue // the file before it is good yet
+          if (entry.file === file && (why !== 'link' || entry.link === link)) {
             this.fail(entry, why)
           }
         }
@@ -123,11 +126,11 @@ export class Evening {
     const { sounding, currentTrack, incoming, way } = this.player
     const track = [incoming, currentTrack].find((each) => each && each.id === sounding?.id)
     if (!sounding || !track || !way) return null
-    const { play, said, from } = track.entry
+    const { play, said } = track.entry
     const [first] = incoming && incoming !== track ? [incoming.entry] : this.ahead()
-    const here = first && first.track !== track.entry.track && this.store.address(first.track)
+    const here = first && first.track !== track.entry.track && this.here(first)
     const next = here ? { play: first.play, said: first.said } : null
-    return { play, said, second: sounding.position - from, next }
+    return { play, said, second: sounding.position - sounding.from, next }
   }
 
   receive(raw: unknown): void {
@@ -185,8 +188,8 @@ export class Evening {
 
   view(): View {
     const { currentTrack, incoming, position } = this.player
-    const { cueIn = 0, mixPoint = 0 } = currentTrack?.analysis ?? {}
-    const length = mixPoint - cueIn
+    const { cueIn = 0 } = currentTrack?.analysis ?? {}
+    const length = this.player.leavesAt - cueIn
     return {
       current: currentTrack?.entry ?? null,
       next: incoming?.entry ?? this.ahead()[0] ?? null,
@@ -220,18 +223,49 @@ export class Evening {
 
   // The first of them that is here: a track that is late does not hold up the others.
   private ready(): Track | null {
-    for (const entry of this.ahead()) {
-      const url = this.store.address(entry.track)
-      if (url !== null) return { id: entry.play, url, analysis: analysisFor(entry), entry }
+    for (const each of this.ahead()) {
+      const here = this.here(each)
+      if (here)
+        return {
+          id: each.play,
+          url: here.url,
+          analysis: analysisFor(here.entry),
+          entry: here.entry,
+        }
     }
     return null
+  }
+
+  // The file of an entry, if it has been brought. While a better one is on its way, the one
+  // before it stands in for it, with the borders, the loudness and the grid that are its own.
+  private here(entry: Entry): { url: string; entry: Entry } | null {
+    const held = this.held.get(entry.track)
+    for (const each of held ? [entry, held] : [entry]) {
+      const url = this.store.address(each.file)
+      if (url !== null) return { url, entry: { ...each, play: entry.play } }
+    }
+    return null
+  }
+
+  // Where the playing track is in its beat grid, for the light.
+  counts = (): Counts | null => {
+    const { currentTrack, position } = this.player
+    return currentTrack && beatGrid(currentTrack.analysis.grid, position)
   }
 
   private go(): void {
     if (this.closed) return
     const { currentTrack, incoming } = this.player
-    const sounding = [currentTrack, incoming].flatMap((track) => (track ? [track.entry.track] : []))
-    this.store.want(this.ahead(), sounding)
+    const kept = [currentTrack, incoming].flatMap((track) => (track ? [track.entry.file] : []))
+    const ahead = this.ahead()
+    for (const entry of ahead) {
+      if (this.store.address(entry.file) !== null) this.held.set(entry.track, entry)
+    }
+    for (const [track, { file }] of this.held) {
+      if (ahead.some((entry) => entry.track === track)) kept.push(file)
+      else this.held.delete(track)
+    }
+    this.store.want(ahead, kept)
     this.player.step()
     void this.startSound()
     this.hooks.changed()
@@ -251,6 +285,11 @@ export class Evening {
       const resumed = !this.sounded && track.id === this.resume?.play
       const at = resumed ? (this.resume?.second ?? 0) : 0
       try {
+        // it was mixed in on the beat, if it is past that place: its hundred seconds are from there
+        const entered = entryOf(track.analysis)
+        if (entered !== undefined && at >= entered) {
+          track = { ...track, analysis: startingAt(track.analysis, entered) }
+        }
         await this.player.start(track, Math.max(at, track.entry.from))
       } catch (error: unknown) {
         if (this.closed) return

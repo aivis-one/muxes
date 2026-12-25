@@ -522,6 +522,18 @@ eight. The screen itself decides when. It keeps the next three tracks whole in t
 of the page, up to 50 MB each beside the one that sounds, and so goes on for some five
 minutes with no network. A track that cannot be played is passed by and told of once.
 
+**Two tracks go over on the beat** when the grid of each is sure and their tempos are within
+6 %, a half and a double counted as the same: 32 beats together, from the border of a phrase
+to the border of a phrase, the bass changing hands in the middle. The track that goes keeps
+its tempo; the one that comes takes it, with its pitch as it was, and is back at its own in
+twelve seconds. Then a track is left between a minute and two from its start, by the border
+nearest to its hundred seconds. Any other pair fades plainly, and until the overlap begins
+whatever changes only lets the prepared track go. A snapshot brings the grid with the track
+(`grid`) and says which file it is of (`file`): when the server puts a better file in the
+place of one, the screen keeps the old one, with its own borders, until the new one is here.
+The beats of the two are within 15 ms of each other or so; why no nearer, and what that
+hangs on, is said in `show/audio/logic.js`.
+
 The light rises three times a second at the most: this is for the safety of people. The
 probes count it by the picture (`frontend/probes/light.ts`), not by the code.
 
@@ -536,7 +548,8 @@ fireworks bursts in its turn, one turn for it and the light of the club.
 
 The probes (`frontend/probes/`) need Chrome and the built files: `npm run build`, then
 `npm run test:screen`. CI looks at every look and at every light programme, not at each
-with each; `SCREEN_LIGHT=all npm run test:screen` does. Of midnight it takes parts, and
+with each; `SCREEN_LIGHT=all npm run test:screen` does. The light is looked at twice, by the
+beat that is heard and by the grid of a track. Of midnight it takes parts, and
 `SCREEN_MIDNIGHT=all npm run test:screen -- whole` all of it in every look, for an hour and
 more. `SCREEN_KEEP=<directory>` keeps the pictures and the sound.
 

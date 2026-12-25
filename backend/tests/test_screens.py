@@ -15,7 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.engine import make_url
 
 from app.music import places
-from app.music.models import Track
+from app.music.models import StarterFile, Track
 from app.music.places import SET
 from app.parties.models import Party
 from app.queue import store
@@ -511,7 +511,7 @@ def test_a_snapshot_is_whole(migrated_db: str, tmp_path: Path) -> None:
                 assert isinstance(each, dict)
                 assert set(each) == more | {
                     *("play", "track", "title", "artist", "said"),
-                    *("from", "to", "loudness", "link"),
+                    *("from", "to", "loudness", "link", "file", "grid"),
                 }
             assert len(links) == 3
             for track, link in links.items():
@@ -521,6 +521,91 @@ def test_a_snapshot_is_whole(migrated_db: str, tmp_path: Path) -> None:
                 assert url.params["X-Amz-Expires"] == "3600"
 
         on(migrated_db, app, run)
+
+
+PIECE = {
+    **{"firstBeat": 0.5, "beatInterval": 0.5, "downbeat": 0.5, "barInterval": 2.0},
+    **{"phraseAnchor": 0.5, "phraseInterval": 16.0},
+    **{"inBorders": [0.5, 16.5], "outBorders": [80.5]},
+}
+MORE = {"bpm": 120.0, "confidence": 0.9, "reasons": [], "measures": {"beats": 300}}
+ENDS = {"entry": {**PIECE, "from": 1}, "exit": PIECE}
+
+
+@pytest.mark.parametrize(
+    ("grid", "exact", "shown"),
+    [
+        ({**PIECE, **MORE}, True, PIECE),
+        ({**ENDS, **MORE}, True, {"entry": PIECE, "exit": PIECE}),
+        ({**PIECE, **MORE}, False, None),
+        ({**PIECE, **MORE}, None, None),
+        ({"confidence": 0.0, "reasons": ["only 3 beats found"]}, True, None),
+        (None, None, None),
+        (None, True, None),
+    ],
+)
+def test_the_grid_a_screen_is_told(
+    grid: dict[str, object] | None, exact: bool | None, shown: dict[str, object] | None
+) -> None:
+    assert stream.grid_of(Track(grid=grid, exact=exact)) == shown
+
+
+def test_the_file_and_its_grid_are_of_one_another(migrated_db: str) -> None:
+    """First the file as it was uploaded, then the one put in its place: its name, its
+    link and its beat come in one snapshot. The beat of another party's track is
+    nowhere."""
+    mine, other = party(migrated_db), party(migrated_db)
+    (number,) = good(migrated_db, mine, 1)
+    (alien,) = good(migrated_db, other, 1)
+    better = uuid4()
+    execute(
+        migrated_db,
+        f"UPDATE tracks SET grid = '{json.dumps(MORE | PIECE | {'firstBeat': 7})}', "  # noqa: S608
+        f"grid_version = 1, exact = true WHERE id = '{alien}'",
+    )
+
+    async def run(own: Own) -> None:
+        crowd = Crowd()
+        listener = crowd.come(UUID(mine), uuid4())
+        assert listener is not None
+        token = passes.hash_of(await pass_of(own, mine))
+        told = stream.tell(_Core(own, crowd), listener, token, None)  # type: ignore[arg-type]
+
+        async def entry() -> dict[str, object]:
+            async with asyncio.timeout(3):
+                event = await anext(told)
+            (found,) = json.loads(event.partition("data: ")[2])["next"]
+            assert isinstance(found, dict)
+            return found
+
+        first = await entry()
+        assert (first["file"], first["grid"]) == (str(number), None)
+        assert f"/{number}?" in str(first["link"])
+        change = (
+            f"UPDATE tracks SET grid = '{json.dumps(MORE | PIECE)}', grid_version = 1, "  # noqa: S608
+            f"exact = true, file_id = '{better}' WHERE id = '{number}'"
+        )
+        await sql(
+            migrated_db,
+            change,
+            f"UPDATE parties SET version = version + 1 WHERE id = '{mine}'",  # noqa: S608
+        )
+        second = await entry()
+        assert (second["file"], second["grid"]) == (str(better), PIECE)
+        assert f"/{better}?" in str(second["link"])
+        assert (second["play"], second["track"]) == (first["play"], str(number))
+        await told.aclose()  # type: ignore[attr-defined]
+
+    evening(migrated_db, run)
+
+
+def test_a_track_of_the_set_has_the_file_and_the_beat_of_the_set() -> None:
+    row, better = StarterFile(id=uuid4()), uuid4()
+    row.file_id, row.grid, row.exact = better, MORE | PIECE, True
+    taken = Track(id=uuid4(), starter_id=row.id)
+    assert places.file_of(taken, row.file_id) == (SET, better)
+    assert stream.sounding(taken, row) == stream.Sounding((SET, better), PIECE)
+    assert stream.sounding(Track(id=better, party_id=row.id), None).grid is None
 
 
 def test_probe_MX_10_the_hours_alone(migrated_db: str, tmp_path: Path) -> None:

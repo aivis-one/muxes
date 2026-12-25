@@ -190,6 +190,8 @@ export class Bench {
       to: 12,
       loudness: -14,
       link: `${this.storage}/${name}?signature=secret-of-${name}`,
+      file: randomUUID(),
+      grid: null,
       ...sound,
     }
   }

@@ -10,7 +10,7 @@ interface Fake {
   currentTrack: Track | null
   incoming: Track | null
   way: object | null
-  sounding: { id: string; position: number } | null
+  sounding: { id: string; position: number; from: number } | null
   startedAt: number[]
   refuse: Error | null
 }
@@ -23,6 +23,9 @@ vi.mock('./show/audio/player.js', () => ({
     analyser = null
     sounding = null
     position = 0
+    get leavesAt() {
+      return this.currentTrack?.analysis.mixPoint ?? 0
+    }
     resting = false
     startedAt: number[] = []
     refuse: Error | null = null
@@ -55,6 +58,8 @@ const entry = (name: string, more: Partial<Entry> = {}): Entry => ({
   to: 200,
   loudness: -10,
   link: `https://files.example.com/${name}`,
+  file: `file-${name}`,
+  grid: null,
   ...more,
 })
 const look = { flies: 'plain', scene: 'plain', light: 'off' }
@@ -172,14 +177,14 @@ describe('the evening', () => {
     evening.receive(snapshot(2, next, { stage: 3, winter: true }))
     expect(evening.season).toMatchObject({ winter: true, half: 1 })
     expect(evening.heard).toBeNull()
-    player.sounding = { id: 'play-a', position: 13 }
+    player.sounding = { id: 'play-a', position: 13, from: 3 }
     const b = { play: 'play-b', said: 'said b' }
     await vi.waitFor(() =>
       expect(evening.heard).toEqual({ play: 'play-a', said: 'said a', second: 10, next: b }),
     )
     player.incoming = { ...(player.currentTrack as Track), id: 'play-c', entry: entry('c') }
     expect(evening.heard?.next?.play).toBe('play-c') // it is on its way already
-    player.sounding = { id: 'play-c', position: 4 }
+    player.sounding = { id: 'play-c', position: 4, from: 3 }
     expect(evening.heard).toMatchObject({ play: 'play-c', second: 1, next: b })
     player.way = null // the browser took the sound away
     expect(evening.heard).toBeNull()
@@ -189,12 +194,67 @@ describe('the evening', () => {
     evening.receive(snapshot(1, [entry('a'), entry('a', { play: 'again' }), entry('b')]))
     evening.begin()
     await vi.waitFor(() => expect(said()).toEqual(['started play-a']))
-    player.sounding = { id: 'play-a', position: 13 }
+    player.sounding = { id: 'play-a', position: 13, from: 3 }
     expect(evening.heard?.next).toBeNull()
     vi.stubGlobal('fetch', () => new Promise(() => {}))
     evening.receive(snapshot(2, [entry('late')]))
     expect(evening.view().next?.play).toBe('play-late')
     expect(evening.heard?.next).toBeNull()
+  })
+
+  // 120 beats a minute, a phrase of eight bars
+  const grid = {
+    ...{ firstBeat: 0.5, beatInterval: 0.5, downbeat: 0.5, barInterval: 2 },
+    ...{ phraseAnchor: 0.5, phraseInterval: 16 },
+    ...{ inBorders: [0.5, 16.5, 32.5], outBorders: [80.5, 96.5] },
+  }
+
+  it('gives a track its hundred seconds from where it was mixed in, after a reload too', async () => {
+    const playing = { ...entry('a', { grid }), second: 70 }
+    evening.receive(snapshot(1, [], { playing }))
+    evening.begin()
+    await vi.waitFor(() => expect(said()).toEqual(['started play-a']))
+    expect(player.startedAt).toEqual([70])
+    expect(player.currentTrack?.analysis).toMatchObject({ cueIn: 16.5, mixPoint: 116.5 })
+  })
+
+  it('lets a file go with its own borders and grid until the better one is here', async () => {
+    const bodies = new Map<string, (value: Response) => void>()
+    vi.stubGlobal('fetch', (link: string) => new Promise((done) => bodies.set(link, done)))
+    const come = (name: string): void =>
+      bodies.get(`https://files.example.com/${name}`)?.(new Response(name))
+    const old = entry('b', { from: 5 })
+    const better = {
+      ...old,
+      from: 0,
+      file: 'better',
+      grid,
+      link: 'https://files.example.com/better',
+    }
+    const next = (): Track | null => player.hooks.getNextTrack()
+    evening.receive(snapshot(1, [old]))
+    expect(next()).toBeNull()
+    come('b')
+    await vi.waitFor(() => expect(next()?.analysis).toMatchObject({ cueIn: 5, grid: null }))
+    const { url } = next() as Track
+    evening.receive(snapshot(2, [better]))
+    expect(next()).toMatchObject({ url, analysis: { cueIn: 5, grid: null } })
+    come('better')
+    await vi.waitFor(() => expect(next()?.analysis).toMatchObject({ cueIn: 0, grid }))
+    expect(next()?.url).not.toBe(url)
+    expect(next()?.id).toBe('play-b')
+  })
+
+  it('keeps the file it has when the better one is not there', async () => {
+    evening.receive(snapshot(1, [entry('b')]))
+    await vi.waitFor(() => expect(player.hooks.getNextTrack()).not.toBeNull())
+    const gone = vi.fn(async () => new Response('no', { status: 404 }))
+    vi.stubGlobal('fetch', gone)
+    evening.receive(snapshot(2, [entry('b', { file: 'better', link: 'https://x.example.com/2' })]))
+    await vi.waitFor(() => expect(gone).toHaveBeenCalled())
+    await new Promise((done) => setTimeout(done, 20))
+    expect(player.hooks.getNextTrack()?.id).toBe('play-b')
+    expect(sent).toEqual([])
   })
 
   it('tells of an entry that came broken once, and never of one that sounds', async () => {
