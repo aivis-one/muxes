@@ -182,9 +182,12 @@ probes/test_worker.py`, the same in the image.
 ## What plays next
 
 The server says what plays, the screen plays it. The queue of a party holds every good
-track once: first those not heard yet, in an order of chance, then those that were, the
-longest ago first. A track that begins goes to the end, so the queue never runs out
-while there is a track. The order is a function with no database
+track once: first those not heard yet, then those that were. A track that begins goes to
+the end, so the queue never runs out while there is a track. The order is of chance, and
+then of tempo: as many as may be are mixed on the beat into the next, a track of no known
+tempo keeps about its place, and none comes back before more than half of the others. It
+is found anew when a track comes or goes, a beat grid is measured, or the queue is
+shuffled; the nearest stays. The order is a function with no database
 (`backend/app/queue/order.py`); it is kept and read by `store.py` beside it.
 
 Every place has a number of one playing. The screen and the remote name it, so what is

@@ -480,7 +480,7 @@ def test_a_snapshot_is_whole(migrated_db: str, tmp_path: Path) -> None:
     with served(migrated_db, tmp_path) as app:
 
         async def run(own: Own, http: httpx.AsyncClient) -> None:
-            await held_do(own, mine, lambda held: store.enter(held, UUID(number)))
+            await held_do(own, mine, lambda held: store.enter(held, [UUID(number)]))
             screen = Screen(http, mine, await pass_of(own, mine))
             await screen.take(0)
             links: dict[str, str] = {}

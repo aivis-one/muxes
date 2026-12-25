@@ -11,7 +11,8 @@ from app.core.database import Base
 class TurnRow(Base):
     """The place of a good track. ``place`` grows along the queue, with gaps. Two
     places change hands within a transaction, so that no two are one is asked at its
-    end."""
+    end. ``nth`` -- which in turn it was when it last sounded, the greater the later;
+    one that was ``heard`` and has none did so long ago."""
 
     __tablename__ = "turns"
     __table_args__ = (
@@ -34,6 +35,7 @@ class TurnRow(Base):
     play: Mapped[uuid.UUID]
     place: Mapped[int]
     heard: Mapped[bool]
+    nth: Mapped[int | None]
 
 
 class PlayingRow(Base):

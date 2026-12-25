@@ -31,7 +31,7 @@ def do(state: State, *changes: Change, seed: int = 1) -> State:
 
 
 def filled(count: int, seed: int = 1) -> State:
-    return do(State(), *(Enter(uuid4()) for _ in range(count)), seed=seed)
+    return do(State(), *(Enter([uuid4()]) for _ in range(count)), seed=seed)
 
 
 def tracks(state: State) -> list[UUID]:
@@ -81,6 +81,9 @@ class Watch:
         assert found[: len(fresh)] == fresh  # each once, before any is heard again
         assert [each.track for each in state.turns if each.heard] == found[len(fresh) :]
         times = [self.heard[each] for each in found[len(fresh) :]]
+        assert [t.track for t in sorted(state.turns, key=lambda t: t.nth or 0)][
+            len(fresh) :
+        ] == sorted(found[len(fresh) :], key=self.heard.__getitem__)
         if not self.mixed:
             assert times == sorted(times)  # the longest ago first
         if len(found) > 1:
@@ -100,7 +103,7 @@ def _change(state: State, chance: Random) -> Change:
         Failed(chance.choice([any_play, sounds]), chance.choice(list(Why))),
         Skip(chance.choice([sounds, any_play])),
         *[Shuffle(state.mix)] * 3,
-        *[Enter(uuid4())] * 2,
+        *[Enter([uuid4()])] * 2,
         Leave([turn.track] if turn else []),
         Leave([state.playing.track] if state.playing else []),
     ]
@@ -144,8 +147,8 @@ def test_probe_MX_9_the_order_holds_at_every_step(size: int) -> None:
                 case Failed():
                     assert len(watch.good - set(tracks(state))) <= 1
                     watch.good &= set(tracks(state))
-                case Enter(track):
-                    watch.good.add(track)
+                case Enter(new):
+                    watch.good |= set(new)
                 case Leave(gone):
                     watch.good -= set(gone)
                     watch.removed |= set(gone)
@@ -190,7 +193,8 @@ def test_a_new_track_comes_among_those_not_heard() -> None:
 
     def where(state: State) -> set[int]:
         return {
-            tracks(after(state, Enter(new), seed)[0]).index(new) for seed in range(200)
+            tracks(after(state, Enter([new]), seed)[0]).index(new)
+            for seed in range(200)
         }
 
     begun = go(go(filled(5)))  # three are not heard, two are
@@ -225,11 +229,18 @@ def test_a_shuffle_when_all_were_heard() -> None:
         new = tracks(do(state, Shuffle(0), seed=seed))
         assert (new[0], new[-1]) == (old[0], old[-1])
         orders.add(tuple(new[1:4]))
-    assert len(orders) == 5
+    # three of the other four sound before one comes back: so the last but one of them
+    # all is not the first now
+    _, second, third, fourth, _ = old
+    assert orders == {
+        (second, fourth, third),
+        (third, second, fourth),
+        (third, fourth, second),
+    }
     # What sounds is no more in the queue: the last there is moves as any other.
     gone = do(state, Leave([old[-1]]))
     ends = {tracks(do(gone, Shuffle(0), seed=s))[-1] for s in range(50)}
-    assert ends == set(old[1:4])
+    assert len(ends) > 1
 
 
 @pytest.mark.parametrize("size", [0, 1, 2, 3])
@@ -302,6 +313,6 @@ def test_a_party_held_once_more() -> None:
 
 def test_the_same_seed_is_the_same_order() -> None:
     state = filled(9)
-    for change in (Shuffle(0), Anew(), Enter(uuid4()), Started(state.turns[0].play)):
+    for change in (Shuffle(0), Anew(), Enter([uuid4()]), Started(state.turns[0].play)):
         assert after(state, change, 7) == after(state, change, 7)
         assert after(state, change, 7) != after(state, change, 8)

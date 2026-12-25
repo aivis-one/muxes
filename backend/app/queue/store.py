@@ -7,6 +7,7 @@ party under its lock. Whoever comes there:
 - ``act`` -- a command: of the screen, of the remote;
 - ``enter`` -- a track is found good (``app/music/jobs.py``), or is of the starter set,
   good beforehand (``app/starter/give.py``);
+- ``tuned`` -- a beat grid of the party's track is known, or is another;
 - ``leave`` -- tracks go (``app/music/places.py``);
 - ``anew`` -- the party is held once more (``app/parties/router.py``).
 
@@ -45,16 +46,27 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Protocol
 
-from sqlalchemy import delete, exists, func, insert, literal, select, true, update
+from sqlalchemy import (
+    delete,
+    exists,
+    false,
+    func,
+    insert,
+    literal,
+    select,
+    true,
+    update,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.music.measure import Verdict
-from app.music.models import Track
+from app.music.models import StarterFile, Track
 from app.parties.locks import Held
 from app.parties.models import Party
 from app.parties.term import is_closed
 from app.queue.models import PlayingRow, TurnRow
 from app.queue.order import (
+    ARRANGES,
     Anew,
     Answer,
     Change,
@@ -65,9 +77,11 @@ from app.queue.order import (
     Playing,
     Started,
     State,
+    Tuned,
     Turn,
     after,
 )
+from app.queue.tempo import Tempo, tempo_of
 
 logger = logging.getLogger(__name__)
 
@@ -83,7 +97,13 @@ async def _load(held: Held) -> tuple[State, list[int]]:
     session, party_id = held.session, held.party.id
     rows = (
         await session.execute(
-            select(TurnRow.track_id, TurnRow.play, TurnRow.heard, TurnRow.place)
+            select(
+                TurnRow.track_id,
+                TurnRow.play,
+                TurnRow.heard,
+                TurnRow.nth,
+                TurnRow.place,
+            )
             .where(TurnRow.party_id == party_id)
             .order_by(TurnRow.place)
         )
@@ -102,11 +122,30 @@ async def _load(held: Held) -> tuple[State, list[int]]:
     if sounds is not None:
         track, play, skip, there = sounds
         playing = Playing(track=track, play=play, skip=skip, there=there)
-    turns = tuple(Turn(track=t, play=p, heard=h) for t, p, h, _ in rows)
+    turns = tuple(
+        Turn(track=track, play=play, nth=(nth or 0) if heard else None)
+        for track, play, heard, nth, _ in rows
+    )
     return (
         State(turns=turns, playing=playing, mix=held.party.mix),
         [place for *_, place in rows],
     )
+
+
+async def _tempos(held: Held) -> dict[uuid.UUID, Tempo]:
+    """Of every good track of the party. The grid of a track of the starter set is the
+    set's, one for all: when it comes nobody is told, and it is found here at the next
+    change."""
+    rows = await held.session.execute(
+        select(
+            Track.id,
+            func.coalesce(Track.grid, StarterFile.grid),
+            func.coalesce(Track.exact, StarterFile.exact, false()),
+        )
+        .outerjoin(StarterFile, StarterFile.id == Track.starter_id)
+        .where(Track.party_id == held.party.id, Track.verdict == Verdict.OK)
+    )
+    return {track: tempo_of(grid, exact=exact) for track, grid, exact in rows}
 
 
 def _places(state: State, had: dict[uuid.UUID, int]) -> list[int]:
@@ -147,6 +186,7 @@ async def _write_turns(
             "party_id": held.party.id,
             "play": turn.play,
             "heard": turn.heard,
+            "nth": turn.nth,
             "place": place,
         }
         (changed if turn.track in was else new).append(row)
@@ -186,7 +226,8 @@ def _seen(state: State) -> object:
 async def _apply(held: Held, change: Change) -> tuple[State, State, Answer]:
     """The state before, the state after, and what the change did."""
     before, places = await _load(held)
-    state, answer = after(before, change, secrets.randbits(128))
+    tempos = await _tempos(held) if isinstance(change, ARRANGES) else None
+    state, answer = after(before, change, secrets.randbits(128), tempos)
     if state != before:
         await _write_turns(held, before, places, state)
         await _write_playing(held, before.playing, state.playing)
@@ -230,16 +271,26 @@ def _say(held: Held, level: int, what: str, play: uuid.UUID) -> None:
     )
 
 
-async def enter(held: Held, track_id: uuid.UUID) -> None:
-    """The track of the party is good: whoever writes the verdict ``ok`` calls this
-    after it, in the same transaction. One that is not good does not enter."""
+async def enter(held: Held, tracks: Collection[uuid.UUID]) -> None:
+    """The tracks of the party are good: whoever writes the verdict ``ok`` calls this
+    after it, in the same transaction. One that is not good does not enter. Many come
+    at once: each call reads the queue and arranges it."""
     good = select(Track.id).where(
-        Track.id == track_id,
+        Track.id.in_(tracks),
         Track.party_id == held.party.id,
         Track.verdict == Verdict.OK,
     )
-    if await held.session.scalar(good) is not None:
-        await _apply(held, Enter(track_id))
+    there = set(await held.session.scalars(good))
+    if there:
+        await _apply(held, Enter([each for each in tracks if each in there]))
+
+
+async def tuned(held: Held) -> None:
+    """A beat grid of the party's track is written, or taken away: whoever does that
+    calls this after it, in the same transaction, once for however many. A track that
+    is not in the queue, and a party that is closed, change nothing."""
+    if not is_closed(held.party, held.now):
+        await _apply(held, Tuned())
 
 
 async def leave(held: Held, tracks: Collection[uuid.UUID]) -> None:

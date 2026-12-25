@@ -29,8 +29,16 @@ env:
 
 jobs:
   backend:
-    name: Backend
+    # Side by side, each with a database of its own. The second takes whatever the
+    # first does not: a new file of tests is in one of them by itself.
+    name: Backend, ${{ matrix.part }}
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: a to q, files: "tests/test_[a-q]*.py" }
+          - { part: the rest, files: "tests/test_[!a-q]*.py" }
     services:
       postgres:
         image: postgres:16-alpine@sha256:f4610795587492cd4fb887c2dc3de301b813278bb6f616992061141b5f15ac36
@@ -83,7 +91,7 @@ jobs:
       - name: Selftest of the fence of module state
         run: python -m tests.singletons --selftest
       - name: Pytest
-        run: python -m pytest tests/ --junitxml=/tmp/junit.xml
+        run: python -m pytest ${{ matrix.files }} --junitxml=/tmp/junit.xml
 
   frontend:
     name: Frontend

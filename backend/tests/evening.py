@@ -69,7 +69,7 @@ def good(database: str, party: str, count: int = 1) -> list[str]:
 
     async def run(own: Own) -> None:
         for each in made:
-            await held_do(own, party, lambda held, e=each: store.enter(held, UUID(e)))  # type: ignore[misc]
+            await held_do(own, party, lambda held, e=each: store.enter(held, [UUID(e)]))  # type: ignore[misc]
 
     evening(database, run)
     return made

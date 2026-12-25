@@ -1,0 +1,25 @@
+{
+  "tolerance": 0.06,
+  "pairs": [
+    {"what": "the same", "leave": 120, "enter": 120, "joins": true},
+    {"what": "near", "leave": 120, "enter": 124, "joins": true},
+    {"what": "far", "leave": 100, "enter": 128, "joins": false},
+    {"what": "6 % faster, to a hair", "leave": 106, "enter": 100, "joins": true},
+    {"what": "6 % slower, to a hair", "leave": 94, "enter": 100, "joins": true},
+    {"what": "a little more than 6 % faster", "leave": 106.01, "enter": 100, "joins": false},
+    {"what": "a little more than 6 % slower", "leave": 93.99, "enter": 100, "joins": false},
+    {"what": "these two the other way round: 100 over 106 is within", "leave": 100, "enter": 106, "joins": true},
+    {"what": "and 100 over 94 is not", "leave": 100, "enter": 94, "joins": false},
+    {"what": "half", "leave": 64, "enter": 128, "joins": true},
+    {"what": "twice", "leave": 128, "enter": 64, "joins": true},
+    {"what": "twice, and 6 % slower", "leave": 188, "enter": 100, "joins": true},
+    {"what": "half, and 6 % faster", "leave": 53, "enter": 100, "joins": true},
+    {"what": "half, and further", "leave": 50, "enter": 107, "joins": false},
+    {"what": "four times", "leave": 240, "enter": 60, "joins": true},
+    {"what": "between a tempo and its half", "leave": 100, "enter": 141, "joins": false},
+    {"what": "the other way round", "leave": 141, "enter": 100, "joins": false},
+    {"what": "not known before", "leave": null, "enter": 120, "joins": false},
+    {"what": "not known after", "leave": 120, "enter": null, "joins": false},
+    {"what": "not known at all", "leave": null, "enter": null, "joins": false}
+  ]
+}

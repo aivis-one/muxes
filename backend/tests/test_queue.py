@@ -382,8 +382,8 @@ def test_a_track_enters_when_it_is_found_good(migrated_db: str, s3: Double) -> N
         while await measure_next(own):
             pass
         for each in (fine, bad):
-            await held_do(own, others, lambda h, e=each: store.enter(h, UUID(e)))  # type: ignore[misc]
-            await held_do(own, mine, lambda h, e=each: store.enter(h, UUID(e)))  # type: ignore[misc]
+            await held_do(own, others, lambda h, e=each: store.enter(h, [UUID(e)]))  # type: ignore[misc]
+            await held_do(own, mine, lambda h, e=each: store.enter(h, [UUID(e)]))  # type: ignore[misc]
 
     by_worker(migrated_db, s3.url, run)
     assert (of(migrated_db, fine), of(migrated_db, bad)) == ("ok", "unplayable")

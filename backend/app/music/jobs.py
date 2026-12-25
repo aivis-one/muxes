@@ -123,7 +123,7 @@ async def settle(held: Held, job: Job, result: Sound | Verdict) -> bool:
         track.verdict = Verdict.OK
         track.seconds, track.loudness = result.seconds, result.loudness
         track.sound_from, track.sound_to = result.starts, result.ends
-        await queue.enter(held, track.id)
+        await queue.enter(held, [track.id])
     else:
         track.verdict = result
     return True

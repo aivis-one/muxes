@@ -4,10 +4,16 @@ database, no network, no clock; whatever is left to chance comes of ``seed``.
 The thought of it is of aivis-one/DJMUXES@822ef83: server/app.py, ``Show``.
 
 THE QUEUE is every good track of the party, each in it once. First those not heard
-yet, in an order of chance; after them those that were, the longest ago first. A
-track that begins to sound goes to the end, and that is all there is to going round:
-no round is counted, and none ends. So every track sounds once before any sounds
-again, and none twice running while there is another.
+yet; after them those that were. A track that begins to sound goes to the end, and that
+is all there is to going round: no round is counted, and none ends. So every track
+sounds once before any sounds again, and none twice running while there is another.
+
+THE ORDER is of chance, and then of tempo (``app/queue/arrange.py``): as many as may be
+join the next on the beat. It is found when something is new -- a track came or went, a
+tempo is known, the queue is shuffled -- and not when a track begins. The nearest stays
+where it is while something sounds, for the screen has it. Of those heard none comes
+back before more than half of the others have sounded since; ``nth`` tells which those
+are, for the place of a track does not, once they were arranged.
 
 A TURN is a place in the queue and has a number of its own, ``play``: the screen says
 by it what it plays. The number is of one playing: once the track sounds, its place
@@ -21,17 +27,33 @@ their order.
 """
 
 import uuid
-from collections.abc import Collection
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from random import Random
 
+from app.queue.arrange import Limit, arrange
+from app.queue.tempo import UNKNOWN, Tempo
+
+SHUFFLES = 8
+"""So many times an order that joins is looked for that is not the one there was."""
+
+type Tempos = Mapping[uuid.UUID, Tempo]
+"""Of the tracks of the queue and of what sounds; one that is not there is unknown."""
+
 
 @dataclass(frozen=True)
 class Turn:
+    """``nth`` -- which in turn it was when it last sounded; none -- it did not yet.
+    They grow with every track that begins, and may have gaps."""
+
     track: uuid.UUID
     play: uuid.UUID
-    heard: bool
+    nth: int | None = None
+
+    @property
+    def heard(self) -> bool:
+        return self.nth is not None
 
 
 @dataclass(frozen=True)
@@ -95,9 +117,9 @@ class Shuffle:
 
 @dataclass(frozen=True)
 class Enter:
-    """A track is found good."""
+    """Tracks are found good, one or many at once."""
 
-    track: uuid.UUID
+    tracks: Sequence[uuid.UUID]
 
 
 @dataclass(frozen=True)
@@ -112,9 +134,14 @@ class Anew:
     """The party is held once more: nothing was heard."""
 
 
+@dataclass(frozen=True)
+class Tuned:
+    """The tempo of a track of the queue is known, or is another."""
+
+
 Command = Started | Finished | Failed | Skip | Shuffle
 """What comes from outside."""
-Change = Command | Enter | Leave | Anew
+Change = Command | Enter | Leave | Anew | Tuned
 
 
 class Answer(StrEnum):
@@ -131,17 +158,53 @@ def _new_play(chance: Random) -> uuid.UUID:
     return uuid.UUID(int=chance.getrandbits(128), version=4)
 
 
+def _joined(state: State, tempos: Tempos, pinned: int | None = None) -> State:
+    """The same turns in the order they join best. The first ``pinned`` stay: the
+    nearest alone while something sounds, if nothing else is said."""
+
+    def tempo(turn: Turn) -> Tempo:
+        return tempos.get(turn.track, UNKNOWN)
+
+    turns = state.turns
+    if pinned is None:
+        pinned = 1 if state.playing is not None else 0
+    held, rest = list(turns[:pinned]), turns[pinned:]
+    fresh = [each for each in rest if not each.heard]
+    heard = [each for each in rest if each.heard]
+    leave: float | None = None
+    if held:
+        leave = tempo(held[-1]).leave
+    elif state.playing is not None:
+        leave = tempos.get(state.playing.track, UNKNOWN).leave
+    elif heard:
+        leave = tempo(max(heard, key=lambda each: each.nth or 0)).leave
+    fresh = arrange(leave, fresh, tempo)
+    if fresh:
+        leave = tempo(fresh[-1]).leave
+    heard = arrange(leave, heard, tempo, _limit(turns, heard))
+    return replace(state, turns=(*held, *fresh, *heard))
+
+
+def _limit(turns: Sequence[Turn], heard: Sequence[Turn]) -> Limit:
+    """For ``heard``, some of ``turns``: each of the others will sound before them, or
+    has since."""
+    others = (len(turns) - 1) // 2 + 1 if len(turns) > 1 else 0
+    ahead = len(turns) - len(heard)
+    return Limit([each.nth or 0 for each in heard], others, ahead)
+
+
 def _started(state: State, play: uuid.UUID, chance: Random) -> State | Answer:
     turn = next((each for each in state.turns if each.play == play), None)
     if turn is None:
         return Answer.PASSED
     rest = tuple(each for each in state.turns if each is not turn)
-    again = Turn(track=turn.track, play=_new_play(chance), heard=True)
+    nth = 1 + max((each.nth or 0 for each in state.turns), default=0)
+    again = Turn(track=turn.track, play=_new_play(chance), nth=nth)
     playing = Playing(track=turn.track, play=play)
     return replace(state, turns=(*rest, again), playing=playing)
 
 
-def _failed(state: State, given: Failed) -> State | Answer:
+def _failed(state: State, given: Failed, tempos: Tempos) -> State | Answer:
     if given.why is not Why.FILE:
         return Answer.PASSED
     playing = state.playing
@@ -153,7 +216,7 @@ def _failed(state: State, given: Failed) -> State | Answer:
             return Answer.PASSED
         (bad,) = named
     turns = tuple(each for each in state.turns if each.track != bad)
-    return replace(state, turns=turns, playing=playing)
+    return _joined(replace(state, turns=turns, playing=playing), tempos)
 
 
 def _skip(state: State, play: uuid.UUID) -> State | Answer:
@@ -165,59 +228,90 @@ def _skip(state: State, play: uuid.UUID) -> State | Answer:
     return replace(state, playing=replace(playing, skip=True))
 
 
-def _shuffle(state: State, mix: int, chance: Random) -> State | Answer:
+def _shuffle(state: State, mix: int, tempos: Tempos, chance: Random) -> State | Answer:
     """What was not heard yet; when all was, all. The nearest stays, for the screen
     has it. Of those heard so does the last, which sounds or did just now: it is not
-    to come again at once. The order is another one for certain: of two tracks,
-    chance alone leaves every second pair as it was."""
+    to come again at once.
+
+    The order is another one for certain, for somebody pressed a button: of a few tracks
+    the one that joins best is the only one. So first another that joins and keeps those
+    heard apart, then one that keeps them apart, then any."""
     if mix != state.mix:
         return Answer.PASSED
     turns, playing = state.turns, state.playing
     end = len(turns)
-    if fresh := sum(not each.heard for each in turns):
+    fresh = sum(not each.heard for each in turns)
+    if fresh:
         end = fresh
     elif turns and (playing is None or playing.track == turns[-1].track):
         end -= 1
     old = list(turns[1:end])
     if len(old) < 2:
         return Answer.NOTHING_TO_MIX
-    new = chance.sample(old, len(old))
-    if new == old:
-        new = [*old[1:], old[0]]
+
+    def tempo(turn: Turn) -> Tempo:
+        return tempos.get(turn.track, UNKNOWN)
+
+    def again(given: list[Turn], of: Callable[[Turn], Tempo]) -> list[Turn]:
+        limit = None if fresh else _limit(turns, given)
+        return arrange(tempo(turns[0]).leave, given, of, limit)
+
+    tries = [chance.sample(old, len(old)) for _ in range(SHUFFLES)]
+    new = next(
+        (
+            found
+            for of in (tempo, lambda _: UNKNOWN)
+            for each in tries
+            if (found := again(each, of)) != old
+        ),
+        None,
+    )
+    if new is None:
+        new = next((each for each in tries if each != old), [*old[1:], old[0]])
     return replace(state, turns=(*turns[:1], *new, *turns[end:]), mix=state.mix + 1)
 
 
-def _enter(state: State, track: uuid.UUID, chance: Random) -> State | Answer:
-    """Anywhere among those not heard; while something sounds, not before the
-    nearest of them, which the screen has."""
-    if any(each.track == track for each in state.turns):
+def _enter(
+    state: State, tracks: Sequence[uuid.UUID], tempos: Tempos, chance: Random
+) -> State | Answer:
+    """Among those not heard; while something sounds, not before the nearest of them,
+    which the screen has."""
+    there = {each.track for each in state.turns}
+    new = [each for each in dict.fromkeys(tracks) if each not in there]
+    if not new:
         return Answer.PASSED
-    fresh = sum(not each.heard for each in state.turns)
-    first = 1 if fresh and state.playing is not None else 0
-    at = chance.randint(first, fresh)
-    new = Turn(track=track, play=_new_play(chance), heard=False)
-    return replace(state, turns=(*state.turns[:at], new, *state.turns[at:]))
+    fresh = [each for each in state.turns if not each.heard]
+    pinned = 1 if fresh and state.playing is not None else 0
+    for track in new:
+        at = chance.randint(pinned, len(fresh))
+        fresh.insert(at, Turn(track=track, play=_new_play(chance)))
+    heard = [each for each in state.turns if each.heard]
+    return _joined(replace(state, turns=(*fresh, *heard)), tempos, pinned)
 
 
-def _leave(state: State, tracks: Collection[uuid.UUID]) -> State:
+def _leave(state: State, tracks: Collection[uuid.UUID], tempos: Tempos) -> State:
     """What sounds sounds on: the screen has the file."""
     playing = state.playing
     if playing is not None and playing.track in tracks:
         playing = replace(playing, there=False)
     turns = tuple(each for each in state.turns if each.track not in tracks)
-    return replace(state, turns=turns, playing=playing)
+    if turns == state.turns:
+        return replace(state, playing=playing)
+    return _joined(replace(state, turns=turns, playing=playing), tempos)
 
 
-def _anew(state: State, chance: Random) -> State:
+def _anew(state: State, tempos: Tempos, chance: Random) -> State:
     """New numbers too: a screen left on since that evening names the old ones."""
     turns = tuple(
-        Turn(track=each.track, play=_new_play(chance), heard=False)
+        Turn(track=each.track, play=_new_play(chance))
         for each in chance.sample(state.turns, len(state.turns))
     )
-    return replace(state, turns=turns, playing=None)
+    return _joined(replace(state, turns=turns, playing=None), tempos)
 
 
-def _next(state: State, change: Change, chance: Random) -> State | Answer:
+def _next(
+    state: State, change: Change, tempos: Tempos, chance: Random
+) -> State | Answer:
     match change:
         case Started(play):
             return _started(state, play, chance)
@@ -226,20 +320,29 @@ def _next(state: State, change: Change, chance: Random) -> State | Answer:
                 return Answer.PASSED
             return replace(state, playing=None)
         case Failed():
-            return _failed(state, change)
+            return _failed(state, change, tempos)
         case Skip(play):
             return _skip(state, play)
         case Shuffle(mix):
-            return _shuffle(state, mix, chance)
-        case Enter(track):
-            return _enter(state, track, chance)
+            return _shuffle(state, mix, tempos, chance)
+        case Enter(tracks):
+            return _enter(state, tracks, tempos, chance)
         case Leave(tracks):
-            return _leave(state, tracks)
+            return _leave(state, tracks, tempos)
         case Anew():
-            return _anew(state, chance)
+            return _anew(state, tempos, chance)
+        case Tuned():
+            found = _joined(state, tempos)
+            return Answer.PASSED if found == state else found
 
 
-def after(state: State, change: Change, seed: int) -> tuple[State, Answer]:
+ARRANGES = Failed | Shuffle | Enter | Leave | Anew | Tuned
+"""What needs the tempos. The rest leaves the order as it is."""
+
+
+def after(
+    state: State, change: Change, seed: int, tempos: Tempos | None = None
+) -> tuple[State, Answer]:
     """The state after ``change``: the same one, unless the answer is ``DONE``."""
-    found = _next(state, change, Random(seed))  # noqa: S311 -- an order, not a secret
+    found = _next(state, change, tempos or {}, Random(seed))  # noqa: S311 -- an order, not a secret
     return (state, found) if isinstance(found, Answer) else (found, Answer.DONE)

@@ -36,7 +36,7 @@ another file in the place of its first; those of the starter set under the set's
 
 WHO WRITES ITS QUEUE (``app/queue/store.py``), always under the party's own: the
 commands of the screen and of the remote; the worker, when a track is found good;
-the starter set taken;
+``grid``, when the tempo of one is known; the starter set taken;
 whoever removes a track; ``PUT``, when a party that was over is held once more. The
 version of the party and the number of its shuffles are written there too, and the
 verdict of a track the screen could not play.

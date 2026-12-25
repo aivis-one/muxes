@@ -3,7 +3,7 @@ what the administrator is told."""
 
 import asyncio
 import hashlib
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -320,15 +320,15 @@ def test_they_enter_in_the_order_of_the_set(
 ) -> None:
     party, true, asked = make(owner), store.enter, []
 
-    async def seen(held: Held, track_id: UUID) -> None:
-        asked.append(str(track_id))
-        await true(held, track_id)
+    async def seen(held: Held, tracks: Collection[UUID]) -> None:
+        asked.append([str(each) for each in tracks])
+        await true(held, tracks)
 
     monkeypatch.setattr(store, "enter", seen)
     execute(migrated_db, *by_hand(NEW))
     press(owner, party)
     listed = owner.ask("GET", f"{party}/tracks").json()["tracks"]
-    assert asked == [each["id"] for each in listed]
+    assert asked == [[each["id"] for each in listed]]  # all of them at once
     assert [each["title"] for each in listed] == NEW
 
 
@@ -336,13 +336,11 @@ def test_all_of_it_or_nothing(
     owner: Browser, migrated_db: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The queue fails half-way: the party has no track of the set, not a half."""
-    party, true, asked = make(owner), store.enter, []
+    party, true = make(owner), store.enter
 
-    async def fails(held: Held, track_id: UUID) -> None:
-        asked.append(track_id)
-        if len(asked) == 3:
-            raise RuntimeError
-        await true(held, track_id)
+    async def fails(held: Held, tracks: Collection[UUID]) -> None:
+        await true(held, list(tracks)[:3])
+        raise RuntimeError
 
     monkeypatch.setattr(store, "enter", fails)
     execute(migrated_db, *by_hand(NEW))

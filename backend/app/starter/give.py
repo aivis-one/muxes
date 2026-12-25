@@ -98,6 +98,5 @@ async def give(held: Held) -> Given:
         for at, file in enumerate(taken)
     ]
     session.add_all(tracks)
-    for track in tracks:
-        await queue.enter(held, track.id)
+    await queue.enter(held, [track.id for track in tracks])
     return Given(added=len(taken), lacked=lacked, left=left)

@@ -15,8 +15,9 @@ over; in a party by its queue: what sounds next is mixed next.
 WHAT THE SCREEN IS SHOWN CHANGES AT ONCE. A grid, the file, whether it is exact and the
 ends of its sound are written by one transaction, and the ``version`` of the party with
 them (``_change``): no reader finds a new file beside an old grid. A track that waits
-again for its file has its grid meanwhile. A file of the set is of no party, and moves
-no version.
+again for its file has its grid meanwhile. The queue of the party is arranged by the
+new tempo there too (``tuned`` of ``app/queue/store.py``). A file of the set is of no
+party: it moves no version and no queue.
 
 A FILE IN THE PLACE OF ANOTHER is the one change here by which a host could lose music
 (``app/grid/work.py`` says what is asked of it first). ``promise`` writes its name down
@@ -25,8 +26,8 @@ track's, and the one before a leftover for ``LINK``: a screen may hold a link to
 track that went meanwhile finds neither."""
 
 import uuid
-from collections.abc import AsyncIterator, Iterator
-from contextlib import asynccontextmanager, contextmanager
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -38,9 +39,10 @@ from app.grid.judge import VERSION, Fields, is_mixed, unsure
 from app.music.measure import Sound, Verdict
 from app.music.models import Gridded, Leftover, StarterFile, Track
 from app.music.places import HOLD, SET
-from app.parties.locks import hold_party, hold_set
+from app.parties.locks import Held, hold_party, hold_set
 from app.parties.models import Party
 from app.parties.term import KEPT, is_closed
+from app.queue import store as queue
 from app.queue.models import TurnRow
 
 type Row = Track | StarterFile
@@ -74,7 +76,8 @@ class Job:
 class Locked:
     session: AsyncSession
     now: datetime
-    party: Party | None
+    held: Held | None
+    """``None`` -- it is the starter set that is held."""
 
 
 @asynccontextmanager
@@ -88,7 +91,7 @@ async def _locked(
             yield Locked(session, await hold_set(session), None)
             return
         held = await hold_party(session, party_id, owner_id=None)
-        yield None if held is None else Locked(session, held.now, held.party)
+        yield None if held is None else Locked(session, held.now, held)
 
 
 def _waits(row: type[Gridded]) -> tuple[object, ...]:
@@ -148,14 +151,14 @@ async def find(session: AsyncSession) -> tuple[uuid.UUID | None, uuid.UUID] | No
 
 async def _row(locked: Locked, row_id: uuid.UUID) -> Row | None:
     """The row, if there is still what to measure."""
-    if locked.party is None:
+    if locked.held is None:
         return await locked.session.get(StarterFile, row_id)
-    if is_closed(locked.party, locked.now):
+    if is_closed(locked.held.party, locked.now):
         return None
     track: Track | None = await locked.session.scalar(
         select(Track).where(
             Track.id == row_id,
-            Track.party_id == locked.party.id,
+            Track.party_id == locked.held.party.id,
             Track.verdict == Verdict.OK,
             Track.starter_id.is_(None),
         )
@@ -170,17 +173,19 @@ def _shown(row: Row) -> tuple[object, ...]:
     return row.file_id, grid, exact, row.sound_from, row.sound_to
 
 
-@contextmanager
-def _change(locked: Locked, row: Row) -> Iterator[None]:
-    """A change of the row, and of the version when the screen is shown another."""
+@asynccontextmanager
+async def _change(locked: Locked, row: Row) -> AsyncIterator[None]:
+    """A change of the row; and of the version, and of the queue, when the screen is
+    shown another."""
     before = _shown(row)
     yield
-    if locked.party is not None and _shown(row) != before:
-        locked.party.version += 1
+    if locked.held is not None and _shown(row) != before:
+        locked.held.party.version += 1
+        await queue.tuned(locked.held)
 
 
-def _settle(locked: Locked, row: Row, grid: Fields, exact: bool) -> None:
-    with _change(locked, row):
+async def _settle(locked: Locked, row: Row, grid: Fields, exact: bool) -> None:
+    async with _change(locked, row):
         row.grid, row.grid_version, row.exact = grid, VERSION, exact
     row.grid_again_at, row.grid_tries = None, 0
 
@@ -199,7 +204,7 @@ async def take(
         if row.grid_again_at is not None and row.grid_again_at > locked.now:
             return None
         if row.grid_tries >= TRIES_MOST:
-            _settle(
+            await _settle(
                 locked,
                 row,
                 known or unsure(["not measured: no try of it ended"]),
@@ -231,7 +236,7 @@ async def settle(stores: Stores, job: Job, grid: Fields, *, exact: bool) -> bool
         row = await _taken(locked, job)
         if row is None or locked is None:
             return False
-        _settle(locked, row, grid, exact)
+        await _settle(locked, row, grid, exact)
         return True
 
 
@@ -250,7 +255,7 @@ async def give_back(
         if row is None or locked is None:
             return
         if grid is not None:
-            with _change(locked, row):
+            async with _change(locked, row):
                 row.grid, row.grid_version, row.exact = grid, VERSION, None
         row.grid_again_at = None if rest is None else locked.now + rest
         row.grid_tries -= 0 if counted else 1
@@ -293,7 +298,7 @@ async def replace(
                 was=row.id,
             )
         )
-        with _change(locked, row):
+        async with _change(locked, row):
             row.file_id, row.size, row.seconds = name, size, sound.seconds
             row.sound_from, row.sound_to = sound.starts, sound.ends
             row.grid, row.grid_version, row.exact = grid, VERSION, True
