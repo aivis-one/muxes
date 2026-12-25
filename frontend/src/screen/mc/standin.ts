@@ -15,7 +15,7 @@ export function read(text: string): { problems: string[]; phrases: Phrases } {
     writeFileSync(join(root, 'mc', 'ru.txt'), text)
     const { problems, phrases } = primer.checkTexts(root, 'src/texts.json')
     return {
-      problems: problems.filter((each) => each.startsWith('mc/')),
+      problems: problems.filter((each) => each.startsWith('mc/ru.txt')),
       phrases: phrases.ru ?? { untitled: '', all: [] },
     }
   } finally {
@@ -31,6 +31,9 @@ const KINDS: Record<string, number> = {
   'track winter': 5,
   'track bold': 11,
   'track bold winter': 6,
+  'order spare': 1,
+  order: 28,
+  'order bold': 11,
   'between spare': 1,
   between: 42,
   'between winter': 21,
@@ -47,7 +50,11 @@ export const PHRASES: Phrases = readPhrases(
   [
     '[untitled]\nсюрприз',
     ...Object.entries(KINDS).map(([kind, count]) => {
-      const name = kind.startsWith('track') ? '«{track}»! ' : ''
+      const name = kind.startsWith('track')
+        ? '«{track}»! '
+        : kind.startsWith('order')
+          ? '{guest}! '
+          : ''
       const lines = Array.from({ length: count }, (_, i) => `${name}${kind}, number ${i + 1}.`)
       return `[${kind}]\n${lines.join('\n')}`
     }),

@@ -97,6 +97,7 @@ export const remote = (given: Partial<Remote> = {}): Remote => ({
   light: 'show',
   rehearsal: null,
   midnight: false,
+  mc: { edge: 'usual', pace: 'usual', model: true, shown: 0, most: 600 },
   ...given,
 })
 

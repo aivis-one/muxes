@@ -20,6 +20,7 @@ services:
       API_ORIGIN: https://${API_BASE_URL:?}
       COMMS_API_URL: ${COMMS_API_URL:?}
       COMMS_SERVICE_TOKEN: ${COMMS_SERVICE_TOKEN:?}
+      LLM_ENABLED: ${LLM_ENABLED:?}
       TELEGRAM_BOT_URL: ${TELEGRAM_BOT_URL:?}
     depends_on:
       postgres: { condition: service_healthy }
@@ -32,8 +33,8 @@ services:
       start_period: 15s
     restart: unless-stopped
 
-  # Measures the tracks, removes the music out of its term and speaks with the guests
-  # through comms: the image of `app`, another command. It has no Redis of the product, and
+  # Measures the tracks, removes the music out of its term, speaks with the guests through
+  # comms and has a model write lines for the fly: the image of `app`, another command. It has no Redis of the product, and
   # that of comms, where the answers are put.
   worker:
     build:
@@ -47,6 +48,7 @@ services:
       STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY:?}
       COMMS_API_URL: ${COMMS_API_URL:?}
       COMMS_SERVICE_TOKEN: ${COMMS_SERVICE_TOKEN:?}
+      LLM_ENABLED: ${LLM_ENABLED:?}
       COMMS_EVENTS_URL: redis://:${COMMS_EVENTS_PASSWORD:?}@${COMMS_EVENTS_ADDRESS:?}/0
     depends_on:
       postgres: { condition: service_healthy }

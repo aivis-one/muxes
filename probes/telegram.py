@@ -2,14 +2,19 @@
 core.telegram.org/bots/api. It runs in a container under the name ``api.telegram.org``
 with a certificate of the run; comms is told to trust it and is not changed.
 
+Under another name it is a language model as well, in the form of OpenAI
+(``POST /v1/chat/completions``): it says six words, others each time.
+
     python telegram.py <certificate> <key>
 
-:443 is Telegram. :8080 is the probe's own side: ``POST /came`` -- a message of a
-person, as Telegram has it; ``PUT /file/<id>`` -- the body of a file; ``GET /sent`` --
-all the bot sent, in order.
+:443 is Telegram, and the model. :8080 is the probe's own side: ``POST /came`` -- a
+message of a person, as Telegram has it; ``PUT /file/<id>`` -- the body of a file;
+``GET /sent`` -- all the bot sent, in order; ``GET /asked`` -- all the model was asked,
+with what it said.
 """
 
 import json
+import random
 import ssl
 import sys
 import threading
@@ -20,6 +25,56 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 LONGEST_S = 25
+WORDS = [
+    "ложка",
+    "вилка",
+    "тапка",
+    "стул",
+    "люстра",
+    "сервиз",
+    "пирог",
+    "ковёр",
+    "дверь",
+    "кактус",
+    "зонт",
+    "чайник",
+    "облако",
+    "комар",
+    "фикус",
+    "батарея",
+    "подушка",
+    "занавеска",
+    "огурец",
+    "носок",
+    "паркет",
+    "гамак",
+    "самовар",
+    "глобус",
+]
+
+
+class Model:
+    def __init__(self) -> None:
+        self.asked: list[dict[str, object]] = []
+
+    def answer(self, body: bytes) -> dict[str, object]:
+        chance = random.Random(len(self.asked))  # noqa: S311
+        said = " ".join(chance.sample(WORDS, 6)).capitalize() + "."
+        self.asked.append({"letter": json.loads(body), "said": said})
+        message = {"role": "assistant", "content": said}
+        return {
+            "id": f"invented-{len(self.asked)}",
+            "object": "chat.completion",
+            "model": "invented/model-1",
+            "provider": "Invented",
+            "choices": [{"index": 0, "finish_reason": "stop", "message": message}],
+            "usage": {
+                "prompt_tokens": 4000,
+                "completion_tokens": 30,
+                "prompt_tokens_details": {"cached_tokens": 3900},
+                "cost": 0.0004,
+            },
+        }
 
 
 class Telegram:
@@ -96,7 +151,9 @@ def _fields(kind: str, body: bytes) -> dict[str, str]:
     }
 
 
-def serve(telegram: Telegram, port: int, tls: ssl.SSLContext | None) -> None:
+def serve(
+    telegram: Telegram, model: Model, port: int, tls: ssl.SSLContext | None
+) -> None:
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -112,6 +169,8 @@ def serve(telegram: Telegram, port: int, tls: ssl.SSLContext | None) -> None:
             path = urlsplit(self.path).path.split("/")[1:]
             if tls is None:
                 self._probe(path, body)
+            elif path == ["v1", "chat", "completions"]:
+                self._say(200, json.dumps(model.answer(body)).encode())
             elif path[0] == "file":
                 found = telegram.files.get(path[-1])
                 self._say(200 if found is not None else 404, found or b"")
@@ -130,7 +189,8 @@ def serve(telegram: Telegram, port: int, tls: ssl.SSLContext | None) -> None:
                 telegram.came(json.loads(body))
             elif path[0] == "file":
                 telegram.files[path[1]] = body
-            self._say(200, json.dumps(telegram.sent).encode())
+            given = model.asked if path[0] == "asked" else telegram.sent
+            self._say(200, json.dumps(given).encode())
 
         do_GET = do_POST = do_PUT = _answer  # noqa: N815
 
@@ -147,8 +207,9 @@ def main(certificate: str, key: str) -> None:
     telegram = Telegram()
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     tls.load_cert_chain(certificate, key)
-    serve(telegram, 443, tls)
-    serve(telegram, 8080, None)
+    model = Model()
+    serve(telegram, model, 443, tls)
+    serve(telegram, model, 8080, None)
     threading.Event().wait()
 
 

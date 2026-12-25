@@ -1,6 +1,7 @@
-"""A stand-in of what comms has of the bot, by ``deploy/contract/openapi.json`` of comms
-``v4.7.0``: the feed with its cursor, and the copies of files, which it puts by the link
-for real. The real one is in ``probes/test_guests.py``; here it is made to fail."""
+"""A stand-in of what comms has of the bot, and of the answers of a model, by
+``deploy/contract/openapi.json`` of comms ``v4.7.0``: the feed with its cursor, and the
+copies of files, which it puts by the link for real. The real one is in
+``probes/test_guests.py``; here it is made to fail."""
 
 import http.client
 import json
@@ -33,6 +34,8 @@ class Bot:
     outcome: tuple[str, str | None] = ("stored", None)
     tells: bool = True
     """The end of a copy comes by the feed."""
+    answers: dict[str, dict[str, object]] = field(default_factory=dict)
+    """What comms knows of a question to a model, by its name (``tests/stage.py``)."""
     lost: int = 0
     """So many first events are not kept any more."""
     url: str = ""
@@ -128,6 +131,10 @@ class Bot:
         self.asked.append(call)
         if (given := self.fail(call)) is not None:
             return given
+        if call.endswith("/notifications/by-key"):
+            if asked["key"] not in self.answers:
+                return 404, refusal("not_found")
+            return 200, json.dumps(self.answers[asked["key"]])
         if call == "POST /files":
             return self._copied(json.loads(body))
         if call == "GET /files":

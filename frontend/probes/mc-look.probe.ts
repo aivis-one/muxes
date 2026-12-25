@@ -88,7 +88,8 @@ describe('the bubble', () => {
         let least = Infinity
         for (const line of lines) {
           for (const name of names) {
-            const text = line.replace(/\{\w+\}/g, name)
+            const guest = Array.from(name).slice(0, 20).join('') // as titles.py cuts it
+            const text = line.replace('{guest}', guest).replace(/\{\w+\}/g, name)
             bubble.say(text)
             const box = speech.getBoundingClientRect()
             const inner = words.getBoundingClientRect()

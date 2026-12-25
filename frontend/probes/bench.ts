@@ -314,7 +314,9 @@ export class Bench {
 }
 
 const line = (event: ScreenEvent): string =>
-  [event.type, event.play, 'why' in event ? event.why : ''].join(' ').trim()
+  [event.type, 'line' in event ? event.line : event.play, 'why' in event ? event.why : '']
+    .join(' ')
+    .trim()
 
 // Runs in the page before anything of it.
 function prepare({ webgl, frames, spectrum, tap, seed, wall }: Options): void {

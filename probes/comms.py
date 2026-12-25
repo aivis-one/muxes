@@ -1,5 +1,5 @@
 """comms itself, of the release ``primer.lock`` names, beside the product, and a
-stand-in of Telegram behind it (``probes/telegram.py``).
+stand-in of Telegram and of a language model behind it (``probes/telegram.py``).
 
 The stack is comms' own compose file, from the clone at ``MUXES_COMMS``; what the
 machine adds to it is added here: the image, the profile and the texts of the brand at
@@ -22,6 +22,7 @@ from probes.docker import LABEL, ROOT, docker
 PROJECT = "muxes-probe-comms-itself"
 TELEGRAM = "muxes-probe-telegram"
 NAME = "api.telegram.org"
+MODEL = "model.example.test"
 OFF = "off"
 SERVICES = ("comms-app", "comms-worker", "comms-consumer")
 
@@ -33,7 +34,18 @@ ENV = {
     "LOGIN_ENABLED": "true",
     "TELEGRAM_INBOUND_ENABLED": "true",
     "EMAIL_ENABLED": "false",
-    "LLM_ENABLED": "false",
+    "LLM_ENABLED": "true",
+    "LLM_KEY_SETS": json.dumps(
+        {
+            "llm.text": {
+                "endpoint": f"https://{MODEL}/v1",
+                "key": "invented-key-of-the-probe",
+                "model": "invented/model-1",
+                "gateway": True,
+            }
+        },
+        separators=(",", ":"),
+    ),
     "LOGIN_EMAIL_ENABLED": "false",
     "EMAIL_OPEN_ENABLED": "false",
     "OAUTH_ENABLED": "false",
@@ -42,6 +54,7 @@ ENV = {
     "TELEGRAM_BOT_ID": "7000000000",
     "TELEGRAM_LOGIN_CLIENT_SECRET": "probe-stand-in-of-the-login-0001",
     "INBOUND_STORAGE_ADDRESS": STACK_ENV["STORAGE_ADDRESS"],
+    "PRODUCT_STORAGE_ADDRESS": STACK_ENV["STORAGE_ADDRESS"],
     "LANGUAGES": "ru",
     "DEFAULT_LANGUAGE": "ru",
     # with their options off the machine writes a word of its own, and nobody reads it
@@ -51,10 +64,8 @@ ENV = {
             "EMAIL_MAILGUN_DOMAIN",
             "EMAIL_FROM_ADDRESS",
             "EMAIL_MAILGUN_REGION",
-            "LLM_KEY_SETS",
             "LOGIN_CODE_PEPPER",
             "EMAIL_OPEN_URL",
-            "PRODUCT_STORAGE_ADDRESS",
             "OAUTH_CLIENT_HOSTS",
             "OAUTH_ISSUER",
             "OAUTH_RESOURCE_URL",
@@ -85,7 +96,8 @@ class Bot:
 
     def _authorities(self) -> None:
         """The certificate of the stand-in, and the authorities of the image with it."""
-        subject = ("-subj", f"/CN={NAME}", "-addext", f"subjectAltName=DNS:{NAME}")
+        names = f"subjectAltName=DNS:{NAME},DNS:{MODEL}"
+        subject = ("-subj", f"/CN={NAME}", "-addext", names)
         subprocess.run(
             [
                 *("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes"),
@@ -145,7 +157,8 @@ class Bot:
             *("-v", f"{double}:/telegram.py:ro", "--user", "0", self._image),
             *("python", "/telegram.py", "/run/certs/own.pem", "/run/certs/key.pem"),
         )
-        docker("network", "connect", "--alias", NAME, POINT_NETWORK, TELEGRAM)
+        named = ("--alias", NAME, "--alias", MODEL)
+        docker("network", "connect", *named, POINT_NETWORK, TELEGRAM)
         docker("start", TELEGRAM)
         published = docker("port", TELEGRAM, "8080/tcp").stdout.split()[0]
         self._port = int(published.rpartition(":")[2])
@@ -201,6 +214,14 @@ class Bot:
         """All the bot wrote to the person, in order."""
         sent = json.loads(self._ask("GET", "/sent"))
         return [each["text"] for each in sent if each["chat_id"] == str(who)]
+
+    def written(self) -> list[tuple[str, str]]:
+        """What the model was told of the show, and what it said, each time."""
+        asked = json.loads(self._ask("GET", "/asked"))
+        return [
+            (str(each["letter"]["messages"][-1]["content"]), str(each["said"]))
+            for each in asked
+        ]
 
     def sql(self, statement: str) -> str:
         psql = ("psql", "-U", "comms", "-d", "comms", "-qAt", "-v", "ON_ERROR_STOP=1")

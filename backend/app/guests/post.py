@@ -5,7 +5,8 @@ letter is deleted after it is in the stream: a process that dies between the two
 it again, and comms takes the same one twice for one, by its key and by the version of a
 person. comms deletes from the stream itself, and nothing is ever trimmed here.
 
-An answer that waited past its time is not sent (``Letter.until``)."""
+A letter that waited past its time is not sent (``Letter.until``): an answer to a guest,
+a question to a language model (``app/mc/host.py``)."""
 
 import json
 import logging
@@ -46,7 +47,7 @@ async def post(stores: Stores, redis: Redis) -> bool:
         await session.execute(delete(Letter).where(Letter.id.in_(numbers)))
     if late:
         logger.warning(
-            "%s answers to guests are too late to send",
+            "%s letters to comms are too late to send",
             late,
             extra={"event": "guests.late", "ctx": {"letters": late}},
         )

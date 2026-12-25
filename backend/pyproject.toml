@@ -60,6 +60,8 @@ select = ["F", "E", "W", "I", "N", "UP", "B", "SIM", "RUF", "ASYNC", "S"]
 # Letters that look like others are what the check of names is about.
 "app/mc/titles.py" = ["RUF001", "RUF003"]
 "tests/test_titles.py" = ["RUF001", "RUF003", "S101"]
+"tests/test_lines.py" = ["RUF001", "S101"]
+"tests/test_probe_mx_17.py" = ["RUF001", "S101"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["app", "primer_report"]

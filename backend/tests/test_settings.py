@@ -28,6 +28,7 @@ GOOD = {
     "API_ORIGIN": "https://api.example.test",
     "COMMS_API_URL": "http://comms-comms-app:8000",
     "COMMS_SERVICE_TOKEN": "invented-secret-0004",
+    "LLM_ENABLED": "true",
     "TELEGRAM_BOT_URL": "https://telegram.example.test/muxes_bot",
 }
 
@@ -70,6 +71,7 @@ def test_the_environment_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
         ("API_ORIGIN", ""),
         ("COMMS_API_URL", ""),
         ("COMMS_SERVICE_TOKEN", ""),
+        ("LLM_ENABLED", ""),
         ("TELEGRAM_BOT_URL", ""),
         ("TELEGRAM_BOT_URL", "https://telegram.example.test/"),
         ("TELEGRAM_BOT_URL", "https://telegram.example.test/muxes_bot?start=x"),
@@ -150,6 +152,7 @@ def test_a_refusal_shows_no_piece_of_a_secret(
         "STORAGE_SECRET_KEY": "invented-secret-of-storage",
         "COMMS_API_URL": "http://secret-of:8000",
         "COMMS_SERVICE_TOKEN": "invented-secret-of-comms",
+        "LLM_ENABLED": "false",
         "API_ORIGIN": "https://secret-of.test",
         "TELEGRAM_BOT_URL": "https://secret-of.t/muxes",
     }

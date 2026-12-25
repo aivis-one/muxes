@@ -99,7 +99,12 @@ export function mountScreen(
   const code = createCode(root, texts.screen_code)
   let invite: string | null = null
 
-  const mc = createMc(root, (on) => stage?.talk(on), phrases)
+  const mc = createMc(
+    root,
+    (on) => stage?.talk(on),
+    phrases,
+    (event) => source.send(event),
+  )
 
   const troubles: Record<Trouble, string> = {
     ended: texts.screen_ended,
@@ -240,6 +245,7 @@ export function mountScreen(
       else evening.skip(play)
     },
     rehearse: (id) => midnight.rehearse(id),
+    lines: (raw) => mc.receive(raw),
   })
 
   return {

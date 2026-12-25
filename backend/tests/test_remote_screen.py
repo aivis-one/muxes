@@ -285,7 +285,9 @@ def test_a_press_is_taken_by_one_stream_alone(migrated_db: str) -> None:
         def comes(page: UUID = page, stage: int | None = 0) -> AsyncIterator[str]:
             listener = crowd.come(number, page, stage)
             assert listener is not None
-            return tell(core, listener, passes.hash_of(token), stage)
+            told = tell(core, listener, passes.hash_of(token), stage)
+            # Changed by MX-17: how the fly speaks is told beside, no matter of this.
+            return (each async for each in told if not each.startswith("event: lines"))
 
         looks = comes(uuid4(), None)
         assert (await anext(looks)).startswith("event: snapshot")

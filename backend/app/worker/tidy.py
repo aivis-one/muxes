@@ -1,5 +1,5 @@
-"""What goes by itself: the music of the parties that are closed, the uploads out of
-term, the files that are left.
+"""What goes by itself: the music of the parties that are closed and what the fly said
+there, the uploads out of term, the files that are left.
 
 Every pass does all there is, a hundred of a kind at a time, each party under its
 lock and in a transaction of its own. Whatever stops half-way is found again by the
@@ -13,6 +13,8 @@ from collections.abc import Awaitable, Callable
 from sqlalchemy import Select, func, select
 
 from app.core.state import Stores
+from app.mc import lines
+from app.mc.models import Line
 from app.music import places
 from app.music.models import Track
 from app.parties.locks import Held, hold_party
@@ -71,6 +73,14 @@ async def tidy(stores: Stores) -> bool:
     await _of_parties(
         stores, select(Track.party_id).where(Track.until <= func.now()), _clear
     )
+    said = (
+        select(Line.party_id)
+        .join(Party, Party.id == Line.party_id)
+        .where(Party.ends_at <= func.now() - KEPT)
+    )
+    await _of_parties(stores, said, lines.forget)
+    async with stores.sessions.begin() as session:
+        await lines.forget_outcomes(session)
     while True:
         async with stores.sessions() as session:
             left = await places.due(session, AT_ONCE)

@@ -6,7 +6,8 @@ tabs does one thing. Its answer has a word of what came of it (``Word``) and the
 as it is after it: nothing needs to be asked again.
 
 A party that is over takes no command: ``conflict``. The look and the light are asked
-one by one, so a tab that is old does not bring back the other.
+one by one, so a tab that is old does not bring back the other; so are the edge and the
+pace of the fly.
 
 The remote of the bot is to come (MX-16) and will call what is called here."""
 
@@ -23,6 +24,8 @@ from app.access.rules import PartyRead, PartyWrite, Seen
 from app.core.database import get_db_reader
 from app.core.errors import AppError, ErrorClass, invalid_fields
 from app.core.state import Core, get_core
+from app.mc import lines
+from app.mc.settings import MC
 from app.parties.locks import Held
 from app.parties.looks import LIGHTS, LOOKS
 from app.parties.models import Party
@@ -68,6 +71,18 @@ class Sounding(Turn):
     ago: float | None
 
 
+class Fly(BaseModel):
+    """How the fly speaks. ``shown`` -- the lines a model wrote that were on the screen,
+    of ``most`` there may be; ``model`` -- there is one: without it she has the ready
+    phrases alone, and the edge and the pace are theirs."""
+
+    edge: str
+    pace: str
+    model: bool
+    shown: int
+    most: int
+
+
 class Remote(BaseModel):
     """``skipping`` -- the screen is asked to leave what sounds and has not yet.
     ``scene`` -- midnight is on it, the true one or a rehearsal, and what is asked waits
@@ -84,6 +99,7 @@ class Remote(BaseModel):
     light: str
     rehearsal: Stage | None
     midnight: bool
+    mc: Fly
 
 
 class Told(BaseModel):
@@ -104,6 +120,13 @@ class LookForm(BaseModel):
 
     look: str | None = None
     light: str | None = None
+
+
+class FlyForm(BaseModel):
+    """One of the two, or both."""
+
+    edge: str | None = None
+    pace: str | None = None
 
 
 class RehearseForm(BaseModel):
@@ -165,6 +188,13 @@ async def _remote(core: Core, session: AsyncSession, seen: Seen | Held) -> Remot
         light=view.light,
         rehearsal=core.rehearsals.stage(party.id),
         midnight=_is_near(seen),
+        mc=Fly(
+            edge=party.edge,
+            pace=party.pace,
+            model=core.settings.llm_enabled,
+            shown=await lines.shown_of(session, party.id),
+            most=MC.shown_most,
+        ),
     )
 
 
@@ -209,6 +239,22 @@ async def wear(form: LookForm, held: Mine, core: TheCore) -> Told:
     if wrong:
         raise invalid_fields(wrong)
     changed = await store.wear(held, look=form.look, light=form.light)
+    word = Word.DONE if changed else Word.PASSED
+    return Told(word=word, remote=await _remote(core, held.session, held))
+
+
+@router.put("/mc")
+async def speak(form: FlyForm, held: Mine, core: TheCore) -> Told:
+    """How far the jokes of the fly go, how often she speaks, or both."""
+    _going(held)
+    wrong = {}
+    if form.edge is not None and form.edge not in MC.edges:
+        wrong["edge"] = "unknown"
+    if form.pace is not None and form.pace not in MC.paces:
+        wrong["pace"] = "unknown"
+    if wrong:
+        raise invalid_fields(wrong)
+    changed = lines.tune(held, edge=form.edge, pace=form.pace)
     word = Word.DONE if changed else Word.PASSED
     return Told(word=word, remote=await _remote(core, held.session, held))
 

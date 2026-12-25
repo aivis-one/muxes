@@ -103,12 +103,15 @@ class Listening:
     comments: int = 0
 
     async def event(self, name: str | None = None) -> Event:
-        """The next event, or the next of that name."""
+        """The next event, or the next of that name. ``lines`` come beside the others,
+        and are given only when they are asked for."""
         said = ""
         async for line in self.lines:
             if line.startswith("event: "):
                 said = line.removeprefix("event: ")
-            elif line.startswith("data: ") and name in (None, said):
+            elif line.startswith("data: ") and (name or said) == said:
+                if name is None and said == "lines":
+                    continue
                 data = json.loads(line.removeprefix("data: "))
                 return Event(said, data, time.monotonic())
             elif line.startswith(":"):

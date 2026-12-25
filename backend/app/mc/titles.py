@@ -5,6 +5,9 @@ A title and an artist are text of other people: of a file somebody uploaded. ``s
 gives the name with no address of a site, no telephone and no coarse word, on one line
 and not longer than ``MOST``; or nothing, and the screen has a word of its own for that.
 
+The same tables of words judge what a language model wrote (``app/mc/answer.py``), and
+a few are for that alone: ``drinks``, ``is_machine``, ``is_russian``.
+
 KNOWN CEILING: a coarse word is known by its spelling.
 1. Mechanism: ``SWEARS`` holds the coarsest words of Russian and English by their
    beginnings; another word, or a disguise that is not undone in ``_words``, passes.
@@ -57,8 +60,27 @@ LATIN_SWEARS = re.compile(
     r"fuck|shit|bitch|cunt|nigg|faggot|asshole|^(?:na|po)?[hx][uy]{1,2}[yi]$|pizd"
     r"|^bl[iy]a[dt]|^suka$|^cyka$"
 )
+# Wider than the word itself: a good joke that is lost is replaced by a ready one.
+DRINKS = re.compile(
+    r"алкогол|^вин(?:о|а|у|ом|е|цо|ца|ц[ео]м|ишк.*|н.*)$|^вод(?:к|оч)|шампан|игрист"
+    r"|^пив(?:о|а|у|ом|е|к.*|н.*|ас.*)$|коньяк|^виски|вискар|^ром(?:у|ом)?$"
+    r"|^джин(?:а|у|ом)?$|текил|ликер|настойк|самогон|коктейл|мартини|просекк|^брют"
+    r"|^сидр|портвейн|глинтвейн|абсент|бокал|рюм(?:к|оч)|фужер|стоп(?:к|оч|ар)|бутыл"
+    r"|похмел|опохмел|бодун|рассол|трезв(?!он)|пьян|^пь(?:ю|ем|ет|ешь)|^пей|^пить"
+    r"|выпи|выпе[йи]|выпь|^(?:на|под|раз|до)ли(?:в|т|л)|^(?:на|под|раз|до)лей"
+    r"|^(?:на|с|про)?пи(?:л|ли|ла)$|^напи(?:в|т|л)|^тост(?!ер)|чока|чокне|градус|нажрал"
+    r"|закус|собутыл|бухл|^бух(?:а|н|ой)|^хмел|захмел|перегар|спирт|^бар(?:е|мен.*)$"
+)
+MACHINE = re.compile(
+    r"(?i)языков\w+ модел|нейросет|искусственн\w+ интеллект|\bии\b|ассистент"
+    r"|\bпромпт|системн\w+ (?:сообщ|инструк)|моих? (?:правил|инструкци)"
+    r"|(?:забы|игнор)\w* (?:все |свои |мои )*(?:правил|инструк)|\bизвините\b"
+    r"|не могу (?:выполнить|помочь|написать|ответить)"
+)
 LOOKALIKES = str.maketrans("aeopcxykmtbu3064@$1!һҳүұυі", "аеорсхукмтвизобчасииххуууи")
 FEWEST_SPELLED = 3
+RUSSIAN = re.compile("[А-Яа-яЁё]")
+FEWEST_RUSSIAN = 3
 LONGEST_PIECE = 3
 
 # Letters and signs that show nothing.
@@ -117,6 +139,32 @@ def swears(text: str) -> bool:
         if any(SWEARS.search(form) for form in forms):
             return True
     return False
+
+
+def drinks(text: str) -> bool:
+    """It is about alcohol, or may be."""
+    for word in _words(text):
+        if DRINKS.search(word) or DRINKS.search(re.sub(r"(.)\1+", r"\1", word)):
+            return True
+    return False
+
+
+def plain(text: str) -> str:
+    """For comparing: in small letters, and the two that are written for each other are
+    one."""
+    return text.lower().replace("ё", "е")
+
+
+def is_russian(text: str) -> bool:
+    """Of its letters more are Russian than all others together."""
+    letters = [each for each in text if each.isalpha()]
+    russian = len(RUSSIAN.findall(text))
+    return russian >= FEWEST_RUSSIAN and 2 * russian > len(letters)
+
+
+def is_machine(text: str) -> bool:
+    """A model speaks of itself and of its orders, and not the fly."""
+    return MACHINE.search(text) is not None
 
 
 def unsafe(text: str) -> bool:

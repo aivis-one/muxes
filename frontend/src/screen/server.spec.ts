@@ -56,7 +56,9 @@ class Server {
 
   private hear(body: Told): Response {
     if (body.stage !== this.stage) return new Response('{}', { status: 409 })
-    const word = [body.type, body.play, body.second ?? body.why].filter((x) => x).join(' ')
+    const word = [body.type, body.play ?? body.line, body.second ?? body.why]
+      .filter((x) => x)
+      .join(' ')
     if (!this.queue.includes(word)) this.queue.push(word)
     return new Response(null, { status: 204 })
   }
@@ -107,6 +109,7 @@ let skips: string[]
 let rehearsals: string[]
 let overs: Over[]
 let crowds: boolean[]
+let lines: Told[]
 
 const pass = (ms: number): Promise<unknown> => vi.advanceTimersByTimeAsync(ms)
 const started = (play: string): ScreenEvent => ({ type: 'started', play })
@@ -127,6 +130,8 @@ beforeEach(async () => {
   rehearsals = []
   overs = []
   crowds = []
+  lines = []
+  sessionStorage.clear()
   source = new ServerSource(API, PARTY, {
     over: (why) => overs.push(why),
     crowded: (yes) => crowds.push(yes),
@@ -135,6 +140,7 @@ beforeEach(async () => {
     snapshot: (raw) => shown.push(raw as Told),
     skip: (play) => skips.push(play),
     rehearse: (id) => rehearsals.push(id),
+    lines: (raw) => lines.push(raw as Told),
   })
   await pass(0)
 })
@@ -455,5 +461,58 @@ describe('what the screen is told', () => {
     await pass(600_000)
     expect(server.streams).toHaveLength(1)
     expect(overs).toEqual([])
+  })
+})
+
+describe('the lines of the server', () => {
+  const shown = (line: string): ScreenEvent => ({ type: 'shown', line })
+
+  it('come as they are, and the words of them go in turn with the others', async () => {
+    server.snapshot()
+    server.tell('lines', { edge: 'mild', lines: [] })
+    source.begin()
+    await pass(50)
+    expect(lines).toEqual([{ edge: 'mild', lines: [] }])
+    source.send(started('a'))
+    source.send(shown('one'))
+    source.send({ type: 'unshown', line: 'two' })
+    await pass(50)
+    expect(server.queue).toEqual(['started a', 'shown one', 'unshown two'])
+    expect(sessionStorage.getItem(`muxes.owed.${PARTY}`)).toBe('[]')
+  })
+
+  it('test_probe_MX_17_five_minutes_with_no_network: no word of a line is lost', async () => {
+    server.snapshot()
+    source.begin()
+    await pass(50)
+    server.breaks = Array<Way>(200).fill('before')
+    for (const each of ['one', 'two', 'three']) {
+      source.send(shown(each))
+      source.send(position('a', 5))
+      await pass(100_000)
+    }
+    expect(server.queue).toEqual([])
+    // the page is loaded again, still with no network, and then the network is back
+    source.close()
+    const again = new ServerSource(API, PARTY, { over: () => {}, crowded: () => {} })
+    again.listen({ snapshot() {}, skip() {}, rehearse() {}, lines() {} })
+    await pass(0)
+    server.snapshot()
+    again.begin()
+    await pass(1_000)
+    expect(server.queue).toEqual([])
+    server.breaks = ['after', 'after'] // an answer that is lost is no second word
+    await pass(60_000)
+    expect(server.queue).toEqual(['shown one', 'shown two', 'shown three'])
+    expect(sessionStorage.getItem(`muxes.owed.${PARTY}`)).toBe('[]')
+    again.close()
+  })
+
+  it('are owed by the party, and what is spoilt in the tab is nothing', async () => {
+    for (const bad of ['{', 'null', '5', '[null, 5, {"type": "shown"}, {"line": "x"}]']) {
+      sessionStorage.setItem(`muxes.owed.${PARTY}`, bad)
+      const one = new ServerSource(API, PARTY, { over: () => {}, crowded: () => {} })
+      expect((one as unknown as { words: unknown[] }).words).toEqual([])
+    }
   })
 })

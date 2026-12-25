@@ -1,5 +1,6 @@
-"""comms, as ``worker`` calls it: what people sent the bot, and a file of theirs into
-the storage. The contract is ``deploy/contract/openapi.json`` of comms ``v4.7.0``.
+"""comms, as ``worker`` calls it: what people sent the bot, a file of theirs into the
+storage, and the answer of a language model (``app/mc/host.py``). The contract is
+``deploy/contract/openapi.json`` of comms ``v4.7.0``.
 
 ``worker`` asks for the feed itself, once a second or so, and does not listen to the
 stream of hints comms has: by the contract it is a hint and no more, and a question that
@@ -27,6 +28,8 @@ SILENT = "silent"
 OFF_FORM = "off_form"
 WAIT_S = 20
 PAGE = 50
+# A request of these is not over.
+UNDER_WAY = ("pending", "processing")
 _WORD = re.compile(r"[a-z_]{1,40}")
 
 
@@ -111,6 +114,35 @@ class Page:
     cursor: str
 
 
+class _Kept(BaseModel):
+    state: Literal["none", "kept", "purged"]
+    body: str | None
+    answered_by: dict[str, str | None] | None
+
+
+class _Job(BaseModel):
+    status: str
+    answer: _Kept | None
+
+
+class _Intake(BaseModel):
+    outcome: str
+
+
+class _Summary(BaseModel):
+    intake: list[_Intake]
+    job: _Job | None
+
+
+@dataclass(frozen=True)
+class Reply:
+    """What came of a question to a model: its answer as the provider sent it, or
+    ``None`` when there will be none."""
+
+    body: str | None
+    model: str | None
+
+
 @dataclass(frozen=True)
 class Copy:
     """How a copy stands: ``pending``, ``stored`` or ``failed``."""
@@ -134,7 +166,7 @@ class Inbound:
     """comms as one process sees it; ``opened`` for its lifetime."""
 
     def __init__(self, url: str, token: str) -> None:
-        self._url = f"{url}/api/v1/inbound"
+        self._url = f"{url}/api/v1"
         self._token = token
         self._http: aiohttp.ClientSession | None = None
 
@@ -179,7 +211,7 @@ class Inbound:
         """What came after ``cursor``; from the beginning of what comms keeps when there
         is none. ``cursor_expired`` is a refusal as any other."""
         query = {"limit": str(PAGE)} | ({"cursor": cursor} if cursor else {})
-        page = _read(_Page, await self._ask("GET", "", query))
+        page = _read(_Page, await self._ask("GET", "/inbound", query))
         return Page([_came(each) for each in page.items], page.next_cursor)
 
     async def copy(self, file: str, link: str, key: str) -> None:
@@ -187,14 +219,32 @@ class Inbound:
         another link is no failure: the answer to it was lost, and it is under way."""
         body = {"file": file, "put_url": link, "idempotency_key": key}
         try:
-            await self._ask("POST", "/files", body=body)
+            await self._ask("POST", "/inbound/files", body=body)
         except InboundError as error:
             if error.said != "conflict":
                 raise
 
     async def state(self, key: str) -> Copy:
-        found = _read(_State, await self._ask("GET", "/files", {"key": key}))
+        found = _read(_State, await self._ask("GET", "/inbound/files", {"key": key}))
         return Copy(found.outcome, found.failure)
+
+    async def reply(self, key: str) -> Reply | None:
+        """What came of the question of that name; ``None`` -- nothing yet. A name comms
+        does not know is of a letter it has not read."""
+        try:
+            body = await self._ask("GET", "/notifications/by-key", {"key": key})
+        except InboundError as error:
+            if error.said == "not_found":
+                return None
+            raise
+        found = _read(_Summary, body)
+        if found.job is None:
+            return Reply(None, None) if found.intake else None
+        answer = found.job.answer
+        if answer is not None and answer.state == "kept":
+            by = answer.answered_by or {}
+            return Reply(answer.body, by.get("model"))
+        return None if found.job.status in UNDER_WAY else Reply(None, None)
 
 
 def _read[T: BaseModel](form: type[T], body: bytes) -> T:

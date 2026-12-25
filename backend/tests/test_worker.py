@@ -63,6 +63,7 @@ def worker(
         "DATABASE_URL": database,
         "COMMS_API_URL": f"http://127.0.0.1:{UNREACHABLE_PORT}",
         "COMMS_SERVICE_TOKEN": COMMS_TOKEN,
+        "LLM_ENABLED": "false",
         "COMMS_EVENTS_URL": f"redis://127.0.0.1:{UNREACHABLE_PORT}/0",
         "PRIMER_RELEASE": RELEASE,
         "PRIMER_COMMIT": COMMIT,

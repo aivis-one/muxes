@@ -10,7 +10,8 @@ A WORD of the screen names the stage of its page: of a page that has lost it
 ``conflict``, and nothing is changed -- whatever the page has played since, alone and
 without a network. A word said again, or late, changes nothing by itself: it names a
 playing (``app/queue/order.py``). The page says the next one after the answer to the
-last, so they come in order.
+last, so they come in order. Two words are of no playing but of a line a model has
+written: that the screen has shown it, or will not (``app/mc/lines.py``).
 
 ``not_found`` is all that is told of a pass that opens nothing: a wrong one, one taken
 back, one of a party that is another, deleted or closed. An open stream says which
@@ -34,6 +35,7 @@ from app.access.rules import (
 )
 from app.core.errors import PHRASE, AppError, ErrorClass
 from app.core.state import Core, get_core
+from app.mc import lines
 from app.parties.locks import Held
 from app.parties.models import Party
 from app.parties.term import is_closed
@@ -180,8 +182,15 @@ class FailedWord(OfPlay):
     why: Why
 
 
+class LineWord(Form):
+    stage: int
+    type: Literal["shown", "unshown"]
+    line: uuid.UUID
+
+
 Word = Annotated[
-    StartedWord | PositionWord | FinishedWord | FailedWord, Field(discriminator="type")
+    StartedWord | PositionWord | FinishedWord | FailedWord | LineWord,
+    Field(discriminator="type"),
 ]
 
 
@@ -203,7 +212,10 @@ async def hear(word: Word, came: Came, core: TheCore) -> None:
     await passes.on_stage(held, came.token_hash)
     if isinstance(word, PositionWord | StartedWord):
         core.crowd.spoke(held.party.id)
-    if isinstance(word, PositionWord):
+    if isinstance(word, LineWord):
+        act = lines.shown if word.type == "shown" else lines.unshown
+        await act(held, word.line)
+    elif isinstance(word, PositionWord):
         await store.reach(held, word.play, word.second)
     else:
         await store.act(held, _command(word))

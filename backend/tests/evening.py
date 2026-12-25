@@ -18,11 +18,13 @@ GOOD = (
     "encode(sha256('{0}'::bytea), 'hex'), 1, 't {0}', 'a', true, "
     "'ok', 200, -14, 1.5, 190)"
 )
-# Whatever a change of the queue may write, to the byte.
+# Whatever a change of the queue may write, to the byte; when it was heard last is no
+# matter of the queue.
 KEPT = (
     "SELECT concat_ws('/', "
     "(SELECT string_agg(t::text, ';' ORDER BY t.party_id, t.place) FROM turns AS t), "
-    "(SELECT string_agg(p::text, ';' ORDER BY p.party_id) FROM playing AS p), "
+    "(SELECT string_agg((to_jsonb(p) - 'heard_at')::text, ';' ORDER BY p.party_id) "
+    "FROM playing AS p), "
     "(SELECT string_agg(e::text, ';' ORDER BY e.id) FROM parties AS e), "
     "(SELECT string_agg(r::text, ';' ORDER BY r.id) FROM tracks AS r))"
 )

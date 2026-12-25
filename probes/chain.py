@@ -51,6 +51,8 @@ STACK_ENV = {
     "STORAGE_ADDRESS": f"{POINT}:9000",
     "COMMS_API_URL": "http://comms-comms-app:8000",
     "COMMS_SERVICE_TOKEN": "probe-stand-in-of-the-token-of-comms",
+    # there is no model but where comms itself is (``speak_with``)
+    "LLM_ENABLED": "false",
     # nobody is there, but in probes/test_guests.py
     "COMMS_EVENTS_ADDRESS": "comms-comms-redis:6379",
     "COMMS_EVENTS_PASSWORD": "probe-stand-in-of-the-events-of-comms",
@@ -234,10 +236,19 @@ class Chain:
         if not self._images["grid"]:  # the probe is of something else: it is not begun
             grid = {"image": "none", "profiles": ["grid"]}
         if self._comms is not None:
-            worker["environment"] = {"COMMS_API_URL": self._comms}
-        if self._starter is not None:  # as the machine binds a package
-            bound = {"source": str(self._starter), "target": "/srv/starter"}
-            worker["volumes"] = [{"type": "bind", "read_only": True, **bound}]
+            worker["environment"] = {
+                "COMMS_API_URL": self._comms,
+                "LLM_ENABLED": "true",
+            }
+        packages = {
+            "/srv/starter": self._starter,
+            "/srv/texts": self._brand and self._brand / "texts",
+        }
+        worker["volumes"] = [  # as the machine binds a package
+            {"type": "bind", "read_only": True, "source": str(at), "target": target}
+            for target, at in packages.items()
+            if at is not None
+        ]
         frontend: dict[str, object] = {
             "image": self._images["frontend"],
             "pull_policy": "never",

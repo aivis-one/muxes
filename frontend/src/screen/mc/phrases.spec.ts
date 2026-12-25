@@ -6,7 +6,7 @@ import { PHRASES, read, readPhrases } from './standin'
 const LONGEST = 120
 
 const wish = (more: Partial<Wish> = {}): Wish => ({
-  ...{ section: 'between', bold: false, winter: true, half: 0 },
+  ...{ section: 'between', bold: false, mild: false, sober: false, winter: true, half: 0 },
   ...more,
 })
 const names = { track: 'Песня', next: null }
@@ -32,13 +32,13 @@ describe('the phrases of a brand', () => {
       ['Раз.', 'is there twice'],
     ]
     const lines = ['\uFEFF# note', 'nowhere', '[between]', ...good, ...bad.map(([line]) => line)]
-    const { problems, phrases } = read([...lines, '', '[order]', 'x'].join('\r\n'))
+    const { problems, phrases } = read([...lines, '', '[orders]', 'x'].join('\r\n'))
     expect(phrases.all.map(({ line }) => line)).toEqual(good)
     const numbered = problems.filter((each) => each.includes(': line '))
     expect(numbered).toEqual([
       'mc/ru.txt: line 2: is in no section',
       ...bad.map(([, why], i) => `mc/ru.txt: line ${i + 7}: ${why}`),
-      'mc/ru.txt: line 20: [order] is no section',
+      'mc/ru.txt: line 20: [orders] is no section',
     ])
   })
 
@@ -51,6 +51,8 @@ describe('the phrases of a brand', () => {
     expect(read('[near]\nа\n[near spare]\nб\n[after spare]\nв\n[untitled]\nг').problems).toEqual([
       'mc/ru.txt: [track] has no phrase',
       'mc/ru.txt: [track spare] has no phrase',
+      'mc/ru.txt: [order] has no phrase',
+      'mc/ru.txt: [order spare] has no phrase',
       'mc/ru.txt: [between] has no phrase',
       'mc/ru.txt: [between spare] has no phrase',
       'mc/ru.txt: [after] has no phrase',

@@ -30,7 +30,10 @@
 // [<placeholder>]}}. validate-texts refuses a package that is short of a text, and
 // names each; a text the product does not know yet is no problem, for a brand goes
 // out before the product. The form of the phrases, mc/<language>.txt, is told in the
-// file itself. The letters, comms/<language>.yaml, are what the bot writes: they go to
+// file itself, and so is that of the book of the role, mc/<language>.md: what a language
+// model is told of the fly when it writes her lines. It is read by ``worker``
+// (backend/app/mc/book.py), is never served, and here its parts alone are checked. The
+// letters, comms/<language>.yaml, are what the bot writes: they go to
 // the service that sends them and are never served; here they are checked alone.
 //
 // The machine only warns of a package that is refused, and mounts it all the
@@ -59,8 +62,9 @@ const ASSET_FILE = /^assets\/(icons\/)?[a-z0-9-]+\.(svg|png)$/
 const SKIN_FILES = COMMON_FILES.concat([TOKEN_FILE, ASSET_FILE])
 const LANGUAGE_FILE = /^ui\/([^/]+)\.json$/
 const PHRASES_FILE = /^mc\/([^/]+)\.txt$/
+const BOOK_FILE = /^mc\/([^/]+)\.md$/
 const LETTERS_FILE = /^comms\/([^/]+)\.yaml$/
-const TEXTS_FILES = COMMON_FILES.concat([LANGUAGE_FILE, PHRASES_FILE, LETTERS_FILE])
+const TEXTS_FILES = COMMON_FILES.concat([LANGUAGE_FILE, PHRASES_FILE, BOOK_FILE, LETTERS_FILE])
 
 const REQUIRED_TOKENS = {
   'color.brand.primary': 'color',
@@ -122,25 +126,34 @@ const TEXT_KEY = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$/
 // A note for whoever writes the texts: JSON has no comments.
 const NOTE_KEY = /^\/\//
 const PLACEHOLDER = /\{[^{}]*\}/g
-// The sections of the phrases, and what may stand in one: the track that sounds, the next.
+// The sections of the phrases, and what may stand in one: the track that sounds, the next,
+// the guest who asked for the one that sounds.
 const SECTIONS = {
   track: ['{track}'],
+  order: ['{track}', '{guest}'],
   between: ['{track}', '{next}'],
   near: ['{track}', '{next}'],
   after: ['{track}', '{next}'],
 }
+// The parts of the book, each under a line of its own, ``=== NAME ===``.
+const PARTS = ['COMMON', 'ANYTIME', 'WINTER', 'SCREEN', 'LIGHT', 'HARSH']
+const PART_LINE = /^=== ([A-Z]+) ===$/
+const BOOK_MAX_BYTES = 64 * 1024
 const MARKS = ['bold', 'winter', 'drink', 'spare']
 const PHRASE_MAX_CHARS = 120
-// So many of them a name may take.
+// So many of them a name of a track may take, and that of a guest.
 const NAME_MAX_CHARS = 50
+const GUEST_MAX_CHARS = 20
+// The label of a button.
+const BUTTON_MAX_CHARS = 32
 // The signs that show nothing: of control, of direction, of no width.
 const UNSEEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u2064\ufeff]/
 const LETTER = /[A-Za-z\u00c0-\u024f\u0370-\u052f]/
 // A string of a JSON text, and whether it is a key.
 const JSON_STRING = /"((?:[^"\\]|\\.)*)"\s*(:?)/g
-// A title or a body of what the bot writes, the text a whole string of JSON.
+// A title, a body or a button of what the bot writes, the text a whole string of JSON.
 const LETTER_LINE =
-  /^ {4}(title|body): ("(?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*")\s*$/
+  /^ {4}(title|body|buttons\.[a-z0-9_]+): ("(?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*")\s*$/
 const MARKUP = /<[A-Za-z/!?]/
 const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f]/
 
@@ -658,13 +671,18 @@ function phraseProblem(line, section) {
   if (!LETTER.test(words)) {
     return 'has no word'
   }
-  if (words.length + given.length * NAME_MAX_CHARS > PHRASE_MAX_CHARS) {
+  if (section === 'order' && given.indexOf('{guest}') < 0) {
+    return 'has no {guest}'
+  }
+  const names = given.map((each) => (each === '{guest}' ? GUEST_MAX_CHARS : NAME_MAX_CHARS))
+  if (names.reduce((sum, each) => sum + each, words.length) > PHRASE_MAX_CHARS) {
     return `longer than ${PHRASE_MAX_CHARS} characters`
   }
   return ''
 }
 
-// The phrases of one language: {untitled, all: [{section, line, bold, winter, spare}]}. A
+// The phrases of one language: {untitled, all: [{section, line, bold, winter, drink,
+// spare}]}. A
 // bad line is a problem and is passed by, the others are given.
 function checkPhrases(dir, file, problems) {
   const path = `${dir}/${file}`
@@ -748,9 +766,50 @@ function checkPhrases(dir, file, problems) {
     line: each.line,
     bold: each.marks.indexOf('bold') >= 0,
     winter: each.marks.indexOf('winter') >= 0,
+    drink: each.marks.indexOf('drink') >= 0,
     spare: each.marks.indexOf('spare') >= 0,
   }))
   return phrases
+}
+
+// The book of the role: every part there is, once, with something in it. What stands above
+// the first is for whoever reads the file.
+function checkBook(dir, file, problems) {
+  const path = `${dir}/${file}`
+  if (fs.statSync(path).size > BOOK_MAX_BYTES) {
+    report(problems, file, '', `larger than ${BOOK_MAX_BYTES} bytes`)
+    return
+  }
+  const found = {}
+  let part = ''
+  fs.readFileSync(path, 'utf8')
+    .split(/\r\n|\r|\n/)
+    .forEach((line, index) => {
+      const where = `line ${index + 1}`
+      if (CONTROL.test(line)) {
+        report(problems, file, where, 'has a control character')
+      }
+      if (/^\s*={3}/.test(line)) {
+        const head = PART_LINE.exec(line)
+        part = head === null ? '' : head[1]
+        if (PARTS.indexOf(part) < 0) {
+          report(problems, file, where, `${line} is no part of the book`)
+        } else if (found[part] !== undefined) {
+          report(problems, file, where, 'is there twice')
+        } else {
+          found[part] = ''
+        }
+        return
+      }
+      if (found[part] !== undefined) {
+        found[part] += line.trim()
+      }
+    })
+  PARTS.forEach((name) => {
+    if (found[name] === undefined || found[name] === '') {
+      report(problems, file, '', `the part ${name} is missing`)
+    }
+  })
 }
 
 // What the bot writes, in one language: a type, its channel, a title and a body, each
@@ -760,10 +819,14 @@ function checkPhrases(dir, file, problems) {
 //     telegram:
 //       title: "..."
 //       body: "..."
+//       buttons.yes: "..."
+//
+// ``buttons`` -- the names of those each letter has; a label is plain and has no
+// placeholder.
 //
 // YAML has more ways to say the same; a file somebody edits by hand has this one, so a
 // slip is named by its line. The letter is sent as HTML: its signs are not for a text.
-function checkLetters(dir, file, letters, problems) {
+function checkLetters(dir, file, letters, buttons, problems) {
   const path = `${dir}/${file}`
   if (fs.statSync(path).size > JSON_MAX_BYTES) {
     report(problems, file, '', `larger than ${JSON_MAX_BYTES} bytes`)
@@ -786,7 +849,7 @@ function checkLetters(dir, file, letters, problems) {
         if (found[type] !== undefined) {
           report(problems, file, where, 'is there twice')
         }
-        found[type] = { where: where, title: '', body: '' }
+        found[type] = { where: where }
         return
       }
       if (type !== '' && !inside && /^ {2}telegram:\s*$/.test(line)) {
@@ -799,18 +862,21 @@ function checkLetters(dir, file, letters, problems) {
         return
       }
       const text = JSON.parse(field[2])
-      if (found[type][field[1]] !== '') {
+      const most = field[1].indexOf('buttons.') === 0 ? BUTTON_MAX_CHARS : TEXT_MAX_CHARS
+      if (found[type][field[1]] !== undefined) {
         report(problems, file, where, 'is there twice')
       } else if (text.trim() === '') {
         report(problems, file, where, 'is empty')
-      } else if (text.length > TEXT_MAX_CHARS) {
-        report(problems, file, where, `longer than ${TEXT_MAX_CHARS} characters`)
+      } else if (text.length > most) {
+        report(problems, file, where, `longer than ${most} characters`)
       } else if (/[<>&]/.test(text)) {
         report(problems, file, where, 'has a sign of markup')
       } else if (CONTROL.test(text)) {
         report(problems, file, where, 'has a control character')
       } else if (/[{}]/.test(text.replace(PLACEHOLDER, ''))) {
         report(problems, file, where, 'has a brace without its pair')
+      } else if (most === BUTTON_MAX_CHARS && placeholders(text).length > 0) {
+        report(problems, file, where, `${placeholders(text)[0]} is nothing here`)
       }
       found[type][field[1]] = text || ' '
     })
@@ -820,13 +886,20 @@ function checkLetters(dir, file, letters, problems) {
       report(problems, file, name, 'is missing')
       return
     }
-    ;['title', 'body'].forEach((part) => {
-      if (letter[part] === '') {
+    const labels = (buttons[name] || []).map((each) => `buttons.${each}`)
+    const parts = ['title', 'body'].concat(labels)
+    parts.forEach((part) => {
+      if (letter[part] === undefined) {
         report(problems, file, letter.where, `has no line ${part}`)
       }
     })
+    Object.keys(letter).forEach((part) => {
+      if (part !== 'where' && parts.indexOf(part) < 0) {
+        report(problems, file, letter.where, `line ${part} is nothing here`)
+      }
+    })
     const wanted = letters[name].map((each) => `{${each}}`)
-    const given = placeholders(letter.title + letter.body)
+    const given = placeholders((letter.title || '') + (letter.body || ''))
     wanted.forEach((each) => {
       if (given.indexOf(each) < 0) {
         report(problems, file, letter.where, `has no ${each}`)
@@ -842,8 +915,9 @@ function checkLetters(dir, file, letters, problems) {
 
 // The texts at ``dir`` by the file ``rules`` (RULES when not given): {problems,
 // texts, phrases} -- ui/<language>.json and mc/<language>.txt of every language of
-// the product, each by language; comms/<language>.yaml is there, and is in order. ``texts`` and ``phrases`` have those that could be
-// read, none in a package of another contract.
+// the product, each by language; mc/<language>.md and comms/<language>.yaml are there,
+// and in order. ``texts`` and ``phrases`` have those that could be read, none in a
+// package of another contract.
 function checkTexts(dir, rules) {
   const wanted = JSON.parse(fs.readFileSync(rules === undefined ? RULES : rules, 'utf8'))
   const problems = []
@@ -858,14 +932,19 @@ function checkTexts(dir, rules) {
     .forEach((file) => {
       const language = (LANGUAGE_FILE.exec(file) ||
         PHRASES_FILE.exec(file) ||
+        BOOK_FILE.exec(file) ||
         LETTERS_FILE.exec(file))[1]
       if (wanted.languages.indexOf(language) < 0) {
         const have = wanted.languages.join(', ')
         report(problems, file, '', `language ${language} is not one of the product's: ${have}`)
         return
       }
+      if (BOOK_FILE.test(file)) {
+        checkBook(dir, file, problems)
+        return
+      }
       if (LETTERS_FILE.test(file)) {
-        checkLetters(dir, file, wanted.letters, problems)
+        checkLetters(dir, file, wanted.letters, wanted.buttons, problems)
         return
       }
       if (PHRASES_FILE.test(file)) {
@@ -881,7 +960,8 @@ function checkTexts(dir, rules) {
       }
     })
   wanted.languages.forEach((language) => {
-    ;[`ui/${language}.json`, `mc/${language}.txt`, `comms/${language}.yaml`].forEach((file) => {
+    ;['ui/LANG.json', 'mc/LANG.txt', 'mc/LANG.md', 'comms/LANG.yaml'].forEach((form) => {
+      const file = form.replace('LANG', language)
       if (files.indexOf(file) < 0) {
         report(problems, file, '', 'missing')
       }

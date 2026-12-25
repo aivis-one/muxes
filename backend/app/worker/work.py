@@ -1,7 +1,8 @@
 """The loops of the worker: two measure tracks, one tidies up, one keeps the starter set
-(``app/starter/keep.py``), and three are of the guests (``app/guests``): one reads what
-they sent the bot, one posts the answers, one brings the tracks their host took. The
-three speak with comms: while it is down they wait, no longer than ``GUESTS_PAUSE_S``,
+(``app/starter/keep.py``), three are of the guests (``app/guests``): one reads what
+they sent the bot, one posts the answers, one brings the tracks their host took; and one
+has a language model write lines for the fly (``app/mc/host.py``). The last
+four speak with comms: while it is down they wait, no longer than ``GUESTS_PAUSE_S``,
 for a guest waits for an answer, and the others go on.
 
 A failure that is no fault of a file stops nobody for good. A file the storage does
@@ -13,7 +14,7 @@ runs out."""
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from tempfile import TemporaryFile
 
 from redis.asyncio import Redis
@@ -25,6 +26,7 @@ from app.core.state import Stores
 from app.core.storage import StorageError, TrackMissingError
 from app.guests import feed, offers, post
 from app.guests.comms import Inbound, InboundError
+from app.mc import host
 from app.music import jobs
 from app.music.jobs import Job
 from app.music.measure import NoCageError, RefusedError, Sound, Verdict, measure
@@ -204,6 +206,18 @@ def reading(reader: feed.Reader) -> Callable[[], Awaitable[float]]:
 def posting(stores: Stores, events: Redis) -> Callable[[], Awaitable[float]]:
     async def act() -> float:
         return 0 if await post.post(stores, events) else GUESTS_IDLE_S
+
+    return act
+
+
+def hosting(
+    stores: Stores, comms: Inbound, book: Mapping[str, str]
+) -> Callable[[], Awaitable[float]]:
+    breath = host.Breath()
+
+    async def act() -> float:
+        await host.step(stores, comms, book, breath)
+        return GUESTS_IDLE_S
 
     return act
 

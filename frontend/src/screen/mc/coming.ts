@@ -4,11 +4,17 @@
 // of its own, and the screen is one (vite.config.ts).
 
 import { waitOf } from '../../unread'
-import type { Phrase, Phrases, Section } from './phrases'
+import type { Phrase, Phrases } from './phrases'
 
 export const PHRASES_PATH = '/phrases.json'
 const ANSWER_MS = 15_000
-const SECTIONS: readonly unknown[] = ['track', 'between', 'near', 'after'] satisfies Section[]
+const SECTIONS: readonly unknown[] = [
+  'track',
+  'order',
+  'between',
+  'near',
+  'after',
+] satisfies Phrase['section'][]
 
 type Fields = Record<string, unknown>
 const isFields = (raw: unknown): raw is Fields => typeof raw === 'object' && raw !== null
@@ -16,7 +22,7 @@ const isPhrase = (raw: unknown): raw is Phrase =>
   isFields(raw) &&
   SECTIONS.includes(raw.section) &&
   typeof raw.line === 'string' &&
-  [raw.bold, raw.winter, raw.spare].every((each) => typeof each === 'boolean')
+  [raw.bold, raw.winter, raw.drink, raw.spare].every((each) => typeof each === 'boolean')
 
 export function isPhrases(raw: unknown): raw is Phrases {
   return (

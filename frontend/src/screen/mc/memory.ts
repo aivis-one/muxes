@@ -7,13 +7,17 @@ const KEY = 'muxes.said'
 
 export function recall(): Memory {
   try {
-    const { used, announced } = JSON.parse(sessionStorage.getItem(KEY) ?? '{}') as Partial<Memory>
+    const kept = JSON.parse(sessionStorage.getItem(KEY) ?? '{}') as Partial<Memory>
+    const texts = (raw: unknown): string[] =>
+      Array.isArray(raw) ? raw.filter((each) => typeof each === 'string') : []
+    const { announced } = kept
     return {
-      used: Array.isArray(used) ? used.filter((line) => typeof line === 'string') : [],
+      used: texts(kept.used),
+      done: texts(kept.done),
       announced: typeof announced === 'string' ? announced : '',
     }
   } catch {
-    return { used: [], announced: '' }
+    return { used: [], done: [], announced: '' }
   }
 }
 

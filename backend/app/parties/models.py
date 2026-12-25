@@ -40,6 +40,10 @@ class Party(Base):
     times the queue was shuffled (``app/queue``). ``stage`` -- the number of the screen
     that plays, ``stage_attempt`` -- by which press it was taken (``app/screens``).
 
+    ``edge`` and ``pace`` -- how far the jokes of the fly go and how often she speaks,
+    names of ``app/mc/settings.json``; ``asked`` -- how many times a model was asked for
+    a line, and ``asked_at`` the last of them (``app/mc``).
+
     ``guest_code`` -- what brings a guest here by the screen (``app/guests``): of the
     database's own making, short, for the fewer signs the larger the squares of the code
     on the screen, and with no order in it to guess by."""
@@ -68,6 +72,10 @@ class Party(Base):
     stage_attempt: Mapped[uuid.UUID | None]
     look: Mapped[str] = mapped_column(server_default="new-year")
     light: Mapped[str] = mapped_column(server_default="show")
+    edge: Mapped[str] = mapped_column(server_default="usual")
+    pace: Mapped[str] = mapped_column(server_default="usual")
+    asked: Mapped[int] = mapped_column(server_default="0")
+    asked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     guest_code: Mapped[str] = mapped_column(server_default=text(NEW_CODE))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()

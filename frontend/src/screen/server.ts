@@ -20,6 +20,9 @@
 // queue and is not said: for a link a fresh snapshot is asked, at once, and then more and
 // more seldom while it does not help.
 //
+// A word about a line the server has written is kept beyond the page as well (./owed.ts): the
+// owner pays by it.
+//
 // THE REHEARSAL comes with the moment it was pressed. A line that stood may bring it when the
 // owner has long forgotten it, so one pressed more than LATE_MS ago is passed by. The time is
 // the server's (clock.ts). If the laptop slept, or its clock was set, that time may be behind
@@ -29,6 +32,7 @@
 
 import { ServerClock } from './clock'
 import type { ScreenEvent, Source } from './form'
+import { isLineWord, owe, owedOf } from './owed'
 
 // Why there is nothing more to do here. The first four are the server's words in the
 // stream; `gone` -- the pass opens nothing: it is wrong, or taken back, or the party is no
@@ -77,10 +81,11 @@ export class ServerSource implements Source {
 
   constructor(
     api: string,
-    party: string,
+    private readonly party: string,
     private readonly hooks: ServerHooks,
   ) {
     this.path = `${api}/api/v1/screens/${party}`
+    this.words = owedOf(party)
   }
 
   listen(to: To): () => void {
@@ -103,6 +108,7 @@ export class ServerSource implements Source {
       this.words = this.telling && first ? [first, ...others] : others
     }
     this.words.push(event)
+    if (isLineWord(event)) owe(this.party, this.words)
     void this.tell()
   }
 
@@ -235,6 +241,8 @@ export class ServerSource implements Source {
       void this.tell()
     } else if (name === 'skip') {
       if (typeof data.play === 'string') this.to.skip(data.play)
+    } else if (name === 'lines') {
+      this.to.lines(data)
     } else if (name === 'rehearse') {
       const { id, at } = data
       if (typeof id !== 'string' || !Number.isFinite(at)) return
@@ -294,6 +302,7 @@ export class ServerSource implements Source {
       if (!takes) {
         if (status >= 400) console.warn(`the server does not take "${word?.type}": ${status}`)
         this.words.shift()
+        if (word && isLineWord(word)) owe(this.party, this.words)
       } else if (await this.taken(answer)) {
         this.refresh() // by the number of the stage the server tells when it is lost
       } else {

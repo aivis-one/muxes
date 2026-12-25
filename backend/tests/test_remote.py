@@ -122,6 +122,13 @@ def test_the_remote_of_a_new_party(owner: Browser, screen: dict[str, object]) ->
         "rehearsal": None,
         "midnight": False,
         "scene": False,
+        "mc": {
+            "edge": "usual",
+            "pace": "usual",
+            "model": True,
+            "shown": 0,
+            "most": 600,
+        },
     }
 
 

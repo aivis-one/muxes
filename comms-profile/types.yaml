@@ -6,6 +6,11 @@
 # Their words are of the brand (`letters` of frontend/src/texts.json names them), their
 # names are those of backend/app/guests/say.py; tests hold the three to each other.
 #
+# `mc.line` asks a language model for a line of the fly on the screen of a party
+# (backend/app/mc/host.py). The set of keys is the server's own and names the model. One
+# try: a second is paid for again, and late. The lane has no letters to people in it: a
+# model that hangs holds a place of its lane for two minutes. It is named here alone.
+#
 # The three `msg.` are comms' own, of its chats: it refuses a profile without any of them,
 # or without its category.
 
@@ -32,3 +37,5 @@ types:
   offer.not_music: { channels: [telegram], recipient_schedule: bypass, expires_after: 1h }
   offer.over: { channels: [telegram], recipient_schedule: bypass, expires_after: 1h }
   offer.deleted: { channels: [telegram], recipient_schedule: bypass, expires_after: 1h }
+
+  mc.line: { channels: [llm], llm_sets: [llm.text], lane: critical, retry_max_attempts: 1, answer_keep: 1h }

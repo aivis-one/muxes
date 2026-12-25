@@ -2,8 +2,9 @@
 
 It measures the tracks, removes what is out of its term (``work.py``), keeps the starter
 set (``app/starter/keep.py``) and speaks with the guests through comms (``app/guests``):
-it reads what they sent the bot, answers, and brings the tracks their host took. It has
-the database, the storage, and comms with its Redis; while comms is down the rest is
+it reads what they sent the bot, answers, and brings the tracks their host took. With
+the option ``llm`` it has lines for the fly written by a model (``app/mc/host.py``). It
+has the database, the storage, and comms with its Redis; while comms is down the rest is
 done. It does not start on a schema that is not of this code: ``restart`` tries again,
 and the machine migrates first.
 
@@ -29,6 +30,7 @@ from app.core.redis import make_redis
 from app.core.storage import Storage
 from app.guests.comms import Inbound
 from app.guests.feed import Reader
+from app.mc import book
 from app.music import cage
 from app.music.measure import NoCageError, check_cage
 from app.starter.keep import DIRECTORY, Keeper
@@ -42,6 +44,7 @@ from app.worker.work import (
     STARTER_BOUND_S,
     TIDY_BOUND_S,
     bringing,
+    hosting,
     measuring,
     posting,
     reading,
@@ -100,6 +103,8 @@ async def run(settings: WorkerSettings) -> None:
             (Loop("post", GUESTS_BOUND_S), posting(own, events)),
             (Loop("offers", GUESTS_BOUND_S), bringing(own, comms)),
         ]
+        if settings.llm_enabled and (role := book.read()) is not None:
+            of_guests.append((Loop("lines", GUESTS_BOUND_S), hosting(own, comms, role)))
         guests = {loop for loop, _ in of_guests}
         work = [
             (Loop("tidy", TIDY_BOUND_S), tidying(own)),

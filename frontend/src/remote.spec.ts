@@ -325,3 +325,32 @@ describe('an end while it is open', () => {
     expect(stand.calls(REMOTE)).toBe(asked)
   })
 })
+
+describe('how the fly speaks', () => {
+  const FLY = `PUT ${TELL}/mc`
+  const fly = (given: Partial<Remote['mc']> = {}): Partial<Remote> => ({
+    mc: { edge: 'usual', pace: 'usual', model: true, shown: 7, most: 600, ...given },
+  })
+
+  it('is chosen by two presses, asked one by one, and what the model wrote is counted', async () => {
+    await open(fly())
+    expect([pressed('edges'), pressed('paces')]).toEqual([['mc_usual'], ['pace_usual']])
+    expect(stand.sees('fly-count')).toBe('mc_count 7 600')
+    expect(stand.sees('edge-hint')).toBe('mc_usual_hint')
+    stand.answers[FLY] = told('done', fly({ edge: 'mild' }))
+    await press('edges', 'mc_mild')
+    stand.answers[FLY] = told('done', fly({ edge: 'mild', pace: 'often', shown: 600 }))
+    await press('paces', 'pace_often')
+    expect(stand.sent(FLY)).toEqual([{ edge: 'mild' }, { pace: 'often' }])
+    expect([pressed('edges'), pressed('paces')]).toEqual([['mc_mild'], ['pace_often']])
+    expect(stand.sees('edge-hint')).toBe('mc_mild_hint')
+    expect(stand.sees('fly-count')).toBe('mc_full 600')
+  })
+
+  it('is chosen with no model too, and nothing is counted then', async () => {
+    await open(fly({ model: false }))
+    expect([stand.has('edges'), stand.has('paces'), stand.has('fly-count')]).toEqual([
+      ...[true, true, false],
+    ])
+  })
+})

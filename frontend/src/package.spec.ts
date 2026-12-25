@@ -55,7 +55,10 @@ function typography(): Tree {
 const made: string[] = []
 
 beforeAll(() => {
-  writeFileSync(RULES, JSON.stringify({ languages: ['en', 'ru'], keys: KEYS, letters: LETTERS }))
+  writeFileSync(
+    RULES,
+    JSON.stringify({ languages: ['en', 'ru'], keys: KEYS, letters: LETTERS, buttons: BUTTONS }),
+  )
 })
 
 afterAll(() => {
@@ -97,8 +100,15 @@ function skin(change: Record<string, string | Uint8Array | Tree | null> = {}): s
 const SAID = `[untitled]
 it
 ${['track', 'between', 'near', 'after'].map((name) => `[${name}]\na ${name}\n[${name} spare]\nz ${name}`).join('\n')}
+[order]
+a {guest}
+[order spare]
+z {guest}
 `
 const LETTERS = { 'a.one': ['name'], 'a.two': [] }
+const BUTTONS = { 'a.two': ['yes'] }
+const PARTS = ['COMMON', 'ANYTIME', 'WINTER', 'SCREEN', 'LIGHT', 'HARSH']
+const BOOK = ['for the reader', ...PARTS.map((part) => `=== ${part} ===\nx`)].join('\n')
 const SENT = `# what the bot writes
 a.one:
   telegram:
@@ -109,6 +119,7 @@ a.two:
   telegram:
     title: "Two"
     body: "2"
+    buttons.yes: "Yes"
 `
 const GOOD = { title: 'T', retry: 'R', room: '{used} of {most}' }
 
@@ -121,6 +132,8 @@ function texts(change: Record<string, string | Tree | null> = {}): string {
     'ui/ru.json': GOOD,
     'mc/en.txt': SAID,
     'mc/ru.txt': SAID,
+    'mc/en.md': BOOK,
+    'mc/ru.md': BOOK,
     'comms/en.yaml': SENT,
     'comms/ru.yaml': SENT,
     ...change,
@@ -706,9 +719,35 @@ describe('checkTexts', () => {
     expect(Object.keys(phrases)).toEqual(['en'])
     expect(phrases.en?.untitled).toBe('it')
     expect(phrases.en?.all.slice(0, 2)).toEqual([
-      { section: 'track', line: 'a track', bold: false, winter: false, spare: false },
-      { section: 'track', line: 'z track', bold: false, winter: false, spare: true },
+      { section: 'track', line: 'a track', bold: false, winter: false, drink: false, spare: false },
+      { section: 'track', line: 'z track', bold: false, winter: false, drink: false, spare: true },
     ])
+  })
+
+  it.each([
+    ['is not there', null, 'missing'],
+    ['lacks a part', BOOK.replace('=== LIGHT ===', ''), 'the part LIGHT is missing'],
+    [
+      'has nothing in a part',
+      BOOK.replace('=== WINTER ===\nx', '=== WINTER ===\n '),
+      'the part WINTER is missing',
+    ],
+    ['has a part twice', `${BOOK}\n=== LIGHT ===\ny`, 'line 14: is there twice'],
+    [
+      'has a part of nobody',
+      `=== CHAT ===\n${BOOK}`,
+      'line 1: === CHAT === is no part of the book',
+    ],
+    [
+      'has a head that is spoilt',
+      `==== LIGHT\n${BOOK}`,
+      'line 1: ==== LIGHT is no part of the book',
+    ],
+    ['is too long', `${BOOK}${'x'.repeat(65_536)}`, 'larger than 65536 bytes'],
+  ])('names what is wrong with a book of the role that %s', (_name, book, why) => {
+    const { problems, phrases } = primer.checkTexts(texts({ 'mc/ru.md': book }), RULES)
+    expect(problems).toEqual([`mc/ru.md: ${why}`])
+    expect(Object.keys(phrases)).toEqual(['en', 'ru'])
   })
 
   it("asks for this product's texts and language", () => {
@@ -717,7 +756,10 @@ describe('checkTexts', () => {
       keys: Record<string, string[]>
       letters: Record<string, string[]>
     }
-    const none = { 'ui/en.json': null, 'mc/en.txt': null, 'comms/en.yaml': null }
+    const none = {
+      ...{ 'ui/en.json': null, 'mc/en.txt': null },
+      ...{ 'mc/en.md': null, 'comms/en.yaml': null },
+    }
     const { problems } = primer.checkTexts(
       texts({ ...none, 'ui/ru.json': {}, 'comms/ru.yaml': '# nothing' }),
       OWN,

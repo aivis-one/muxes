@@ -101,12 +101,14 @@ class Common(BaseSettings):
 
 
 class WithComms(Common):
-    """comms: its address on the network of the server, and the token it takes."""
+    """comms: its address on the network of the server, the token it takes, and whether
+    it may be asked for the answer of a language model."""
 
     comms_api_url: str = Field(validation_alias="COMMS_API_URL")
     comms_service_token: SecretStr = Field(
         validation_alias="COMMS_SERVICE_TOKEN", min_length=1
     )
+    llm_enabled: bool = Field(validation_alias="LLM_ENABLED")
 
     @field_validator("comms_api_url")
     @classmethod

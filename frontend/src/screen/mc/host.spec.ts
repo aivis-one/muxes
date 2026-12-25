@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Heard } from '../evening'
-import { GAP_S, Host, secondsOf, sectionAt, type Memory, type Moment } from './host'
+import { Host, secondsOf, sectionAt, type Memory, type Moment } from './host'
+import { USUAL } from './lines'
 import { recall, keep } from './memory'
 import { PHRASES as phrases, readPhrases } from './standin'
 
@@ -31,9 +32,12 @@ const track = (play: string, more: Partial<Heard> = {}): Heard => ({
 class Show {
   now = 1000
   said: Said[] = []
-  memory: Memory = { used: [], announced: '' }
+  memory: Memory = { used: [], done: [], announced: '' }
   shown = false
-  moment: Moment = { heard: null, quiet: false, midnight: null, winter: true, half: 0, at: 0 }
+  moment: Moment = {
+    ...{ heard: null, coming: [], quiet: false, midnight: null },
+    ...{ winter: true, half: 0, at: 0 },
+  }
   host: Host
   constructor(
     private readonly random = dice(),
@@ -46,6 +50,7 @@ class Show {
     return (this.host = new Host({
       ...{ phrases: text, memory: this.memory, random: this.random },
       keep: (memory) => (this.memory = structuredClone(memory)),
+      drop: () => {},
     }))
   }
   play(seconds: number, heard: Heard | null, more: Partial<Moment> = {}): this {
@@ -84,7 +89,7 @@ describe('the evening of the fly', () => {
       news.forEach(({ at }, i) => expect(at - 1000 - i * 100).toBeLessThan(15.5))
       const gaps = said.slice(1).map(({ at }, i) => at - (said[i] as Said).at)
       expect(Math.min(...gaps)).toBeGreaterThanOrEqual(15)
-      expect(Math.max(...gaps)).toBeLessThan(GAP_S[1] + 1)
+      expect(Math.max(...gaps)).toBeLessThan(USUAL.gap[1] + 1)
       expect(jokes.length).toBeGreaterThanOrEqual(30)
       expect(jokes.length).toBeLessThanOrEqual(40)
       expect(new Set(said.map(({ line }) => line)).size).toBe(said.length) // nothing twice
@@ -164,7 +169,7 @@ describe('the evening of the fly', () => {
     show.play(200, track('b', { second: 20 })) // taken up from its middle
     const after = show.said.slice(before.length)
     expect(after[0]?.line).not.toContain('{track}')
-    expect((after[0] as Said).at - 1220).toBeGreaterThanOrEqual(GAP_S[0])
+    expect((after[0] as Said).at - 1220).toBeGreaterThanOrEqual(USUAL.gap[0])
     expect(after.filter(({ line }) => before.includes(line))).toEqual([])
     // on a laptop that knows nothing the track is no news either
     const other = new Show()
@@ -238,12 +243,12 @@ describe('the memory of the tab', () => {
   })
 
   it('has what was kept, and nothing of what is spoilt', () => {
-    expect(recall()).toEqual({ used: [], announced: '' })
-    keep({ used: ['раз', 'два'], announced: 'p' })
-    expect(recall()).toEqual({ used: ['раз', 'два'], announced: 'p' })
+    expect(recall()).toEqual({ used: [], done: [], announced: '' })
+    keep({ used: ['раз', 'два'], done: ['x'], announced: 'p' })
+    expect(recall()).toEqual({ used: ['раз', 'два'], done: ['x'], announced: 'p' })
     for (const bad of ['{', 'null', '7', '{"used": 5, "announced": {}}', '{"used": [1, null]}']) {
       sessionStorage.setItem('muxes.said', bad)
-      expect(recall()).toEqual({ used: [], announced: '' })
+      expect(recall()).toEqual({ used: [], done: [], announced: '' })
     }
   })
 
@@ -253,8 +258,8 @@ describe('the memory of the tab', () => {
     }
     vi.stubGlobal('sessionStorage', { getItem: closed, setItem: closed })
     const said: string[] = []
-    const host = new Host({ phrases, memory: recall(), keep, random: dice() })
-    const moment = { quiet: false, midnight: null, winter: true, half: 0, at: 0 }
+    const host = new Host({ phrases, memory: recall(), keep, drop: () => {}, random: dice() })
+    const moment = { coming: [], quiet: false, midnight: null, winter: true, half: 0, at: 0 }
     for (let t = 0; t < 600; t++) {
       const line = host.look(t, { ...moment, heard: track('a', { second: t }) })
       if (line) said.push(line.text)
@@ -262,7 +267,7 @@ describe('the memory of the tab', () => {
     expect(said.length).toBeGreaterThan(12)
     expect(new Set(said).size).toBe(said.length)
     vi.stubGlobal('sessionStorage', undefined)
-    expect(recall()).toEqual({ used: [], announced: '' })
-    expect(() => keep({ used: [], announced: '' })).not.toThrow()
+    expect(recall()).toEqual({ used: [], done: [], announced: '' })
+    expect(() => keep({ used: [], done: [], announced: '' })).not.toThrow()
   })
 })

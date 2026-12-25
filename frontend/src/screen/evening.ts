@@ -133,6 +133,13 @@ export class Evening {
     return { play, said, second: sounding.position - sounding.from, next }
   }
 
+  // The plays that are still to sound, as far as they are known: the one the music goes over
+  // to is among them.
+  get coming(): string[] {
+    const { incoming } = this.player
+    return [...(incoming ? [incoming.entry] : []), ...this.ahead()].map(({ play }) => play)
+  }
+
   receive(raw: unknown): void {
     const read = readSnapshot(raw)
     if (read === null) {

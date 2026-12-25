@@ -14,11 +14,11 @@ installs it from `primer.yaml`.
   CI only.
 - `primer.lock` and `comms-profile/` -- the service beside the product, `comms`:
   its exact version, and what it must know of the product. It signs people in
-  through Telegram, brings what guests send the bot and sends what the bot answers; the
-  product itself goes nowhere outside.
+  through Telegram, brings what guests send the bot and sends what the bot answers, and
+  asks a language model for lines of the fly; the product itself goes nowhere outside.
 - `docker-compose.yml` -- `app`, `worker`, `grid`, `frontend`, `postgres`, `redis`. `worker`
   is the image of `app` with another command: it measures the tracks, removes the
-  old music, keeps the starter set and speaks with the guests. `grid`, an image of its own with a model in it,
+  old music, keeps the starter set, speaks with the guests and has lines written for the fly. `grid`, an image of its own with a model in it,
   measures the beat of the tracks. Redis keeps nothing on disk, for a restart may empty it: the limits of
   requests and the attempts to sign in.
 - `docker-compose.storage.yml` -- the stack `muxes-storage`, the tracks of the
@@ -34,7 +34,7 @@ installs it from `primer.yaml`.
   rules of access, `app/parties/` the parties, `app/music/` their music,
   `app/queue/` what of it sounds and what is next, `app/screens/` the way of a screen
   to all that, `app/remote/` the remote its owner leads the evening with, `app/guests/` the
-  guests and what they offer,
+  guests and what they offer, `app/mc/` what a model writes for the fly,
   `app/starter/` the starter set,
   `app/worker/` the process `worker`, `app/grid/` the process `grid`; `model/` is the
   model it listens by.
@@ -54,7 +54,8 @@ installs it from `primer.yaml`.
   `/skin.css` and `/texts.json`. With no skin the page keeps its neutral look; with
   no texts it says one sentence and waits for them. CI checks the core with the product's brand,
   `aivis-one/muxes-brand`, at its pinned tag. A third package, `starter`, is the music
-  for those who have none: `worker` alone sees it (below).
+  for those who have none: `worker` alone sees it (below). `worker` has `texts` too, for
+  the book of the role.
 - `probes/` -- checks of the built images and of the way of a track through both
   proxies (they need a docker daemon, and the machine for the config of its
   nginx), of the compose files, `primer.yaml` and the names in the tree.
@@ -72,7 +73,7 @@ holds it.
 
 CI (`.github/workflows/ci.yml`) runs eight jobs: backend (in two halves), frontend, screen (in
 parts side by side), image, show (a party that plays, on a server, in two parts), guests (a
-guest, with `comms` itself), grid (the beat, by the model) and check. The button
+guest, and a line of a model, with `comms` itself), grid (the beat, by the model) and check. The button
 **starter** (`starter.yml`) checks a starter set and changes nothing.
 
 ## How a person signs in
@@ -308,6 +309,36 @@ The bot does not answer each message (`say.py`): the same is said once in a minu
 minute at the most, and to a sticker, or to a word of Telegram's own that comes in the same form,
 once in an hour.
 
+## What the fly says
+
+She announces each track and jokes between them, in a bubble on the screen of the party. **The
+screen decides when** (`frontend/src/screen/mc/host.ts`), and it always has the ready phrases of
+the brand, so nobody ever waits for a word of hers.
+
+With the option `llm` a language model writes for her too. `worker` asks beforehand
+(`backend/app/mc/host.py`): a line for the track that comes next, and one to be said over the
+track that sounds (`plan.py`). The question goes through `comms`, which alone knows the model and
+its keys; it is the book of the role from the brand, `texts/mc/ru.md`, and a few facts, the name of
+the track among them as data. The answer is judged by code (`answer.py`): its length, its language,
+coarse words, addresses, markup, a line said again, alcohol on the gentle edge. What is no good, or
+does not come in thirty seconds, is thrown away, and a phrase is said. A track a guest has sent is
+announced by a phrase alone: no name of a person goes out.
+
+**Nobody listens -- nobody is asked**: the word of the screen that has the stage, every five
+seconds, must tell of a place in the track that has grown.
+
+The owner chooses on the remote how far her jokes go (`mild`, `usual`, `harsh`) and how often she
+speaks; both are good for the phrases as well. The numbers -- the shares of the bold, the paces, the
+prices, the limits of a party -- are in `backend/app/mc/settings.json`.
+
+**A line is paid for when the screen has shown it**, once: a row of `interactives`, which outlives
+the party and has none of its words. The place of a line is taken when it is asked for and given
+back when it will not be shown, so there are never more than the limit (`lines.py`). After it, and
+with no model, there are the phrases.
+
+What became of the answers is in `details.lines` of `/health`, by days a week back: `good`, and why
+the others were thrown away. Many that are `long` or `late` speak of the model.
+
 ## The texts
 
 **Every word a person reads is in `muxes-brand`, and none is here.** To change one is a commit
@@ -341,7 +372,7 @@ The probes in Chrome take the words from `MUXES_BRAND`, the directory of the bra
 ## How the evening is led
 
 The page of a party that goes on, or is to come, has a remote: what sounds and what is
-next, "Skip", "Shuffle", the look and the light of the screen, and the rehearsal of
+next, "Skip", "Shuffle", the look and the light of the screen, how the fly speaks, and the rehearsal of
 midnight (`backend/app/remote/`, `frontend/src/PartyRemote.vue`). It is for the owner
 alone. The remote asks every three seconds while somebody looks at it.
 

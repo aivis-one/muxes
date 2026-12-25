@@ -50,9 +50,6 @@ export interface Midnight {
   year: number // the one that comes
 }
 
-// The words of the fly are the screen's own (mc/phrases.txt). Those that the server writes, when
-// it does (MX-17), will be one more field of an entry, and go before the screen's.
-
 export interface Snapshot {
   version: number // grows; one that is not above the last is dropped
   state: PartyState
@@ -76,6 +73,7 @@ export type ScreenEvent =
   | { type: 'position'; play: string; second: number } // every few seconds
   | { type: 'finished'; play: string } // it is over, and silence follows
   | { type: 'failed'; play: string; why: Why }
+  | { type: 'shown' | 'unshown'; line: string } // a line of the server's: it was said, or will not be
 
 export interface Source {
   // From now on snapshots and the commands come here; the answer ends that.
@@ -92,6 +90,7 @@ export interface Listener {
   snapshot(raw: unknown): void
   skip(play: string): void // leave this playing; of another one -- nothing
   rehearse(id: string): void // the scene of midnight, now; the same `id` again -- nothing
+  lines(raw: unknown): void // what the server has for the fly to say (./mc/lines.ts)
 }
 
 export const AHEAD = 3

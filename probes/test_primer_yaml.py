@@ -47,7 +47,10 @@ def test_the_sign_in_and_the_guests_are_always_on_and_comms_is_beside() -> None:
     assert _entry(primer, "options") == needed
     assert _entry(primer, "options_required") == needed
     point = {"stack": "muxes-storage", "endpoint": "files"}
-    assert _entry(primer, "provides") == {"INBOUND_STORAGE_ADDRESS": point}
+    assert _entry(primer, "provides") == {
+        "INBOUND_STORAGE_ADDRESS": point,
+        "PRODUCT_STORAGE_ADDRESS": point,
+    }
     assert _entry(primer, "editions", "core") == {"services": ["comms"]}
     comms = _entry(primer, "dependencies", "comms")
     assert isinstance(comms, dict)

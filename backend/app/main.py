@@ -42,6 +42,7 @@ from app.core.state import Core, install
 from app.core.storage import Storage
 from app.editions import EDITIONS
 from app.guests.router import router as guests_router
+from app.mc import lines
 from app.music.arriving import Arriving
 from app.music.models import GridWords, Starter
 from app.music.router import router as music_router
@@ -69,14 +70,15 @@ logger = logging.getLogger(__name__)
 
 class Measured:
     """The revision of the database, for the check ``db``, and with it what ``worker``
-    says of the starter set and ``grid`` of itself: ``warnings`` are built from memory,
-    after the checks. A
+    says of the starter set and ``grid`` of itself, and what became of the answers of
+    the model: ``warnings`` and ``details`` are built from memory, after the checks. A
     failure to read the second is no failure of the database: the words stay as they
     were."""
 
     def __init__(self, core: Core) -> None:
         self._core = core
         self._said: list[str] = []
+        self.lines: dict[str, int] = {}
 
     async def revision(self) -> str:
         found = await read_revision(self._core.engine)
@@ -87,6 +89,7 @@ class Measured:
                     *grid,
                     *(await session.scalar(select(Starter.said)) or []),
                 ]
+                self.lines = await lines.outcomes(session)
         except (SQLAlchemyError, OSError, TimeoutError):
             logger.exception("what is said by the processes beside is not read")
         return found
@@ -164,11 +167,14 @@ def create_app(settings: Settings | None = None) -> ASGIApp:
         limits=Limits(max_upload_mb=MAX_UPLOAD_MB),
         # comms puts the tracks of guests into the storage. The product does not start
         # without what it takes of comms.
-        seams=Seams(provides=["INBOUND_STORAGE_ADDRESS"], requires_satisfied=True),
+        seams=Seams(
+            provides=["INBOUND_STORAGE_ADDRESS", "PRODUCT_STORAGE_ADDRESS"],
+            requires_satisfied=True,
+        ),
         db=measured.revision,
         head_checks={"schema": at_head(head)},
         checks={REDIS: partial(ping, redis)},
-        details=lambda: {"script_head": head},
+        details=lambda: {"script_head": head, "lines": dict(measured.lines)},
         warnings=measured.said,
     )
     return report.install(app)

@@ -64,6 +64,9 @@ def test_probe_DM_26_health_matches_schema_11(
 
     Changed by MX-1: the service is ``muxes``, the stack takes no service and
     provides nothing, and ``redis`` is its third check.
+
+    Changed by MX-17: ``details`` have the count of the answers of the model, and the
+    storage is provided by a second name.
     """
     client: TestClient = request.getfixturevalue(state)
     response = client.get("/health")
@@ -71,7 +74,7 @@ def test_probe_DM_26_health_matches_schema_11(
     body = response.json()
     assert set(body) - {DETAILS} == FIELDS_11
     assert isinstance(body[DETAILS], dict)
-    assert body[DETAILS] == {"script_head": script_head()}
+    assert body[DETAILS] == {"script_head": script_head(), "lines": {}}
     Health.model_validate(body)
 
     status, checks, at_head = EXPECTED[state]
@@ -84,7 +87,7 @@ def test_probe_DM_26_health_matches_schema_11(
     assert type(body["uptime_s"]) is int
     assert body["uptime_s"] >= 0
     assert body["seams"] == {
-        "provides": ["INBOUND_STORAGE_ADDRESS"],
+        "provides": ["INBOUND_STORAGE_ADDRESS", "PRODUCT_STORAGE_ADDRESS"],
         "requires_satisfied": True,
     }
     assert body["limits"] == {"max_upload_mb": MAX_UPLOAD_MB}

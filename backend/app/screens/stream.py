@@ -15,6 +15,8 @@
 - ``rehearse`` -- ``{id, at}``: the scene of midnight, once for an ``id``, to the screen
   that has the stage and to no other (``app/remote/rehearsal.py``). ``at`` is when it
   was pressed, by the clock of ``now``: a line that stood may bring it late;
+- ``lines`` -- what a model has written for the fly, and how she speaks now
+  (``app/mc/lines.py``): to the screen that has the stage, whole, at every change;
 - ``end`` -- ``{why}``, the last one: ``End``. The screen does not come back by itself.
 
 A name the page does not know it passes by: there is room for more commands. A comment,
@@ -57,7 +59,7 @@ from starlette.responses import StreamingResponse
 from starlette.types import Receive, Scope, Send
 
 from app.core.state import Core
-from app.mc import titles
+from app.mc import lines, titles
 from app.music import places
 from app.music.models import Gridded, StarterFile, Track
 from app.parties.looks import LOOKS
@@ -283,6 +285,7 @@ async def tell(
     none, and it only looks."""
     crowd = core.crowd
     shown: Mark | None = None
+    written: dict[str, object] | None = None
     sent = said = -float("inf")
     # The screens that came back together after a restart do not ask together for ever.
     pause = random.random() * POLL_S  # noqa: S311
@@ -296,6 +299,10 @@ async def tell(
             files: Files = {}
             if mark != shown or crowd.clock() - sent >= FRESH_S:
                 view, files = await _read(core, listener.party)
+            fresh = written
+            if stage is not None:
+                async with core.sessions() as session:
+                    fresh = await lines.for_screen(session, listener.party)
         except (SQLAlchemyError, OSError):
             logger.warning(
                 "the database does not answer a screen",
@@ -311,6 +318,9 @@ async def tell(
         elif now - said >= ALIVE_S:
             said = now
             yield ": alive\n\n"
+        if fresh is not None and fresh != written:
+            written, said = fresh, now
+            yield _event("lines", fresh)
         # The mark has just said that the stage is its own. The page may have come again
         # meanwhile: then the press is for its new stream.
         if stage is not None and crowd.has(listener):

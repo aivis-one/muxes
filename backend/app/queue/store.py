@@ -47,6 +47,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from sqlalchemy import (
+    case,
     delete,
     exists,
     false,
@@ -301,14 +302,17 @@ async def leave(held: Held, tracks: Collection[uuid.UUID]) -> None:
 async def reach(held: Held, play: uuid.UUID, second: float) -> None:
     """The screen is at ``second`` of what sounds. It only goes forward -- a word that
     was long on its way takes nobody back -- and not past the end. A playing that is
-    over is nothing."""
+    over is nothing. A place that is the same tells that the music stands: nobody
+    listens (``app/mc/plan.py``)."""
     if is_closed(held.party, held.now):
         return
     far = func.greatest(PlayingRow.second, func.least(second, PlayingRow.sound_to))
     await held.session.execute(
         update(PlayingRow)
         .where(PlayingRow.party_id == held.party.id, PlayingRow.play == play)
-        .values(second=far)
+        .values(
+            second=far, heard_at=case((far > PlayingRow.second, held.now), else_=None)
+        )
         .execution_options(synchronize_session=False)
     )
 

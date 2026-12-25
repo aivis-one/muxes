@@ -24,8 +24,8 @@ env:
   # PACKAGES_OWNER, cloned over https by its tag, its checkout checked against
   # the commit pinned beside the tag (ci/clone_packages.py).
   PACKAGES_OWNER: aivis-one
-  BRAND_TAG: v0.3.0
-  BRAND_COMMIT: 4f6db614ee4a403f6a990056f11bc519b1ddb22d
+  BRAND_TAG: v0.5.0
+  BRAND_COMMIT: 593d875d8005af9df3407e1a71b3e13eb5edf3ae
 
 jobs:
   backend:
@@ -185,7 +185,7 @@ jobs:
           .venv/bin/pip install --no-deps -e .
           echo "PRIDEM_PYTHON=$RUNNER_TEMP/pridem/.venv/bin/python" >> "$GITHUB_ENV"
       - name: Probes of the built images and of the way of a track
-        run: .venv/bin/python -m pytest probes -v --ignore probes/test_screen.py --ignore probes/test_remote.py --ignore probes/test_mc.py --ignore probes/test_words.py --ignore probes/test_grid.py --ignore probes/test_guests.py -p no:cacheprovider
+        run: .venv/bin/python -m pytest probes -v --ignore probes/test_screen.py --ignore probes/test_remote.py --ignore probes/test_mc.py --ignore probes/test_words.py --ignore probes/test_grid.py --ignore probes/test_guests.py --ignore probes/test_lines.py -p no:cacheprovider
 
   show:
     # The same images as in `image`, beside it: together they are too long for one job.
@@ -231,14 +231,21 @@ jobs:
         run: .venv/bin/python -m pytest ${{ matrix.files }} -v -p no:cacheprovider
 
   guests:
-    # A guest of a party, with comms itself and a stand-in of Telegram behind it.
-    name: The guests, on a server
+    # A guest of a party, and the lines of a model on its screen, with comms itself and a
+    # stand-in of Telegram and of the model behind it.
+    name: The guests and the model, on a server
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: "22"
+      - name: What leads Chrome
+        run: npm ci --no-audit --no-fund
+        working-directory: frontend
       - name: Install from the lock
         run: |
           python -m venv .venv
@@ -262,8 +269,10 @@ jobs:
           git clone --depth 1 --branch "$tag" https://github.com/aivis-one/comms.git "$RUNNER_TEMP/comms"
           test "$(git -C "$RUNNER_TEMP/comms" rev-parse HEAD)" = "$commit"
           echo "MUXES_COMMS=$RUNNER_TEMP/comms" >> "$GITHUB_ENV"
-      - name: Probes of a guest, from "Start" to a track of the party
-        run: .venv/bin/python -m pytest probes/test_guests.py -v -p no:cacheprovider
+      - name: The Chrome of the runner
+        run: google-chrome --version
+      - name: Probes of a guest, from "Start" to a track of the party, and of a line of the model
+        run: .venv/bin/python -m pytest probes/test_guests.py probes/test_lines.py -v -p no:cacheprovider
 
   grid:
     # The beat of the tracks, measured by the image with the model, beside a server that

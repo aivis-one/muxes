@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { lengthOf } from './music'
+import PartyFly from './PartyFly.vue'
 import {
   LIGHTS,
   LOOKS,
@@ -293,6 +294,14 @@ onBeforeUnmount(() => {
         </button>
         <p class="hint">{{ texts.remote_light_hint }}</p>
       </fieldset>
+
+      <PartyFly
+        :texts="texts"
+        :fly="remote.mc"
+        :busy="busy === 'mc'"
+        @edge="(edge) => command('mc', { name: 'mc', edge })"
+        @pace="(pace) => command('mc', { name: 'mc', pace })"
+      />
 
       <div class="rehearsal" data-test="rehearsal">
         <div v-if="asking && rehearsal.can" role="group" data-test="rehearse-asking">

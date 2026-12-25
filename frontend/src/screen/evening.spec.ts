@@ -94,7 +94,11 @@ beforeEach(() => {
 })
 
 const said = (): string[] =>
-  sent.map((event) => `${event.type} ${event.play}${'why' in event ? ` ${event.why}` : ''}`)
+  sent.map((event) =>
+    'play' in event
+      ? `${event.type} ${event.play}${'why' in event ? ` ${event.why}` : ''}`
+      : event.type,
+  )
 
 describe('the evening', () => {
   it('begins from the start of the sound, before the hours of the party too', async () => {

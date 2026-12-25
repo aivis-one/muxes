@@ -4,19 +4,29 @@
 // The words are chosen by the screen, for it alone knows what it has said, and it has all of
 // them with no network. It speaks of what is heard and of what is next at that very moment; a
 // bubble with a name that is not so any more goes away at once.
+//
+// Some lines a language model has written, and the server has sent them beforehand
+// (./lines.ts). When one is here for the moment, it is said, and else a phrase is: she waits
+// for nothing. One that is of no use any more -- its track is gone, midnight has come, the owner
+// has chosen another edge -- is dropped, and the server is told.
+//
+// How many of her lines are bold is counted over both. The tones are drawn from a bag, and a
+// line of the server takes its own out of it: what the model has not said, the phrases make
+// good.
 
 import type { Heard } from '../evening'
+import { USUAL, type Lines, type Manner, type Written } from './lines'
 import { choose, type Chosen, type Phrases, type Section } from './phrases'
 
 export const APART_S = 15 // from one line to the next, and longer than any bubble stays
-export const GAP_S = [35, 45] as const
 export const LATE_S = 30 // a track announced later than that is no news
 const NEAR_MS = 20 * 60_000
 const AFTER_MS = 6 * 3_600_000
-const TONES = [false, false, true] // one in three is bold
+const DONE_MOST = 100
 
 export interface Moment {
   heard: Heard | null // null -- the music is silent
+  coming: string[] // the plays that are still to sound
   quiet: boolean // somebody else has the word: the scene of midnight
   midnight: number | null // its moment by the clock of `at`
   winter: boolean
@@ -27,10 +37,12 @@ export interface Moment {
 export interface Line {
   text: string
   seconds: number
+  id: string | null // of a line of the server
 }
 
 export interface Memory {
-  used: string[] // the lines that were said, the last one at the end
+  used: string[] // the phrases that were said, the last one at the end
+  done: string[] // the lines of the server that were said or dropped, by their `id`
   announced: string // the last `play` that was
 }
 
@@ -38,6 +50,7 @@ export interface HostNeeds {
   phrases: Phrases
   memory: Memory
   keep(memory: Memory): void
+  drop(id: string): void // a line of the server will not be said
   random(): number
 }
 
@@ -57,9 +70,20 @@ export class Host {
   private tones: boolean[] = []
   private shown: { until: number; track: string | null; next: string | null } | null = null
   private readonly memory: Memory
+  private manner: Manner = USUAL
+  private written: Written[] = []
 
   constructor(private readonly needs: HostNeeds) {
-    this.memory = { ...needs.memory, used: [...needs.memory.used] }
+    const { used, done, announced } = needs.memory
+    this.memory = { used: [...used], done: [...done], announced }
+  }
+
+  receive({ lines, ...manner }: Lines): void {
+    const { edge, gap } = this.manner
+    if (manner.edge !== edge) this.tones = []
+    this.manner = manner
+    if (manner.gap.join() !== gap.join()) this.gap = this.chance()
+    this.written = lines.filter(({ id }) => !this.memory.done.includes(id))
   }
 
   // Called many times a second; `now` -- seconds of a clock that never goes back. A line to
@@ -74,13 +98,17 @@ export class Host {
       this.shown = null
       return null
     }
+    this.sift(moment)
     if (!heard || quiet || now - this.last < APART_S) return undefined
     const isNews = heard.play !== this.memory.announced && heard.second <= LATE_S
     if (!isNews && now - this.last < this.gap) return undefined
-    const chosen = this.choose(isNews ? 'track' : sectionAt(moment.midnight, moment.at), moment)
+    const section = isNews ? 'track' : sectionAt(moment.midnight, moment.at)
+    const line = this.written.find((each) => each.section === section && each.play === heard.play)
+    const chosen = line ? null : this.choose(section, moment)
     this.last = now
     this.gap = this.chance()
     if (isNews) this.memory.announced = heard.play
+    if (line) return this.take(line, now)
     if (chosen)
       this.memory.used = [...this.memory.used.filter((l) => l !== chosen.line), chosen.line]
     this.needs.keep(this.memory)
@@ -91,7 +119,42 @@ export class Host {
       track: chosen.names.track ? heard.play : null,
       next: chosen.names.next ? (heard.next?.play ?? null) : null,
     }
-    return { text: chosen.text, seconds }
+    return { text: chosen.text, seconds, id: null }
+  }
+
+  private take(line: Written, now: number): Line {
+    this.finish(line)
+    if (!this.bag().includes(line.bold)) this.fill()
+    const at = this.tones.indexOf(line.bold)
+    if (at >= 0) this.tones.splice(at, 1)
+    const seconds = secondsOf(line.text)
+    this.shown = { until: now + seconds, track: line.play, next: null }
+    return { text: line.text, seconds, id: line.id }
+  }
+
+  // No word is said of it twice, by this page or by the next one.
+  private finish(line: Written): void {
+    this.written = this.written.filter((each) => each !== line)
+    this.memory.done = [...this.memory.done, line.id].slice(-DONE_MOST)
+    this.needs.keep(this.memory)
+  }
+
+  // What will not be said is given back. In silence nothing is judged: it may be a moment
+  // between two tracks, or midnight.
+  private sift({ heard, quiet, coming, midnight, at }: Moment): void {
+    if (!heard || quiet) return
+    const now = sectionAt(midnight, at)
+    const isOf = ({ play, section, edge }: Written): boolean => {
+      if (edge !== this.manner.edge) return false
+      if (section !== 'track') return play === heard.play && section === now
+      if (play !== heard.play) return coming.includes(play)
+      return play !== this.memory.announced && heard.second <= LATE_S
+    }
+    for (const line of this.written) {
+      if (isOf(line)) continue
+      this.finish(line)
+      this.needs.drop(line.id)
+    }
   }
 
   private isOver(now: number, { heard, quiet }: Moment): boolean {
@@ -105,16 +168,28 @@ export class Host {
   }
 
   private chance(): number {
-    const [least, most] = GAP_S
+    const [least, most] = this.manner.gap
     return least + this.needs.random() * (most - least)
+  }
+
+  // The tones that are left of the share the owner has chosen.
+  private bag(): boolean[] {
+    if (this.tones.length === 0) this.fill()
+    return this.tones
+  }
+
+  private fill(): void {
+    const { bold, of } = this.manner
+    this.tones.push(...Array.from({ length: of }, (_, i) => i < bold))
   }
 
   private choose(section: Section, { heard, winter, half }: Moment): Chosen | null {
     if (!heard) return null
-    if (this.tones.length === 0) this.tones = [...TONES]
-    const [bold = false] = this.tones.splice(Math.floor(this.needs.random() * this.tones.length), 1)
+    const { bold: share, sober } = this.manner
+    const tones = this.bag()
+    const [bold = false] = tones.splice(Math.floor(this.needs.random() * tones.length), 1)
     const names = { track: heard.said, next: heard.next?.said ?? null }
-    const wish = { section, bold, winter, half }
+    const wish = { section, bold, mild: share === 0, sober, winter, half }
     return choose(this.needs.phrases, names, this.memory.used, wish, this.needs.random)
   }
 }

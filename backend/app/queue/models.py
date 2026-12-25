@@ -1,8 +1,9 @@
 """The queue of a party as it is kept (``app/queue/order.py`` says what it is)."""
 
 import uuid
+from datetime import datetime
 
-from sqlalchemy import CheckConstraint, ForeignKey, UniqueConstraint
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -41,7 +42,8 @@ class TurnRow(Base):
 class PlayingRow(Base):
     """What sounds at a party. The track may be removed meanwhile, so what the screen
     is told of it is copied, and no key leads to it. ``second`` -- the last place in it
-    the screen has told of."""
+    the screen has told of; ``heard_at`` -- when it did, while the place grows: none,
+    and the music stands, or nothing is told yet."""
 
     __tablename__ = "playing"
     __table_args__ = (CheckConstraint("sound_to > sound_from", name="playing_sound"),)
@@ -58,3 +60,4 @@ class PlayingRow(Base):
     loudness: Mapped[float]
     skip: Mapped[bool]
     second: Mapped[float] = mapped_column(server_default="0")
+    heard_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

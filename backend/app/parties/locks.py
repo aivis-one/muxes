@@ -52,6 +52,10 @@ under the person's and the party's, for the room is theirs; the owner, who chang
 code -- under the party's; ``worker``, when the party is closed -- under the party's,
 and when a guest has nothing left -- under the guest's.
 
+WHO WRITES WHAT THE FLY SAYS (``app/mc``), under the party's own: ``worker``, which asks
+a model for a line and writes its answer; the screen, which has shown it or will not;
+the owner, who changes how she speaks.
+
 WHO WRITES ITS SCREEN (``app/screens``), always under the party's own: the owner, who
 gives passes and takes them back; the screen, which takes the stage and tells how far
 it is in a track; the remote, which gives it a look and a light (``wear`` of

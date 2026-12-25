@@ -17,10 +17,11 @@ export interface PackageTexts extends Checked {
 export interface PackagePhrases {
   untitled: string
   all: {
-    section: 'track' | 'between' | 'near' | 'after'
+    section: 'track' | 'order' | 'between' | 'near' | 'after'
     line: string
     bold: boolean
     winter: boolean
+    drink: boolean
     spare: boolean
   }[]
 }

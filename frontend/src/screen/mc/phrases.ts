@@ -12,10 +12,11 @@ export interface Names {
 }
 
 export interface Phrase {
-  section: Section
+  section: Section | 'order' // of a track a guest has sent: nobody asks for them yet (MX-16)
   line: string
   bold: boolean
   winter: boolean
+  drink: boolean
   spare: boolean
 }
 
@@ -35,6 +36,8 @@ const FIELD = /\{(\w*)\}/g
 export interface Wish {
   section: Section
   bold: boolean
+  mild: boolean // none that is bold, though there be no other
+  sober: boolean // nor one about alcohol
   winter: boolean
   // Two laptops of one party know nothing of each other: each begins with its own half.
   half: number
@@ -46,7 +49,7 @@ export function choose(
   { all, untitled }: Phrases,
   names: Names,
   used: string[],
-  { section, bold, winter, half }: Wish,
+  { section, bold, mild, sober, winter, half }: Wish,
   random: () => number,
 ): Chosen | null {
   const known: Names = { track: names.track || untitled, next: names.next }
@@ -58,6 +61,8 @@ export function choose(
   }
   const fits = (phrase: Phrase): boolean =>
     (winter || !phrase.winter) &&
+    !(mild && phrase.bold) &&
+    !(sober && phrase.drink) &&
     (known.track !== '' || !phrase.line.includes('{track}')) &&
     (!!known.next || !phrase.line.includes('{next}'))
   const of = (name: Section): Phrase[] => all.filter((each) => each.section === name && fits(each))

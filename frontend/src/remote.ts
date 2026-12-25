@@ -22,6 +22,15 @@ export interface Sounding extends Turn {
 export type ScreenState = 'none' | 'open' | 'on'
 export type Stage = 'waiting' | 'on' | 'lost' | 'over'
 
+// How the fly that leads the party speaks (backend/app/mc/settings.json).
+export interface Fly {
+  edge: string
+  pace: string
+  model: boolean // a language model writes for her too
+  shown: number // its lines that were on the screen,
+  most: number // of so many there may be
+}
+
 export interface Remote {
   screen: ScreenState
   playing: Sounding | null
@@ -33,6 +42,7 @@ export interface Remote {
   light: string
   rehearsal: Stage | null
   midnight: boolean // the true one is near
+  mc: Fly
 }
 
 export type Word = 'done' | 'passed' | 'nothing_next' | 'nothing_to_mix' | 'no_screen' | 'midnight'
@@ -52,6 +62,18 @@ export const LIGHTS: readonly (readonly [string, keyof Texts])[] = [
   ['show', 'light_show'],
   ['colours', 'light_colours'],
   ['off', 'light_off'],
+]
+
+// The third is what the choice means.
+export const EDGES: readonly (readonly [string, keyof Texts, keyof Texts])[] = [
+  ['mild', 'mc_mild', 'mc_mild_hint'],
+  ['usual', 'mc_usual', 'mc_usual_hint'],
+  ['harsh', 'mc_harsh', 'mc_harsh_hint'],
+]
+export const PACES: readonly (readonly [string, keyof Texts])[] = [
+  ['rare', 'pace_rare'],
+  ['usual', 'pace_usual'],
+  ['often', 'pace_often'],
 ]
 
 const SCREENS: readonly unknown[] = ['none', 'open', 'on'] satisfies ScreenState[]
@@ -78,6 +100,12 @@ const isSounding = (raw: unknown): raw is Sounding =>
   isNumber((raw as Sounding).second) &&
   ((raw as Sounding).ago === null || isNumber((raw as Sounding).ago))
 
+const isFly = (raw: unknown): raw is Fly =>
+  isFields(raw) &&
+  [raw.edge, raw.pace].every(isText) &&
+  [raw.shown, raw.most].every(isNumber) &&
+  typeof raw.model === 'boolean'
+
 export function isRemote(raw: unknown): raw is Remote {
   return (
     isFields(raw) &&
@@ -88,7 +116,8 @@ export function isRemote(raw: unknown): raw is Remote {
     [raw.skipping, raw.scene, raw.midnight].every((each) => typeof each === 'boolean') &&
     isNumber(raw.mix) &&
     [raw.look, raw.light].every(isText) &&
-    (raw.rehearsal === null || STAGES.includes(raw.rehearsal))
+    (raw.rehearsal === null || STAGES.includes(raw.rehearsal)) &&
+    isFly(raw.mc)
   )
 }
 
@@ -136,11 +165,13 @@ export type Command =
   | { name: 'shuffle'; mix: number }
   | { name: 'look'; look: string }
   | { name: 'look'; light: string }
+  | { name: 'mc'; edge: string }
+  | { name: 'mc'; pace: string }
   | { name: 'rehearse'; id: string }
 
 export function tell(origin: string, party: string, command: Command): Promise<Said<Told>> {
   const { name, ...body } = command
-  const method = name === 'look' ? 'PUT' : 'POST'
+  const method = name === 'look' || name === 'mc' ? 'PUT' : 'POST'
   return call(origin, method, `${pathOf(party)}/${name}`, body, (raw) =>
     isFields(raw) && WORDS.includes(raw.word) && isRemote(raw.remote)
       ? { word: raw.word as Word, remote: raw.remote }
