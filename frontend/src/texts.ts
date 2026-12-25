@@ -113,6 +113,15 @@ export interface Texts {
   file_over: string
   file_wrong: string
   file_failed: string
+  screen_start: string
+  screen_now: string
+  screen_next: string
+  screen_full: string
+  screen_ended: string
+  screen_nothing: string
+  screen_loading: string
+  screen_network: string
+  screen_no_picture: string
   city_kaliningrad: string
   city_moscow: string
   city_samara: string

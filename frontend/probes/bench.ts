@@ -1,0 +1,292 @@
+// The bench of the probes: the built screen in Chrome, a source of the probe's own, and a
+// storage on another origin whose answers the probe sets. The source lives here and in no
+// other place: the build has none.
+
+import { randomUUID } from 'node:crypto'
+import { readFileSync, readdirSync } from 'node:fs'
+import { createServer, type Server, type ServerResponse } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { chromium, type Browser, type Page } from 'playwright-core'
+import type { Entry, ScreenEvent, Snapshot } from '../src/screen/form'
+import ru from '../src/texts/ru.json'
+
+export const texts = ru
+export const CHROME = '/usr/bin/google-chrome'
+
+const PAGE = (
+  script: string,
+): string => `<!doctype html><meta charset="utf-8"><body><div id="here"></div>
+<script type="module">
+import { mountScreen } from '/assets/${script}'
+const bench = (window.bench = { events: [], to: null })
+bench.screen = mountScreen(document.getElementById('here'), {
+  listen: (to) => ((bench.to = to), () => (bench.to = null)),
+  send: (event) => bench.events.push({ ...event, at: performance.now() / 1000 }),
+}, ${JSON.stringify(ru).replaceAll('<', '\\u003c')})
+</script>`
+
+export interface Answer {
+  status?: number
+  type?: string
+  body?: Buffer
+  cut?: boolean // the connection falls in the middle
+  closed?: boolean // no word of whose page may read it
+}
+
+export interface Options {
+  dist?: string
+  webgl?: boolean // on, unless false
+  frames?: boolean // the probe draws the frames itself: window.draw(ms)
+  spectrum?: boolean // the probe says what is heard: window.heard
+  tap?: boolean // the output of the sound is kept: window.output
+  size?: { width: number; height: number }
+}
+
+export type Told = ScreenEvent & { at: number }
+
+declare global {
+  interface Window {
+    bench: {
+      events: Told[]
+      to: { snapshot(raw: unknown): void; skip(play: string): void }
+      screen: { unmount(): void }
+    }
+    draw(ms: number): void
+    heard: Uint8Array
+    output: { at: number; samples: Float32Array }[]
+    rate: number
+    addresses: Set<string>
+    locks: number
+  }
+}
+
+const listening = (server: Server): Promise<string> =>
+  new Promise((done) => {
+    server.listen(0, '127.0.0.1', () => {
+      done(`http://127.0.0.1:${(server.address() as AddressInfo).port}`)
+    })
+  })
+
+export class Bench {
+  readonly files = new Map<string, Answer>()
+  readonly asked: string[] = []
+  readonly console: string[] = []
+  down = false
+  private version = 0
+
+  private constructor(
+    readonly page: Page,
+    readonly storage: string,
+    private readonly browser: Browser,
+    private readonly servers: Server[],
+  ) {}
+
+  static async open(options: Options = {}): Promise<Bench> {
+    const { dist = 'dist', webgl = true, size = { width: 640, height: 360 } } = options
+    const script = readdirSync(`${dist}/assets`).filter((name) => /^screen-.*\.js$/.test(name))
+    if (script.length !== 1) throw new Error(`one screen in ${dist}, not ${script.length}`)
+    const pages = createServer((request, response) => {
+      if (request.url === '/') {
+        response.setHeader('Content-Type', 'text/html').end(PAGE(script[0] as string))
+      } else if (request.url === `/assets/${script[0]}`) {
+        response.setHeader('Content-Type', 'text/javascript')
+        response.end(readFileSync(`${dist}/assets/${script[0]}`))
+      } else response.writeHead(404).end()
+    })
+    const state: { bench: Bench | null } = { bench: null }
+    const storage = createServer((request, response) => {
+      state.bench?.answer((request.url ?? '').split('?')[0]?.slice(1) ?? '', response)
+    })
+    const servers = [pages, storage]
+    const at = await listening(pages)
+    const files = await listening(storage)
+    const browser = await chromium.launch({
+      executablePath: CHROME,
+      args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+    })
+    const page = await browser.newPage({ viewport: size })
+    const bench = new Bench(page, files, browser, servers)
+    state.bench = bench
+    page.on('console', (message) => bench.console.push(message.text()))
+    page.on('pageerror', (error) => bench.console.push(`uncaught: ${error.message}`))
+    await page.addInitScript(prepare, { ...options, webgl })
+    await page.goto(at)
+    await page.waitForFunction(() => window.bench?.to, null, { polling: 50, timeout: 60_000 })
+    return bench
+  }
+
+  private answer(name: string, response: ServerResponse): void {
+    this.asked.push(name)
+    const file = this.files.get(name)
+    if (this.down || !file) {
+      response.destroy()
+      return
+    }
+    const { status = 200, type = 'audio/wav', body = Buffer.alloc(0), cut, closed } = file
+    response.statusCode = status
+    if (!closed) response.setHeader('Access-Control-Allow-Origin', '*')
+    response.setHeader('Content-Type', type)
+    response.setHeader('Content-Length', body.length)
+    if (cut) response.write(body.subarray(0, body.length / 2), () => response.destroy())
+    else response.end(body)
+  }
+
+  // A track of the storage, and its place in a snapshot.
+  entry(name: string, answer: Answer, sound: Partial<Entry> = {}): Entry {
+    this.files.set(name, answer)
+    return {
+      play: randomUUID(),
+      track: randomUUID(),
+      title: `title of ${name}`,
+      artist: '',
+      from: 0,
+      to: 12,
+      loudness: -14,
+      link: `${this.storage}/${name}?signature=secret-of-${name}`,
+      ...sound,
+    }
+  }
+
+  async tell(next: Entry[], more: Partial<Snapshot> = {}): Promise<Snapshot> {
+    this.version = more.version ?? this.version + 1
+    const look = { flies: 'new-year', scene: 'winter', light: 'show' }
+    const snapshot: Snapshot = {
+      version: this.version,
+      state: 'live',
+      look,
+      playing: null,
+      next,
+      ...more,
+    }
+    await this.page.evaluate((raw) => window.bench.to.snapshot(raw), snapshot)
+    return snapshot
+  }
+
+  skip(play: string): Promise<void> {
+    return this.page.evaluate((id) => window.bench.to.skip(id), play)
+  }
+
+  start(): Promise<void> {
+    return this.page.click('.screen-start')
+  }
+
+  events(): Promise<Told[]> {
+    return this.page.evaluate(() => window.bench.events)
+  }
+
+  // the events but `position`, each as "type play why"
+  async story(): Promise<string[]> {
+    const told = (await this.events()).filter(({ type }) => type !== 'position')
+    return told.map((event) => line(event))
+  }
+
+  async until(event: ScreenEvent, seconds = 60): Promise<void> {
+    const wanted = line(event)
+    const end = Date.now() + seconds * 1000
+    while (!(await this.story()).includes(wanted)) {
+      if (Date.now() > end) throw new Error(`no "${wanted}" in ${(await this.story()).join(', ')}`)
+      await this.pause(50)
+    }
+  }
+
+  async held(count: number, seconds = 30): Promise<void> {
+    const same = (wanted: number): boolean => window.addresses.size === wanted
+    await this.page.waitForFunction(same, count, { polling: 50, timeout: seconds * 1000 })
+  }
+
+  pause(ms: number): Promise<void> {
+    return new Promise((done) => setTimeout(done, ms))
+  }
+
+  text(part: string): Promise<string | null> {
+    return this.page.textContent(`.screen-${part}`)
+  }
+
+  // what the screen itself wrote on the console: Chrome has lines of its own for a request
+  own(): string {
+    return this.console
+      .filter((text) => !/^(Failed to load resource|Access to fetch)/.test(text))
+      .join('\n')
+  }
+
+  async close(): Promise<void> {
+    await this.browser.close()
+    for (const server of this.servers) server.close()
+  }
+}
+
+const line = (event: ScreenEvent): string =>
+  [event.type, event.play, 'why' in event ? event.why : ''].join(' ').trim()
+
+// Runs in the page before anything of it.
+function prepare({ webgl, frames, spectrum, tap }: Options): void {
+  window.addresses = new Set()
+  const { createObjectURL, revokeObjectURL } = URL
+  URL.createObjectURL = (blob: Blob) => {
+    const address = createObjectURL.call(URL, blob)
+    if (blob.type !== 'text/javascript') window.addresses.add(address)
+    return address
+  }
+  URL.revokeObjectURL = (address: string) => {
+    window.addresses.delete(address)
+    revokeObjectURL.call(URL, address)
+  }
+  window.locks = 0
+  const request = navigator.wakeLock.request
+  navigator.wakeLock.request = function (type) {
+    window.locks++
+    return request.call(this, type)
+  }
+  if (!webgl) {
+    const { getContext } = HTMLCanvasElement.prototype
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string) {
+      return kind.startsWith('webgl') ? null : getContext.call(this, kind)
+    } as typeof getContext
+  }
+  if (frames) {
+    let waiting = new Map<number, FrameRequestCallback>()
+    let count = 0
+    window.requestAnimationFrame = (call) => (waiting.set(++count, call), count)
+    window.cancelAnimationFrame = (id) => void waiting.delete(id)
+    window.draw = (ms) => {
+      const calls = waiting
+      waiting = new Map()
+      for (const call of calls.values()) call(ms)
+    }
+  }
+  if (spectrum) {
+    window.heard = new Uint8Array(1024)
+    AnalyserNode.prototype.getByteFrequencyData = (bins) => bins.set(window.heard)
+  }
+  if (tap) {
+    window.output = []
+    const { connect } = AudioNode.prototype as { connect: (...args: unknown[]) => AudioNode }
+    const code = `registerProcessor('tap', class extends AudioWorkletProcessor {
+      kept = []; at = currentFrame
+      tell() {
+        this.port.postMessage({ at: this.at, samples: Float32Array.from(this.kept) })
+        this.kept = []; this.at = currentFrame
+      }
+      process([input]) {
+        // a busy machine passes this node by for some frames, though they are played
+        if (this.kept.length >= 4096 || this.at + this.kept.length !== currentFrame) this.tell()
+        this.kept.push(...(input[0] ?? new Float32Array(128)))
+        return true
+      }
+    })`
+    AudioNode.prototype.connect = function (this: AudioNode, ...args: unknown[]) {
+      const [to] = args
+      if (to instanceof AudioDestinationNode) {
+        const { context } = this
+        window.rate = context.sampleRate
+        const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }))
+        void context.audioWorklet.addModule(url).then(() => {
+          const kept = new AudioWorkletNode(context, 'tap', { numberOfOutputs: 0 })
+          kept.port.onmessage = ({ data }) => window.output.push(data)
+          connect.call(this, kept)
+        })
+      }
+      return connect.apply(this, args)
+    } as typeof AudioNode.prototype.connect
+  }
+}

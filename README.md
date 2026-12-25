@@ -39,6 +39,9 @@ installs it from `primer.yaml`.
   these files are the product's languages, declared in `primer.yaml` -- Russian
   alone for now. A `/config.json` that cannot be read is a sentence for the
   person on the page; the reason is on the browser's console.
+- `frontend/src/screen/` -- the screen of a party: the flies, the stage, the sound.
+  It is a piece of the build of its own, `assets/screen-*.js`, and nothing of the page
+  leads to it yet (below).
 - `packages` of `primer.yaml` -- the brand, `skin` and `texts`: the machine
   mounts them read-only, `frontend/nginx/package.js` checks and serves them as
   `/skin.css` and `/texts.json`. With no brand the page keeps its neutral look
@@ -59,8 +62,8 @@ the places (`primer_report/logs.py`).
 No state is kept at module level: `python -m tests.singletons` in `backend/`
 holds it.
 
-CI (`.github/workflows/ci.yml`) runs four jobs: backend, frontend, image and
-check.
+CI (`.github/workflows/ci.yml`) runs five jobs: backend, frontend, screen, image
+and check.
 
 ## How a person signs in
 
@@ -172,6 +175,28 @@ storage the application starts and stays ready: only what needs a track fails.
 A server needs three domains: `frontend`, `api` and `files`; the first two of one
 site (above).
 
+## The screen of a party
+
+`mountScreen(element, source, texts)` (`frontend/src/screen/screen.ts`) takes the whole
+window and plays the evening. What it is told and what it tells is one form, `form.ts`:
+snapshots and the command `skip` come in, events go out. The source of the server is not
+there yet, and the screen has no address: until then it is played by its probes alone.
+
+A track sounds a hundred seconds from its beginning and goes over into the next one in
+eight. The screen itself decides when. It keeps the next three tracks whole in the memory
+of the page, up to 50 MB each beside the one that sounds, and so goes on for some five
+minutes with no network. A track that cannot be played is passed by and told of once.
+
+The light rises three times a second at the most: this is for the safety of people. The
+probes count it by the picture (`frontend/probes/light.ts`), not by the code.
+
+The probes (`frontend/probes/`) need Chrome and the built files: `npm run build`, then
+`npm run test:screen`. CI looks at every look and at every light programme, not at each
+with each; `SCREEN_LIGHT=all npm run test:screen` does. `SCREEN_KEEP=<directory>` keeps
+the pictures and the sound.
+
+The licenses of what is not ours lie by the code and go out with it, as `/licenses.txt`.
+
 ## How a version is released
 
 The version is the tag `vX.Y.Z`, and the button alone makes it: GitHub ->
@@ -203,5 +228,7 @@ one moved is an alarm of **tag**. The releases listed as made by hand
   From aivis-one/DJMUXES@822ef83: server/library.py; the life of the worker
   (`backend/app/worker/pulse.py`): the thought of From aivis-one/comms@a481d80:
   app/core/liveness.py. Both written anew.
+- The show, `frontend/src/screen/show/`: From aivis-one/DJMUXES@822ef83, `show/`; whose
+  work it is made of is in `frontend/src/screen/CREDITS.txt`.
 - The files that begin with `From inzoddwetrust/primer-panel@a8e18fe` and a
   path, and the service `redis` of `docker-compose.yml`: from there, copied once.

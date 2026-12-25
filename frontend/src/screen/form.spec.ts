@@ -1,0 +1,59 @@
+import { describe, expect, it } from 'vitest'
+import { readSnapshot } from './form'
+
+const entry = {
+  play: 'p1',
+  track: 't1',
+  title: '',
+  artist: '',
+  from: 0.5,
+  to: 60,
+  loudness: -11,
+  link: 'https://files.example.com/music/a?sign',
+}
+const look = { flies: 'neon', scene: 'neon-club', light: 'off' }
+const whole = { version: 3, state: 'live', look, playing: { ...entry, second: 12 }, next: [entry] }
+
+describe('a snapshot', () => {
+  it('is read as it is, and a field the form does not have is passed by', () => {
+    const raw = { ...whole, wish: 1, next: [{ ...entry, bpm: 124 }] }
+    expect(readSnapshot(raw)).toEqual({ snapshot: whole, broken: [] })
+    const quiet = { ...whole, playing: null, next: [] }
+    expect(readSnapshot(quiet)?.snapshot).toEqual(quiet)
+  })
+
+  it.each([
+    null,
+    'text',
+    {},
+    { ...whole, version: '3' },
+    { ...whole, version: 1.5 },
+    { ...whole, state: 'paused' },
+    { ...whole, next: null },
+  ])('of another form is none: %j', (raw) => {
+    expect(readSnapshot(raw)).toBeNull()
+  })
+
+  it.each([
+    { to: 0.4 },
+    { to: 1.4 },
+    { to: NaN },
+    { from: -1 },
+    { from: null },
+    { loudness: null },
+    { link: undefined },
+    { title: 5 },
+    { track: null },
+  ])('names the entry that cannot be played, and keeps the others: %j', (wrong) => {
+    const bad = { ...entry, play: 'p2', ...wrong }
+    const read = readSnapshot({ ...whole, playing: bad, next: [bad, entry, null, entry] })
+    expect(read?.broken).toEqual(['p2', 'p2'])
+    expect(read?.snapshot.playing).toBeNull()
+    expect(read?.snapshot.next).toEqual([entry]) // three are looked at, and no more
+  })
+
+  it('without a look has names nobody knows', () => {
+    const read = readSnapshot({ ...whole, look: { flies: 7 } })
+    expect(read?.snapshot.look).toEqual({ flies: '', scene: '', light: '' })
+  })
+})

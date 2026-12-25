@@ -1,0 +1,29 @@
+What of the screen is other people's work, and whose. From aivis-one/DJMUXES@822ef83: CREDITS.md,
+the rows of the files that were taken.
+
+auto-dj-ai
+  show/audio/player.js is the two-deck auto-mix engine of auto-dj-ai by caffettino87, with changes
+  (CHANGED in the file). MIT License, Copyright (c) 2026 caffettino87;
+  show/audio/LICENSE.auto-dj-ai.txt.
+
+FLY67
+  The fly in show/fly/fly.js grew from the FlyModel of FLY67 by Ruben Gexhaw: the facet eyes, the
+  striped belly, the wing outline and veins, the chitin colours, reworked for a fly that stands
+  upright. MIT License, Copyright (c) 2026 Ruben Gexhaw; show/fly/LICENSE.fly67.txt.
+
+three.js
+  The package three 0.188.0, unchanged, by the three.js authors. MIT License; its own LICENSE.
+
+christmas-scene
+  The fir in show/skins/winter.js follows the tiered pine of christmas-scene by Chrysovalantis
+  Constantinou (scalloped, drooping frills, rows of bulbs under them, a star), rebuilt for this
+  stage. MIT License, Copyright (c) 2024-2026 Chrysovalantis Constantinou;
+  show/skins/LICENSE.christmas-scene.txt.
+
+NeuroMechFly v2 and FLY//BRAIN
+  show/fly/parts.js holds the wings and the joints of the front and hind legs of
+  public/fly/fly.glb (sha256 0abfbcaf542de39ce6f7b72afe74b2bcf7c61593d62f956877c2404402d5102d) from
+  https://github.com/xhoxe2/fly-brain, made from NeuroMechFly v2 (NeLy lab, EPFL). Changed in
+  DJMUXES: cut out, lightened, turned and scaled, the legs thickened and dressed by its code.
+  Apache License 2.0, Copyright 2023-2026 The NeuroMechFly v2 Authors; show/fly/parts.LICENSE.txt,
+  notice and changes in show/fly/parts.NOTICE.txt.

@@ -12,5 +12,13 @@
     "jsx": "preserve",
     "types": ["node"]
   },
-  "include": ["env.d.ts", "src/**/*.ts", "src/**/*.vue", "vite.config.ts", "vitest.config.ts"]
+  "include": [
+    "env.d.ts",
+    "src/**/*.ts",
+    "src/**/*.vue",
+    "probes/**/*.ts",
+    "vite.config.ts",
+    "vitest.config.ts",
+    "vitest.probes.config.ts"
+  ]
 }

@@ -1,0 +1,231 @@
+// The evening of one screen: which track is next, what the source is told. It has the last
+// snapshot, the store of the tracks and the player, and no picture and no words.
+//
+// The screen itself decides that a track is over and goes on to the next one; the server
+// learns the order from the events. So `playing` of a snapshot is read only until something
+// has sounded here: a page loaded again goes on from there.
+
+import {
+  readSnapshot,
+  type Entry,
+  type Look,
+  type PartyState,
+  type ScreenEvent,
+  type Why,
+} from './form'
+import { analysisFor } from './show/audio/logic.js'
+import { AutoDjPlayer, type PlayerTrack } from './show/audio/player.js'
+import { TrackStore } from './store'
+
+const POSITION_EVERY_MS = 5_000
+
+interface Track extends PlayerTrack {
+  entry: Entry
+}
+
+export type Trouble = 'ended' | 'nothing' | 'loading' | 'network'
+
+export interface View {
+  current: Entry | null
+  next: Entry | null
+  played: number // seconds of `length`, the time the track is given
+  length: number
+  trouble: Trouble | null
+}
+
+export interface EveningHooks {
+  send(event: ScreenEvent): void
+  look(look: Look): void
+  changed(): void
+  refused(): void // the browser wants a press again before it lets the page sound
+}
+
+export class Evening {
+  private version = -Infinity
+  private state: PartyState = 'upcoming'
+  private next: Entry[] = []
+  private resume: (Entry & { second: number }) | null = null // until something has sounded
+  private sounded = false
+  private started = false // «Начать шоу» is pressed
+  private starting = false
+  private closed = false
+  private positionAt = 0
+  private readonly done = new Set<string>() // plays that have sounded, or never will
+  private readonly told = new Set<string>()
+  private readonly store: TrackStore
+  private readonly player: AutoDjPlayer<Track>
+
+  constructor(private readonly hooks: EveningHooks) {
+    this.store = new TrackStore({
+      brought: () => this.go(),
+      failed: ({ track, link }, why) => {
+        for (const entry of this.ahead()) {
+          if (entry.track === track && (why !== 'link' || entry.link === link)) {
+            this.fail(entry, why)
+          }
+        }
+        this.go()
+      },
+    })
+    this.player = new AutoDjPlayer<Track>({
+      getNextTrack: () => this.ready(),
+      onStarted: (track) => {
+        this.sounded = true
+        this.done.add(track.id)
+        this.positionAt = Date.now()
+        hooks.send({ type: 'started', play: track.id })
+        this.go()
+      },
+      onFailed: (track) => {
+        this.fail(track.entry, 'file')
+        this.go()
+      },
+      onFinished: (track) => {
+        hooks.send({ type: 'finished', play: track.id })
+        this.go()
+      },
+      onProgress: () => {
+        this.tellPosition()
+        hooks.changed()
+      },
+    })
+  }
+
+  get analyser(): AnalyserNode | null {
+    return this.player.analyser
+  }
+
+  receive(raw: unknown): void {
+    const read = readSnapshot(raw)
+    if (read === null) {
+      console.warn('a snapshot of an unknown form is passed by')
+      return
+    }
+    const { snapshot, broken } = read
+    if (snapshot.version <= this.version) return
+    this.version = snapshot.version
+    this.state = snapshot.state
+    this.next = snapshot.next
+    this.resume = snapshot.playing
+    for (const play of broken) if (!this.done.has(play)) this.fail({ play, link: '' }, 'file')
+    this.hooks.look(snapshot.look)
+    if (!this.sounded && this.resume && this.resume.second >= this.resume.to - 1) {
+      this.finishUnheard(this.resume.play)
+    }
+    this.go()
+  }
+
+  skip(play: string): void {
+    if (!this.sounded && this.resume?.play === play) this.done.add(play) // not to be taken up
+    this.player.leave(play)
+    this.go()
+  }
+
+  begin(): void {
+    this.started = true
+    this.go()
+  }
+
+  online(): void {
+    this.store.again()
+  }
+
+  view(): View {
+    const { currentTrack, incoming, position } = this.player
+    const { cueIn = 0, mixPoint = 0 } = currentTrack?.analysis ?? {}
+    const length = mixPoint - cueIn
+    return {
+      current: currentTrack?.entry ?? null,
+      next: incoming?.entry ?? this.ahead()[0] ?? null,
+      played: Math.min(Math.max(0, position - cueIn), length),
+      length,
+      trouble: this.trouble(),
+    }
+  }
+
+  close(): void {
+    this.closed = true
+    this.player.close()
+    this.store.close()
+  }
+
+  private trouble(): Trouble | null {
+    const silent = !this.player.currentTrack
+    if (this.state === 'ended') return silent ? 'ended' : null
+    if (this.store.cutOff) return 'network'
+    if (!silent) return null
+    return this.ahead().length > 0 ? 'loading' : 'nothing'
+  }
+
+  // What is still to sound, in order: to be brought, and to be played.
+  private ahead(): Entry[] {
+    if (this.state === 'ended') return []
+    const first = !this.sounded && this.resume ? [this.resume] : []
+    const plays = new Set(this.done)
+    return [...first, ...this.next].filter(({ play }) => !plays.has(play) && plays.add(play))
+  }
+
+  // The first of them that is here: a track that is late does not hold up the others.
+  private ready(): Track | null {
+    for (const entry of this.ahead()) {
+      const url = this.store.address(entry.track)
+      if (url !== null) return { id: entry.play, url, analysis: analysisFor(entry), entry }
+    }
+    return null
+  }
+
+  private go(): void {
+    if (this.closed) return
+    const { currentTrack, incoming } = this.player
+    const sounding = [currentTrack, incoming].flatMap((track) => (track ? [track.entry.track] : []))
+    this.store.want(this.ahead(), sounding)
+    this.player.step()
+    void this.startSound()
+    this.hooks.changed()
+  }
+
+  // The first track of all, or the first one after a silence.
+  private async startSound(): Promise<void> {
+    if (!this.started || this.starting) return
+    this.starting = true
+    let track: Track | null
+    while (!this.closed && !this.player.currentTrack && (track = this.ready())) {
+      const resumed = !this.sounded && track.id === this.resume?.play
+      const at = resumed ? (this.resume?.second ?? 0) : 0
+      try {
+        await this.player.start(track, Math.max(at, track.entry.from))
+      } catch (error: unknown) {
+        if (this.closed) return
+        if (error instanceof DOMException && error.name === 'NotAllowedError') {
+          this.started = false
+          this.hooks.refused()
+          break
+        }
+        this.fail(track.entry, 'file')
+      }
+    }
+    this.starting = false
+    this.hooks.changed()
+  }
+
+  // Told once: of a link, once for each link.
+  private fail({ play, link }: Pick<Entry, 'play' | 'link'>, why: Why): void {
+    if (why === 'file') this.done.add(play)
+    const key = why === 'link' ? `${play} ${link}` : `${play} ${why}`
+    if (this.told.has(key)) return
+    this.told.add(key)
+    this.hooks.send({ type: 'failed', play, why })
+  }
+
+  private finishUnheard(play: string): void {
+    this.done.add(play)
+    this.hooks.send({ type: 'finished', play })
+  }
+
+  private tellPosition(): void {
+    const { sounding } = this.player
+    if (!sounding || Date.now() - this.positionAt < POSITION_EVERY_MS) return
+    this.positionAt = Date.now()
+    this.hooks.send({ type: 'position', play: sounding.id, second: sounding.position })
+  }
+}

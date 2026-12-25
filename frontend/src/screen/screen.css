@@ -1,0 +1,137 @@
+/* From aivis-one/DJMUXES@822ef83: show/index.html (its style)
+   The words over the picture. Their colors are the show's, not the brand's: the looks of the
+   flies and of the stage are the core's own, and the words belong to them. */
+.screen {
+  --u: 1vh;
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  background: #07060f;
+  color: #f4f1ff;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  font-size: 16px;
+}
+.screen.rest {
+  cursor: none;
+}
+.screen [hidden] {
+  display: none !important;
+}
+.screen p {
+  margin: 0;
+}
+.screen > canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.screen-now {
+  position: absolute;
+  box-sizing: border-box;
+  overflow: hidden;
+  background: #0c0a1ccc;
+  border: 1px solid #ffffff26;
+  border-radius: calc(var(--u) * 1.4);
+  padding: calc(var(--u) * 1) calc(var(--u) * 1.5);
+}
+.screen-now p {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.screen .screen-label {
+  font-size: calc(var(--u) * 1.7);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #ffb3d4;
+}
+.screen-current {
+  font-size: calc(var(--u) * 3.2);
+  font-weight: 700;
+  line-height: 1.25;
+}
+.screen-next {
+  font-size: calc(var(--u) * 2.1);
+  color: #c9c4e6;
+}
+.screen-time {
+  position: absolute;
+  left: 2vw;
+  bottom: 2vh;
+  display: grid;
+  gap: 0.5rem;
+  font-size: calc(var(--u) * 1.7);
+  color: #b7b2d8;
+  transition: opacity 0.8s;
+}
+.screen-time progress {
+  width: 22vw;
+  height: 0.5rem;
+  accent-color: #ff3d9a;
+}
+.screen-status,
+.screen-no-picture {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+  font-size: calc(var(--u) * 2.4);
+  color: #ffe2a8;
+}
+.screen-status {
+  bottom: 2vh;
+  max-width: 56vw;
+  z-index: 2;
+  background: #0c0a1ce6;
+  border-radius: 3rem;
+  padding: 0.4rem 1.4rem;
+}
+.screen-status:empty {
+  display: none;
+}
+.screen-no-picture {
+  bottom: 10vh;
+  max-width: 80vw;
+}
+.screen-full {
+  position: absolute;
+  right: 2vw;
+  bottom: 2vh;
+  font: inherit;
+  font-size: calc(var(--u) * 1.9);
+  padding: 0.3rem 1.2rem;
+  border: 0;
+  border-radius: 3rem;
+  color: #fff;
+  background: #ffffff2b;
+  cursor: pointer;
+  transition: opacity 0.8s;
+}
+.screen.rest .screen-time,
+.screen.rest .screen-full:not(:focus-visible) {
+  opacity: 0;
+}
+.screen-start {
+  position: absolute;
+  left: 50%;
+  top: 58%;
+  transform: translate(-50%, -50%);
+  z-index: 4;
+  cursor: pointer;
+  white-space: nowrap;
+  font:
+    800 calc(var(--u) * 6) 'Segoe UI',
+    system-ui,
+    sans-serif;
+  color: #fff;
+  border: 0;
+  border-radius: 10rem;
+  padding: calc(var(--u) * 2.5) calc(var(--u) * 7);
+  background: linear-gradient(90deg, #e8264f, #a32bd6);
+  box-shadow:
+    0 0 calc(var(--u) * 8) #e8264faa,
+    0 0 0 100vmax #05040c8c;
+}
