@@ -8,7 +8,8 @@ one is done sooner: ``DOWNLOAD`` and ``MEASURE`` together are shorter.
 
 What came of it is written under the same lock, and only to a track that is still
 there and still taken by the same try. A try that failed for no fault of the file is
-given back uncounted.
+given back uncounted. A track that is good enters the queue of its party with its
+verdict (``app/queue/store.py``).
 
 THE ORDER: parties that are not over, the first to begin first; then those that are.
 
@@ -29,6 +30,7 @@ from app.music.models import Track
 from app.parties.locks import Held
 from app.parties.models import Party
 from app.parties.term import KEPT, is_closed
+from app.queue import store as queue
 
 DOWNLOAD = timedelta(minutes=2)
 MEASURE = timedelta(minutes=3)
@@ -108,6 +110,7 @@ async def settle(held: Held, job: Job, result: Sound | Verdict) -> bool:
         track.verdict = Verdict.OK
         track.seconds, track.loudness = result.seconds, result.loudness
         track.sound_from, track.sound_to = result.starts, result.ends
+        await queue.enter(held, track.id)
     else:
         track.verdict = result
     return True

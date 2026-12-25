@@ -1,7 +1,7 @@
 """The locks of rows: every one the product takes by hand is taken here.
 
 THE LOCK OF A PARTY is the row of the party. Whoever changes the party or anything
-of it -- its fields, its music, and later its queue, screen and guests -- takes it
+of it -- its fields, its music, its queue, later its screen and guests -- takes it
 first, by ``hold_party``, and holds it to the end of the transaction. There is no
 second way to take it, and a test holds that (``tests/test_locks.py``): a route
 comes through the rule ``PartyWrite``, which calls it; whoever is no route, by
@@ -17,6 +17,12 @@ taken under both, for the room is of all the parties of a person; everything els
 the beginning and the end of an upload, a removal -- under the party's own. So does
 the worker (``app/worker``), by itself: it takes a track to measure and writes what came
 of it, removes the music of a party that is closed, clears uploads out of term.
+
+WHO WRITES ITS QUEUE (``app/queue/store.py``), always under the party's own: the
+commands of the screen and of the remote; the worker, when a track is found good;
+whoever removes a track; ``PUT``, when a party that was over is held once more. The
+version of the party and the number of its shuffles are written there too, and the
+verdict of a track the screen could not play.
 
 THE TIME of a change is asked after the lock is held, by a statement of its own.
 ``now()`` is the beginning of the transaction, and the clock of the locking

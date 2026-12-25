@@ -3,9 +3,10 @@
 The whole form goes in ``PUT``: the zone and the two hours are judged together. Of
 two changes at once the last one stands. A party that is over is changed as any
 other, and with new hours it is to come again, its music with it: then it counts
-among those that are not over. Its name alone is changed without new hours. Seven
-days after its end its music goes and it is closed (``app/parties/term.py``): it is
-read and deleted, and nothing of it is changed.
+among those that are not over, and its queue begins anew. With the same beginning and
+a later end it is the same evening made longer: the queue goes on. Its name alone is
+changed without new hours. Seven days after its end its music goes and it is closed
+(``app/parties/term.py``): it is read and deleted, and nothing of it is changed.
 
 KNOWN CEILING: the list is given whole.
 1. Mechanism: the ended parties of a person are never cleared by themselves; the
@@ -39,6 +40,7 @@ from app.parties.locks import Held, hold_person
 from app.parties.models import Party
 from app.parties.plan import Fault, Plan, checked_name, clock_of, make_plan
 from app.parties.term import is_closed, kept_until
+from app.queue import store as queue
 
 UNFINISHED_MOST = 20
 
@@ -207,6 +209,8 @@ async def change(
         held.session, party.owner_id, held.now
     ):
         raise _too_many()
+    if before.state is State.ENDED and plan.starts_at != party.starts_at:
+        await queue.anew(held)
     party.name, party.zone = plan.name, plan.zone
     party.starts_at, party.ends_at = plan.starts_at, plan.ends_at
     return _view(party, held.now)

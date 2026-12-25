@@ -3,7 +3,14 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, UniqueConstraint, func
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -18,7 +25,10 @@ class Party(Base):
     ``attempt`` is the page's name for one press of "Create": a request sent again,
     its answer lost, finds the party it has made. Unique for the owner alone, so
     nobody learns by it of a party that is another's. The index of it serves the
-    list of an owner too."""
+    list of an owner too.
+
+    ``version`` is of what the screen is shown, and only grows; ``mix`` -- how many
+    times the queue was shuffled (``app/queue``)."""
 
     __tablename__ = "parties"
     __table_args__ = (
@@ -37,6 +47,8 @@ class Party(Base):
     starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     attempt: Mapped[uuid.UUID]
+    version: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    mix: Mapped[int] = mapped_column(server_default="0")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

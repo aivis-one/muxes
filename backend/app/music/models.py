@@ -31,7 +31,8 @@ class Track(Base):
     THE MEASURE (``app/music/jobs.py``). ``verdict`` -- what came of it; none yet, and
     the track waits. ``again_at`` -- taken: nobody else takes it before. ``tries`` --
     how many times it was taken. ``loudness`` in LUFS, ``sound_from`` and
-    ``sound_to``, the sound without the silence around it, are of a good one."""
+    ``sound_to``, the sound without the silence around it, are of a good one, and of one
+    that was good until the screen could not play it (``app/queue/store.py``)."""
 
     __tablename__ = "tracks"
     __table_args__ = (

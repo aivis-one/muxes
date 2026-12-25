@@ -51,6 +51,7 @@ from app.music.about import About, by_name
 from app.music.models import Leftover, Track
 from app.parties.locks import Held
 from app.parties.models import Party
+from app.queue import store as queue
 
 logger = logging.getLogger(__name__)
 
@@ -105,8 +106,11 @@ async def used(session: AsyncSession, owner_id: uuid.UUID) -> int:
 
 async def forget(held: Held, *which: ColumnElement[bool]) -> list[File]:
     """Remove the rows of the party that are ``which``; the files there may be of
-    them, each a leftover now."""
+    them, each a leftover now. Those that were measured leave the queue first."""
     mine = (Track.party_id == held.party.id, *which)
+    measured = select(Track.id).where(*mine, Track.verdict.is_not(None))
+    if tracks := list(await held.session.scalars(measured)):
+        await queue.leave(held, tracks)
     found = select(
         Track.id, Track.party_id, func.coalesce(Track.until, held.now)
     ).where(*mine, Track.claimed)
