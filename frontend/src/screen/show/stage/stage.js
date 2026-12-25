@@ -2,13 +2,13 @@
 // The stage: the club, the flies and their looks, lit by the music.
 // CHANGED: it was the script of the donor's page. Here it is a part that is made, told a look and a sound, and taken
 // down; the words over it are of the screen (src/screen/screen.ts). The hands on it -- the address, the keys, the
-// commands -- and midnight, the code, the guests, the MC's voice and the beat grid are not taken.
+// commands -- and the code, the guests, the MC's voice and the beat grid are not taken. Midnight joins it from outside.
 import * as THREE from "three";
 import { createBeat, createSimulated } from "../fly/beat.js";
 import { Fly, mesh } from "../fly/fly.js";
 import { SCENES, SKINS, createSkins, fliesOf, sceneOf } from "../skins/index.js";
 import { PROGRAMMES, isProgramme } from "../skins/lights.js";
-import { createBooth, createClub, createPulse } from "./club.js";
+import { createBooth, createClub, createPulse, createTurn } from "./club.js";
 import { createDirector } from "./director.js";
 import { FOV, PLACES, cameraFor } from "./layout.js";
 
@@ -110,7 +110,10 @@ export function createStage(sign) {
   const lit = { level: 0, bass: 0, beat: 0, playing: false };
 
   let last = null;
+  let drawnAt = -Infinity;
+  const alone = createTurn();
   function frame(now) {
+    drawnAt = performance.now();
     const dt = last === null ? 0 : Math.min(0.25, Math.max(0, (now - last) / 1000));
     last = now;
     const music = read(dt);
@@ -143,6 +146,12 @@ export function createStage(sign) {
 
   return {
     canvas: renderer.domElement,
+    flies,
+    // may a light over the picture brighten now: the turn is one for it and for the club. While no frame is drawn, the
+    // graphics being lost, the pulse of the club stands, and those who wait for it would all come at once
+    mayBrighten: () => (performance.now() - drawnAt > 500 ? alone() : pulse.ready()),
+    // how far apart the turns of the light are, seconds; with nothing said, as ever
+    apart: pulse.apart,
     // an unknown name changes nothing
     wear(look) {
       if (fliesOf(look.flies)) wanted.flies = look.flies;

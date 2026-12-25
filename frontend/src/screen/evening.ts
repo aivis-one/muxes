@@ -9,6 +9,7 @@ import {
   readSnapshot,
   type Entry,
   type Look,
+  type Midnight,
   type PartyState,
   type ScreenEvent,
   type Why,
@@ -35,6 +36,8 @@ export interface View {
 
 export interface EveningHooks {
   send(event: ScreenEvent): void
+  now(now: number): void
+  midnight(midnight: Midnight | null): void
   look(look: Look): void
   changed(): void
   refused(): void // the browser wants a press again before it lets the page sound
@@ -72,7 +75,7 @@ export class Evening {
       onStarted: (track) => {
         this.sounded = true
         this.done.add(track.id)
-        this.positionAt = Date.now()
+        this.positionAt = performance.now()
         hooks.send({ type: 'started', play: track.id })
         this.go()
       },
@@ -102,6 +105,7 @@ export class Evening {
       return
     }
     const { snapshot, broken } = read
+    this.hooks.now(snapshot.now) // the time is good, though the rest be old
     if (snapshot.version <= this.version) return
     this.version = snapshot.version
     this.state = snapshot.state
@@ -109,6 +113,7 @@ export class Evening {
     this.resume = snapshot.playing
     for (const play of broken) if (!this.done.has(play)) this.fail({ play, link: '' }, 'file')
     this.hooks.look(snapshot.look)
+    this.hooks.midnight(snapshot.midnight)
     if (!this.sounded && this.resume && this.resume.second >= this.resume.to - 1) {
       this.finishUnheard(this.resume.play)
     }
@@ -123,7 +128,24 @@ export class Evening {
 
   begin(): void {
     this.started = true
+    // by this very press, whether there is a track or not: midnight has sounds of its own
+    this.player.ensureAudio().catch(() => console.warn('no sound yet'))
     this.go()
+  }
+
+  get context(): AudioContext | null {
+    return this.player.context
+  }
+
+  // For midnight: how loud the music is, and that it waits, to go on from the same second.
+  level(value: number): void {
+    this.player.fadeMusic(value)
+  }
+
+  rest(on: boolean): void {
+    const woken = this.player.resting && !on
+    this.player.rest(on)
+    if (woken) this.go()
   }
 
   online(): void {
@@ -189,7 +211,12 @@ export class Evening {
     if (!this.started || this.starting) return
     this.starting = true
     let track: Track | null
-    while (!this.closed && !this.player.currentTrack && (track = this.ready())) {
+    while (
+      !this.closed &&
+      !this.player.resting &&
+      !this.player.currentTrack &&
+      (track = this.ready())
+    ) {
       const resumed = !this.sounded && track.id === this.resume?.play
       const at = resumed ? (this.resume?.second ?? 0) : 0
       try {
@@ -224,8 +251,8 @@ export class Evening {
 
   private tellPosition(): void {
     const { sounding } = this.player
-    if (!sounding || Date.now() - this.positionAt < POSITION_EVERY_MS) return
-    this.positionAt = Date.now()
+    if (!sounding || performance.now() - this.positionAt < POSITION_EVERY_MS) return
+    this.positionAt = performance.now()
     this.hooks.send({ type: 'position', play: sounding.id, second: sounding.position })
   }
 }

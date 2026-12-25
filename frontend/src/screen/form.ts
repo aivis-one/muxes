@@ -22,12 +22,20 @@ export interface Entry {
   link: string // a secret: never on the console
 }
 
+// The midnight of the New Year by the hours of the party's place, known from its beginning.
+export interface Midnight {
+  at: number // ms from 1970 UTC
+  year: number // the one that comes
+}
+
 export interface Snapshot {
   version: number // grows; one that is not above the last is dropped
   state: PartyState
   look: Look
   playing: (Entry & { second: number }) | null // what the server takes for sounding, and where it is
   next: Entry[] // three at the most, in order
+  now: number // the server's time as this was sent, ms from 1970 UTC; good of an old snapshot too
+  midnight: Midnight | null // null: the hours of the party have none
 }
 
 export type Why =
@@ -42,14 +50,20 @@ export type ScreenEvent =
   | { type: 'failed'; play: string; why: Why }
 
 export interface Source {
-  // From now on snapshots and the command `skip` come to these two; the answer ends that.
-  listen(to: { snapshot(raw: unknown): void; skip(play: string): void }): () => void
+  // From now on snapshots and the commands come here; the answer ends that.
+  listen(to: Listener): () => void
   // Events come in order. Bringing them over a lost connection is the source's work.
   send(event: ScreenEvent): void
   // «Начать шоу» is pressed: this screen plays now, and no other. Again it is nothing.
   begin(): void
-  // A fresh snapshot, now.
+  // A fresh snapshot, now, though nothing changed: for a new link, or for its `now`.
   refresh(): void
+}
+
+export interface Listener {
+  snapshot(raw: unknown): void
+  skip(play: string): void // leave this playing; of another one -- nothing
+  rehearse(id: string): void // the scene of midnight, now; the same `id` again -- nothing
 }
 
 export const AHEAD = 3
@@ -76,11 +90,19 @@ function readEntry(raw: Fields): Entry | null {
   return { play, track, title, artist, from, to, loudness: loudness as number, link }
 }
 
+function readMidnight(raw: unknown): Midnight | null {
+  if (!isFields(raw)) return null
+  const { at, year } = raw
+  return Number.isFinite(at) && Number.isInteger(year)
+    ? { at: at as number, year: year as number }
+    : null
+}
+
 // What came, or null when it is no snapshot. A field the form does not have is passed by; an
 // entry that cannot be played does not take the others with it.
 export function readSnapshot(raw: unknown): Read | null {
   if (!isFields(raw)) return null
-  const { version, state, look, playing, next } = raw
+  const { version, state, look, playing, next, now, midnight } = raw
   if (!Number.isSafeInteger(version) || !Array.isArray(next)) return null
   if (state !== 'upcoming' && state !== 'live' && state !== 'ended') return null
   const broken: string[] = []
@@ -103,6 +125,8 @@ export function readSnapshot(raw: unknown): Read | null {
         .slice(0, AHEAD)
         .map(entryOf)
         .filter((entry) => entry !== null),
+      now: Number.isFinite(now) ? (now as number) : NaN,
+      midnight: readMidnight(midnight),
     },
     broken,
   }

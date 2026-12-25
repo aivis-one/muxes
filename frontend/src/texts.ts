@@ -149,6 +149,9 @@ export interface Texts {
   screen_deleted: string
   screen_gone: string
   screen_crowded: string
+  screen_warning: string
+  midnight_soon: string
+  midnight_greeting: string
   city_kaliningrad: string
   city_moscow: string
   city_samara: string

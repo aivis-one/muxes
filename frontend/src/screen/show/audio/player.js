@@ -6,6 +6,7 @@
 //     low   : the bass, which changes hands in a transition
 //     trim  : per-track loudness normalization
 //     fader : equal-power crossfade
+// and after the limiter one gain more, for midnight.
 //
 // CHANGED: of the engine only the plain fade is here. The mix on the beat, the tempo, the hand controls, the meters
 // and the bands that never moved without them (middle, highs) are not taken. A track sounds to its `cueOut` and no
@@ -36,8 +37,34 @@ export class AutoDjPlayer {
     this.monitorTimer = null;
     this.transitionTimer = null; // set while two decks sound
     this.leaving = null;         // the id of the track to be left as soon as there is where to go
-    this.revivedAt = 0;
+    this.revivedAt = -Infinity;
     this.closed = false;
+    this.level = 1;              // how loud the whole evening is
+    this.resting = false;
+  }
+
+  // 0 to 1: how loud the whole evening is.
+  fadeMusic(value) {
+    if (value === this.level) return;
+    this.level = value;
+    this.fader?.gain.setTargetAtTime(value, this.context.currentTime, 0.05);
+  }
+
+  // The sounding decks wait, then go on from where they were. Meanwhile nothing begins and nothing goes over; a transition
+  // that has begun comes to its end unheard. Said again and again while it lasts.
+  rest(on) {
+    const woken = this.resting && !on;
+    this.resting = on;
+    if (on) {
+      // the one that is still loading is let be: to pause it would look like a file that does not play
+      const loading = this.isTransitioning && !this.transitionTimer ? this.decks[1 - this.activeDeckIndex] : null;
+      if (!this.currentTrack) return;
+      for (const deck of this.decks) if (deck !== loading) deck.audio.pause();
+    } else if (woken) {
+      this.revivedAt = -Infinity;
+      this.revive();
+      this.step();
+    }
   }
 
   async start(track, startAt) {
@@ -102,7 +129,10 @@ export class AutoDjPlayer {
     this.limiter.attack.value = 0.003;
     this.limiter.release.value = 0.25;
     this.masterGain.connect(this.limiter);
-    this.limiter.connect(this.context.destination);
+    this.fader = this.context.createGain();
+    this.fader.gain.value = this.level;
+    this.limiter.connect(this.fader);
+    this.fader.connect(this.context.destination);
     this.analyser = this.context.createAnalyser(); // what the flies and the light hear
     this.masterGain.connect(this.analyser);
 
@@ -203,7 +233,7 @@ export class AutoDjPlayer {
 
   // CHANGED: was the body of the monitor. Is it time to go on, and is there where to go.
   step() {
-    if (!this.currentTrack || this.isTransitioning) return;
+    if (!this.currentTrack || this.isTransitioning || this.resting) return;
     const { audio } = this.decks[this.activeDeckIndex];
     const { mixPoint, cueOut } = this.currentTrack.analysis;
     const over = Boolean(audio.error) || audio.ended || audio.currentTime >= cueOut;
@@ -225,13 +255,13 @@ export class AutoDjPlayer {
   // A media key, a headset or a device change pauses the sound by itself: take it up again,
   // at most once a second.
   revive() {
-    if (!this.currentTrack || Date.now() - this.revivedAt < 1000) return;
+    if (!this.currentTrack || this.resting || performance.now() - this.revivedAt < 1000) return;
     // during a fade the incoming deck sounds too
     const sounding = this.transitionTimer ? this.decks : [this.decks[this.activeDeckIndex]];
     const paused = sounding.filter(({ audio }) => audio.paused && !audio.ended && !audio.error);
     const asleep = ["suspended", "interrupted"].includes(this.context.state);
     if (!paused.length && !asleep) return;
-    this.revivedAt = Date.now();
+    this.revivedAt = performance.now();
     const failed = (error) => console.warn(`the sound is not taken up again: ${error.name}`);
     if (asleep) this.context.resume().catch(failed);
     for (const { audio } of paused) audio.play().catch(failed);

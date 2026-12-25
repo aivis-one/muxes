@@ -53,3 +53,12 @@ export function noise({ seconds, db, seed, before = 0, after = 0 }: Noise): Buff
   )
   return wav(all)
 }
+
+export function tone(pitch: number, seconds: number, db: number): Buffer {
+  const top = 10 ** (db / 20) * Math.SQRT2
+  return wav(
+    Float32Array.from({ length: seconds * RATE }, (_, i) => {
+      return top * Math.sin((2 * Math.PI * pitch * i) / RATE)
+    }),
+  )
+}

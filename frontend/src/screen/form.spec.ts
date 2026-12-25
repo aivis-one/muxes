@@ -12,7 +12,15 @@ const entry = {
   link: 'https://files.example.com/music/a?sign',
 }
 const look = { flies: 'neon', scene: 'neon-club', light: 'off' }
-const whole = { version: 3, state: 'live', look, playing: { ...entry, second: 12 }, next: [entry] }
+const whole = {
+  version: 3,
+  state: 'live',
+  look,
+  playing: { ...entry, second: 12 },
+  next: [entry],
+  now: 1_798_000_000_000,
+  midnight: { at: 1_798_750_800_000, year: 2027 },
+}
 
 describe('a snapshot', () => {
   it('is read as it is, and a field the form does not have is passed by', () => {
@@ -51,6 +59,13 @@ describe('a snapshot', () => {
     expect(read?.snapshot.playing).toBeNull()
     expect(read?.snapshot.next).toEqual([entry]) // three are looked at, and no more
   })
+
+  it.each([undefined, null, 5, {}, { at: 'x', year: 2027 }, { at: 1, year: 2027.5 }])(
+    'has no midnight that is not one: %j',
+    (midnight) => {
+      expect(readSnapshot({ ...whole, midnight })?.snapshot.midnight).toBeNull()
+    },
+  )
 
   it('without a look has names nobody knows', () => {
     const read = readSnapshot({ ...whole, look: { flies: 7 } })

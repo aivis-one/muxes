@@ -223,6 +223,8 @@ export class ServerSource implements Source {
       void this.tell()
     } else if (name === 'skip') {
       if (typeof data.play === 'string') this.to.skip(data.play)
+    } else if (name === 'rehearse') {
+      if (typeof data.id === 'string') this.to.rehearse(data.id)
     } else if (name === 'end') {
       this.over(ENDS.includes(data.why) ? (data.why as Over) : 'gone')
     }

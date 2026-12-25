@@ -21,6 +21,11 @@ export class AutoDjPlayer<T extends PlayerTrack> {
   readonly analyser: AnalyserNode | null
   readonly sounding: { id: string; position: number } | null
   readonly position: number
+  readonly context: AudioContext | null
+  readonly resting: boolean
+  ensureAudio(): Promise<void>
+  fadeMusic(value: number): void
+  rest(on: boolean): void
   start(track: T, startAt: number): Promise<void>
   leave(id: string): void
   step(): void

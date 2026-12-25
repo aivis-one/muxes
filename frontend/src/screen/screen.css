@@ -135,3 +135,260 @@
     0 0 calc(var(--u) * 8) #e8264faa,
     0 0 0 100vmax #05040c8c;
 }
+
+.screen .screen-warning {
+  position: absolute;
+  left: 50%;
+  top: calc(58% + var(--u) * 8);
+  transform: translateX(-50%);
+  z-index: 4;
+  width: max-content;
+  max-width: 90vw;
+  text-align: center;
+  font-size: calc(var(--u) * 2.4);
+  color: #ffe2a8;
+}
+
+/* From aivis-one/DJMUXES@822ef83: show/midnight/midnight.css
+   Midnight: the digits are read from ten metres. */
+.screen.midnight
+  :is(
+    .screen-now,
+    .screen-time,
+    .screen-status,
+    .screen-no-picture,
+    .screen-full,
+    .screen-warning
+  ) {
+  visibility: hidden;
+}
+/* not pressed yet: with no press there is no sound, so the button stays, out of the way */
+.screen.midnight .screen-start {
+  top: auto;
+  bottom: 2vh;
+  z-index: 7;
+  transform: translateX(-50%);
+  font-size: calc(var(--u) * 2.4);
+  padding: 0.4em 1.4em;
+  box-shadow: none;
+}
+.mn-soon {
+  position: absolute;
+  left: 50%;
+  bottom: 7vh;
+  transform: translateX(-50%);
+  z-index: 3;
+  white-space: nowrap;
+  font-size: calc(var(--u) * 3.4);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #ffe2a8;
+  background: #0c0a1ce6;
+  border: 1px solid #ffd76a66;
+  border-radius: 10rem;
+  padding: 0.3em 1em;
+}
+.screen > .mn-sky {
+  z-index: 5;
+  pointer-events: none;
+}
+.mn {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+  overflow: hidden;
+}
+.mn-dim {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 50% 46%, #05040ce6, #05040c99);
+  transition: opacity 1.5s;
+}
+.mn-high .mn-dim {
+  opacity: 0;
+}
+.mn-count,
+.mn-year,
+.mn-greet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  text-align: center;
+  line-height: 1;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: #ffd76a;
+  text-shadow:
+    0 0.02em #d98d1f,
+    0 0.04em #a86412,
+    0 0.06em #743f08,
+    0 0 0.25em #ff9d2e88,
+    0 0.1em 0.2em #000;
+}
+
+.mn-count {
+  top: 56%;
+  transform: translateY(-50%);
+  font-size: min(66vh, 44vw);
+  height: 1em;
+}
+.mn-digit {
+  display: inline-block;
+  animation: mn-pop 0.95s both;
+}
+@keyframes mn-pop {
+  0% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+  18% {
+    transform: scale(0.94);
+    opacity: 1;
+  }
+  30% {
+    transform: scale(1.04);
+  }
+  42%,
+  80% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(0.85);
+    opacity: 0.55;
+  }
+}
+
+/* the year waits above the count, takes the middle at midnight, then rises over the flies */
+.mn-year {
+  top: 3vh;
+  font-size: min(14vh, 9vw);
+  white-space: nowrap;
+  transition:
+    top 0.9s ease-in-out,
+    font-size 0.9s ease-in-out;
+}
+.mn-turn .mn-year {
+  top: 24vh;
+  font-size: min(46vh, 29vw);
+  transition: none;
+  animation: mn-shake 0.5s 0.4s;
+}
+.mn-high .mn-year {
+  top: 2vh;
+  font-size: min(24vh, 17vw);
+}
+.mn-slot {
+  position: relative;
+  display: inline-block;
+}
+.mn-old {
+  display: inline-block;
+  transform-origin: 30% 90%;
+}
+.mn-new {
+  position: absolute;
+  left: 0;
+  top: 0;
+  visibility: hidden;
+  color: #fff6fb;
+  text-shadow:
+    0 0.02em #ff6aa8,
+    0 0.04em #d62f74,
+    0 0.06em #8d1747,
+    0 0 0.3em #ff3d9a,
+    0 0.1em 0.2em #000;
+}
+/* the old digit is knocked away by the new one falling on it */
+.mn-turn .mn-old {
+  animation: mn-knocked 0.9s 0.36s both cubic-bezier(0.3, -0.2, 0.8, 0.6);
+}
+.mn-turn .mn-new {
+  visibility: visible;
+  animation: mn-fall 0.7s both;
+}
+.mn-high .mn-old {
+  visibility: hidden;
+}
+.mn-high .mn-new {
+  visibility: visible;
+}
+@keyframes mn-fall {
+  0% {
+    transform: translateY(-1.6em) scale(1.3);
+    animation-timing-function: cubic-bezier(0.6, 0, 1, 0.6);
+  }
+  57% {
+    transform: translateY(0) scale(1.35, 0.65);
+  }
+  74% {
+    transform: translateY(-0.14em) scale(0.92, 1.1);
+  }
+  88% {
+    transform: translateY(0) scale(1.06, 0.95);
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes mn-knocked {
+  0% {
+    transform: none;
+    opacity: 1;
+  }
+  100% {
+    transform: translate(1.4em, 1.3em) rotate(220deg);
+    opacity: 0;
+  }
+}
+@keyframes mn-shake {
+  0%,
+  100% {
+    transform: none;
+  }
+  20% {
+    transform: translate(0, 0.05em);
+  }
+  40% {
+    transform: translate(-0.02em, -0.03em);
+  }
+  60% {
+    transform: translate(0.02em, 0.02em);
+  }
+  80% {
+    transform: translate(-0.01em, -0.01em);
+  }
+}
+
+.mn-greet {
+  top: 71vh;
+  font-size: min(11vh, 7vw);
+  color: #fff6fb;
+  white-space: nowrap;
+  opacity: 0;
+}
+.mn-turn .mn-greet {
+  animation: mn-greet 0.8s 1.6s both;
+}
+.mn-high .mn-greet {
+  top: 26vh;
+  font-size: min(7vh, 5vw);
+  opacity: 1;
+  transition:
+    top 0.9s ease-in-out,
+    font-size 0.9s ease-in-out;
+}
+@keyframes mn-greet {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  70% {
+    transform: scale(1.08);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}

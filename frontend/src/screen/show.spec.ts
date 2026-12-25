@@ -21,7 +21,7 @@ describe('the player', () => {
     url: id,
     analysis: analysisFor({ from: 0, to, loudness: -14 }),
   })
-  function at(position: number, next: PlayerTrack | null) {
+  function at(position: number, next: PlayerTrack | null, resting = false) {
     const did: string[] = []
     const player = new AutoDjPlayer({
       getNextTrack: () => next,
@@ -35,6 +35,7 @@ describe('the player', () => {
       decks: [{ audio: { currentTime: position, error: null, ended: false } }],
       transitionTo: ({ id }: PlayerTrack) => did.push(`to ${id}`),
       empty: () => {},
+      resting,
     }
     Object.assign(player, inside)
     player.step()
@@ -48,6 +49,9 @@ describe('the player', () => {
     expect(at(101, null)).toEqual([])
     expect(at(3601, null)).toEqual(['a is over'])
     expect(at(3601, next)).toEqual(['to b'])
+    // in the silence of midnight neither
+    expect(at(101, next, true)).toEqual([])
+    expect(at(3601, null, true)).toEqual([])
   })
 
   it.each([
@@ -78,6 +82,25 @@ describe('the pulse of the light', () => {
     for (const from of rises) {
       expect(rises.filter((t) => t >= from && t < from + 1).length).toBeLessThanOrEqual(3)
     }
+  })
+
+  it('has its turns wider apart beside the fireworks', () => {
+    const pulse = createPulse()
+    pulse.apart(0.4)
+    expect(pulse.ready()).toBe(true)
+    pulse(0.39, 0)
+    expect(pulse.ready()).toBe(false)
+    expect(pulse(0.005, 1)).toBeLessThan(0.1)
+    pulse(0.01, 0)
+    expect(pulse.ready()).toBe(true)
+    pulse.apart()
+    pulse(0.35, 0)
+    expect(pulse.ready()).toBe(true)
+    // and none at all while the digits count: neither a kick nor a window of the director
+    pulse.apart(Infinity)
+    pulse(9, 0)
+    expect([pulse.ready(), pulse.since()]).toEqual([false, 0])
+    expect(pulse(0.01, 1)).toBeLessThan(0.1)
   })
 
   it('counts a change of the whole picture as a rise', () => {

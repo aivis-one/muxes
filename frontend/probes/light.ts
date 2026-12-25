@@ -66,7 +66,7 @@ export async function brightness(bench: Bench, seconds: number, after = 0): Prom
 }
 
 // The most rises that any second has, in the worst of the windows.
-export function rises(frames: number[][]): number {
+export function rises(frames: number[][], fps = FPS): number {
   let most = 0
   for (let top = 0; top <= 6; top++) {
     for (let left = 0; left <= 6; left++) {
@@ -91,7 +91,7 @@ export function rises(frames: number[][]): number {
         }
       })
       for (const from of at)
-        most = Math.max(most, at.filter((i) => i >= from && i < from + FPS).length)
+        most = Math.max(most, at.filter((i) => i >= from && i < from + fps).length)
     }
   }
   return most

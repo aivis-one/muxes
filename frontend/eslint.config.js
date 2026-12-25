@@ -12,6 +12,9 @@ export default tseslint.config(
   {
     // the donor's files, as they came
     files: ['src/screen/show/**/*.js'],
-    rules: { '@typescript-eslint/no-unused-expressions': 'off' },
+    rules: {
+      '@typescript-eslint/no-unused-expressions': 'off',
+      '@typescript-eslint/no-unused-vars': 'off',
+    },
   },
 )

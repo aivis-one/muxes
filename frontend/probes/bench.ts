@@ -7,7 +7,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { createServer, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { chromium, type Browser, type Page } from 'playwright-core'
-import type { Entry, ScreenEvent, Snapshot } from '../src/screen/form'
+import type { Entry, Listener, ScreenEvent, Snapshot } from '../src/screen/form'
 import ru from '../src/texts/ru.json'
 
 export const texts = ru
@@ -21,12 +21,12 @@ const PAGE = (
 ): string => `<!doctype html><meta charset="utf-8"><body><div id="here"></div>
 <script type="module">
 import { mountScreen } from '/assets/${script}'
-const bench = (window.bench = { events: [], to: null })
+const bench = (window.bench = { events: [], to: null, refreshed: 0 })
 bench.screen = mountScreen(document.getElementById('here'), {
   listen: (to) => ((bench.to = to), () => (bench.to = null)),
   send: (event) => bench.events.push({ ...event, at: performance.now() / 1000 }),
   begin: () => {},
-  refresh: () => {},
+  refresh: () => void bench.refreshed++,
 }, ${JSON.stringify(ru).replaceAll('<', '\\u003c')})
 </script>`
 
@@ -45,7 +45,14 @@ export interface Options {
   spectrum?: boolean // the probe says what is heard: window.heard
   tap?: boolean // the output of the sound is kept: window.output
   size?: { width: number; height: number }
+  scale?: number // pixels of the picture for one of the page
+  seed?: number // the time of the page is the probe's, `pass`, and chance has this seed
+  wall?: number // with it: what the laptop's own clock shows at first, ms from 1970
+  zone?: string // and its zone
 }
+
+// The server's clock as the page opens: noon of the last day of the year, a laptop knows nothing of it.
+export const NOON = Date.UTC(2026, 11, 31, 12)
 
 export type Told = ScreenEvent & { at: number }
 
@@ -53,10 +60,14 @@ declare global {
   interface Window {
     bench: {
       events: Told[]
-      to: { snapshot(raw: unknown): void; skip(play: string): void }
+      to: Listener
+      refreshed: number
       screen: { unmount(): void }
     }
     draw(ms: number): void
+    pass(ms: number, stage: boolean): void
+    leap(ms: number): void
+    still(): void
     heard: Uint8Array
     output: { at: number; samples: Float32Array }[]
     rate: number
@@ -77,6 +88,7 @@ export class Bench {
   readonly asked: string[] = []
   readonly console: string[] = []
   down = false
+  slept = 0 // ms the page's clock stood while the server's went on
   private version = 0
 
   private constructor(
@@ -107,9 +119,22 @@ export class Bench {
     const files = await listening(storage)
     const browser = await chromium.launch({
       executablePath: CHROME,
-      args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+      // SwiftShader for the stage alone: what is flat is drawn faster by the plain way
+      args: webgl
+        ? [
+            '--use-angle=swiftshader',
+            '--enable-unsafe-swiftshader',
+            '--ignore-gpu-blocklist',
+            '--disable-accelerated-2d-canvas',
+          ]
+        : ['--disable-gpu'],
     })
-    const page = await browser.newPage({ viewport: size })
+    const { scale, zone } = options
+    const page = await browser.newPage({
+      viewport: size,
+      deviceScaleFactor: scale ?? 1,
+      ...(zone ? { timezoneId: zone } : {}),
+    })
     const bench = new Bench(page, files, browser, servers)
     state.bench = bench
     page.on('console', (message) => bench.console.push(message.text()))
@@ -117,8 +142,7 @@ export class Bench {
     try {
       await page.addInitScript(prepare, { ...options, webgl })
       await page.goto(at, { waitUntil: 'commit' })
-      const there = { polling: 50, timeout: OPENS_MS }
-      await page.waitForFunction(() => window.bench?.to, null, there)
+      await bench.when(() => Boolean(window.bench?.to), null, OPENS_MS)
     } catch (error: unknown) {
       await bench.close() // one left behind would take the machine from those after it
       throw error
@@ -167,10 +191,40 @@ export class Bench {
       look,
       playing: null,
       next,
+      now: await this.now(),
+      midnight: null,
       ...more,
     }
     await this.page.evaluate((raw) => window.bench.to.snapshot(raw), snapshot)
     return snapshot
+  }
+
+  // the server's time, ms from 1970
+  async now(): Promise<number> {
+    return NOON + this.slept + (await this.page.evaluate(() => performance.now()))
+  }
+
+  // midnight so many seconds from now
+  async midnight(seconds: number): Promise<{ at: number; year: number }> {
+    return { at: (await this.now()) + seconds * 1000, year: 2027 }
+  }
+
+  // Seconds of the page's own time, for a bench with a seed; the stage is drawn if asked for.
+  async pass(seconds: number, stage = false): Promise<void> {
+    const steps = Math.round(seconds * 60)
+    for (let from = 0; from < steps; from += 60) {
+      const count = Math.min(60, steps - from)
+      await this.page.evaluate(
+        ({ count, stage }) => {
+          for (let i = 0; i < count; i++) window.pass(1000 / 60, stage)
+        },
+        { count, stage },
+      )
+    }
+  }
+
+  rehearse(id: string): Promise<void> {
+    return this.page.evaluate((id) => window.bench.to.rehearse(id), id)
   }
 
   skip(play: string): Promise<void> {
@@ -200,13 +254,29 @@ export class Bench {
     }
   }
 
+  // Asked from here: the page's own timers may be in the hands of the probe.
+  async when<T>(there: (given: T) => boolean, given: T, ms: number): Promise<void> {
+    const end = Date.now() + ms
+    while (!(await this.page.evaluate(there as (given: unknown) => boolean, given))) {
+      if (Date.now() > end) throw new Error(`not in ${ms / 1000} s: ${there}`)
+      await this.pause(50)
+    }
+  }
+
   async held(count: number, seconds = 30): Promise<void> {
     const same = (wanted: number): boolean => window.addresses.size === wanted
-    await this.page.waitForFunction(same, count, { polling: 50, timeout: seconds * 1000 })
+    await this.when(same, count, seconds * 1000)
   }
 
   pause(ms: number): Promise<void> {
     return new Promise((done) => setTimeout(done, ms))
+  }
+
+  // where the sounding track is, by what the page shows: the bar of its time
+  position(): Promise<number> {
+    return this.page.evaluate(
+      () => (document.querySelector('.screen-progress') as HTMLProgressElement).value,
+    )
   }
 
   text(part: string): Promise<string | null> {
@@ -230,7 +300,7 @@ const line = (event: ScreenEvent): string =>
   [event.type, event.play, 'why' in event ? event.why : ''].join(' ').trim()
 
 // Runs in the page before anything of it.
-function prepare({ webgl, frames, spectrum, tap }: Options): void {
+function prepare({ webgl, frames, spectrum, tap, seed, wall }: Options): void {
   window.addresses = new Set()
   const { createObjectURL, revokeObjectURL } = URL
   URL.createObjectURL = (blob: Blob) => {
@@ -265,6 +335,71 @@ function prepare({ webgl, frames, spectrum, tap }: Options): void {
       for (const call of calls.values()) call(ms)
     }
   }
+  if (seed !== undefined) {
+    let state = seed
+    Math.random = () => (state = (state * 48271) % 2147483647) / 2147483647
+    let page = 0
+    let ahead = wall ?? 1_700_000_000_000
+    const Real = Date
+    const shown = (): number => ahead + page
+    window.Date = class extends Real {
+      constructor(...given: unknown[]) {
+        super(...((given.length > 0 ? given : [shown()]) as [number]))
+      }
+      static now = shown
+    } as DateConstructor
+    performance.now = () => page
+    window.leap = (ms) => (ahead += ms)
+    let count = 0
+    let first: FrameRequestCallback | null = null // the stage asks before all others
+    let frames = new Map<number, FrameRequestCallback>()
+    window.requestAnimationFrame = (call) => {
+      first ??= webgl ? call : null
+      frames.set(++count, call)
+      return count
+    }
+    window.cancelAnimationFrame = (id) => void frames.delete(id)
+    const timers = new Map<number, { call: () => void; at: number; every: number }>()
+    const timer = (call: () => void, ms = 0, every = 0): number => {
+      timers.set(++count, { call, at: page + ms, every })
+      return count
+    }
+    const drop = (id: number): void => void timers.delete(id)
+    Object.assign(window, {
+      setTimeout: (call: () => void, ms?: number) => timer(call, ms),
+      setInterval: (call: () => void, ms: number) => timer(call, ms, ms),
+      clearTimeout: drop,
+      clearInterval: drop,
+    })
+    window.pass = (ms, stage) => {
+      page += ms
+      for (const [id, each] of [...timers]) {
+        if (each.at > page || !timers.has(id)) continue
+        if (each.every > 0) each.at += each.every
+        else timers.delete(id)
+        each.call()
+      }
+      const calls = frames
+      frames = new Map()
+      for (const [id, call] of calls) {
+        if (call === first && !stage) frames.set(id, call)
+        else call(page)
+      }
+    }
+    // the animations of the style go by the page's time, too
+    const born = new WeakMap<Animation, number>()
+    window.still = () => {
+      for (const each of document.getAnimations()) {
+        if (!born.has(each)) {
+          born.set(each, page)
+          each.pause()
+        }
+        const spent = page - (born.get(each) ?? page)
+        if (spent >= Number(each.effect?.getComputedTiming().endTime)) each.finish()
+        else each.currentTime = spent
+      }
+    }
+  }
   if (spectrum) {
     window.heard = new Uint8Array(1024)
     AnalyserNode.prototype.getByteFrequencyData = (bins) => bins.set(window.heard)
@@ -286,18 +421,24 @@ function prepare({ webgl, frames, spectrum, tap }: Options): void {
         return true
       }
     })`
+    // music and midnight come to the loudspeakers each by its own way: what is kept is the sum
+    const sums = new WeakMap<BaseAudioContext, GainNode>()
+    const sumOf = (context: BaseAudioContext): GainNode => {
+      const made = sums.get(context) ?? context.createGain()
+      if (sums.has(context)) return made
+      sums.set(context, made)
+      window.rate = context.sampleRate
+      const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }))
+      void context.audioWorklet.addModule(url).then(() => {
+        const one = { numberOfOutputs: 0, channelCount: 1, channelCountMode: 'explicit' } as const
+        const kept = new AudioWorkletNode(context, 'tap', one)
+        kept.port.onmessage = ({ data }) => window.output.push(data)
+        connect.call(made, kept)
+      })
+      return made
+    }
     AudioNode.prototype.connect = function (this: AudioNode, ...args: unknown[]) {
-      const [to] = args
-      if (to instanceof AudioDestinationNode) {
-        const { context } = this
-        window.rate = context.sampleRate
-        const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }))
-        void context.audioWorklet.addModule(url).then(() => {
-          const kept = new AudioWorkletNode(context, 'tap', { numberOfOutputs: 0 })
-          kept.port.onmessage = ({ data }) => window.output.push(data)
-          connect.call(this, kept)
-        })
-      }
+      if (args[0] instanceof AudioDestinationNode) connect.call(this, sumOf(this.context))
       return connect.apply(this, args)
     } as typeof AudioNode.prototype.connect
   }

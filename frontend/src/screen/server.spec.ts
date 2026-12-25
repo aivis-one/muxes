@@ -104,6 +104,7 @@ let server: Server
 let source: ServerSource
 let shown: Told[]
 let skips: string[]
+let rehearsals: string[]
 let overs: Over[]
 let crowds: boolean[]
 
@@ -123,6 +124,7 @@ beforeEach(async () => {
   vi.stubGlobal('fetch', (url: string, init: RequestInit) => server.answer(url, init))
   shown = []
   skips = []
+  rehearsals = []
   overs = []
   crowds = []
   source = new ServerSource(API, PARTY, {
@@ -132,6 +134,7 @@ beforeEach(async () => {
   source.listen({
     snapshot: (raw) => shown.push(raw as Told),
     skip: (play) => skips.push(play),
+    rehearse: (id) => rehearsals.push(id),
   })
   await pass(0)
 })
@@ -286,12 +289,15 @@ describe('what the screen is told', () => {
   it('reads an event that comes in pieces, and passes by what it does not know', async () => {
     const text = ': alive\n\nevent: snapshot\ndata: {"stage": 0, "title": "Ёлка"}\n\n'
     for (const byte of new TextEncoder().encode(text)) server.last.bytes(Uint8Array.of(byte))
+    server.tell('encore', { id: 'a' })
     server.tell('rehearse', { id: 1 })
+    server.tell('rehearse', { id: 'b' })
     server.last.send('event: snapshot\ndata: {"stage"\n\n')
     server.tell('skip', { play: 'a' })
     await pass(100)
     expect(shown).toEqual([{ stage: 0, title: 'Ёлка', version: 1 }])
     expect(skips).toEqual(['a'])
+    expect(rehearsals).toEqual(['b'])
   })
 
   it('comes again after a break in the middle of a snapshot', async () => {

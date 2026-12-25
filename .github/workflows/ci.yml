@@ -103,7 +103,7 @@ jobs:
       - run: npm run build
 
   screen:
-    # Three machines side by side: the light takes two, drawn with no graphics card.
+    # Side by side: what is drawn with no graphics card takes a machine whole.
     name: Screen, ${{ matrix.part }}
     runs-on: ubuntu-24.04
     timeout-minutes: 8
@@ -114,6 +114,9 @@ jobs:
           - { part: light 1, files: light, light: first }
           - { part: light 2, files: light, light: second }
           - { part: sound and picture, files: sound source look build }
+          - { part: midnight, files: midnight }
+          - { part: light of midnight 1, files: whole, midnight: first }
+          - { part: light of midnight 2, files: whole broken, midnight: second }
     defaults:
       run:
         working-directory: frontend
@@ -130,6 +133,7 @@ jobs:
         run: npm run test:screen -- ${{ matrix.files }}
         env:
           SCREEN_LIGHT: ${{ matrix.light }}
+          SCREEN_MIDNIGHT: ${{ matrix.midnight }}
 
   image:
     name: Image

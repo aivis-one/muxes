@@ -7,7 +7,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['probes/**/*.probe.ts'],
-    testTimeout: 200_000,
+    testTimeout: 400_000,
     hookTimeout: 150_000,
     fileParallelism: false,
   },

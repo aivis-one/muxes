@@ -1,10 +1,7 @@
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { build } from 'vite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Bench } from './bench'
 import { MOST, brightness, rises } from './light'
+import { planted, type Edit } from './plant'
 import { noise } from './tones'
 
 const LOOKS: Record<string, string> = {
@@ -72,36 +69,13 @@ describe.skipIf(PART === 'first')('the count of the flashes', () => {
 
   // The hearing of a kick has a pause of its own, so one limit taken away is not seen: both go.
   it('sees it when the limits are taken away', async () => {
-    const dist = mkdtempSync(join(tmpdir(), 'screen-'))
-    const planted: string[] = []
-    const plant = (code: string, id: string, file: string, from: string, to: string): string => {
-      if (!id.endsWith(file)) return code
-      expect(code.split(from)).toHaveLength(2)
-      planted.push(file)
-      return code.replace(from, to)
-    }
-    await build({
-      logLevel: 'error',
-      build: { outDir: dist, emptyOutDir: true },
-      plugins: [
-        {
-          name: 'defect',
-          enforce: 'pre',
-          transform: (code, id) =>
-            plant(
-              plant(code, id, 'fly/beat.js', 'since > 0.28', 'since > 0'),
-              id,
-              'stage/club.js',
-              'since >= 0.34) {',
-              'since >= 0) {',
-            ),
-        },
-      ],
+    const defects: Edit[] = [
+      ['fly/beat.js', 'since > 0.28', 'since > 0'],
+      ['stage/club.js', 'since >= gap) {', 'since >= 0) {'],
+    ]
+    await planted(defects, async (dist) => {
+      await open(dist)
+      expect(rises(await seen('plain', 'show'))).toBeGreaterThan(MOST)
     })
-    expect(planted.sort()).toEqual(['fly/beat.js', 'stage/club.js'])
-    await open(dist)
-    const most = rises(await seen('plain', 'show'))
-    rmSync(dist, { recursive: true })
-    expect(most).toBeGreaterThan(MOST)
   })
 })

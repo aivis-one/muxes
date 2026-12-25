@@ -6,14 +6,15 @@
 // Titles and artists are text of other people: they go in by textContent and nowhere else.
 
 import { Evening, type Trouble, type View } from './evening'
-import type { Entry, Source } from './form'
+import type { Entry, Look, Source } from './form'
+import { MidnightScene } from './midnight'
 import css from './screen.css?inline'
 import { cleanName } from './show/audio/logic.js'
 import { layout } from './show/stage/layout.js'
 import { createStage, type Stage } from './show/stage/stage.js'
 import type { Texts } from '../texts'
 
-export type { Entry, Look, ScreenEvent, Snapshot, Source, Why } from './form'
+export type { Entry, Listener, Look, Midnight, ScreenEvent, Snapshot, Source, Why } from './form'
 
 export type ScreenTexts = Pick<
   Texts,
@@ -28,6 +29,9 @@ export type ScreenTexts = Pick<
   | 'screen_loading'
   | 'screen_network'
   | 'screen_no_picture'
+  | 'screen_warning'
+  | 'midnight_soon'
+  | 'midnight_greeting'
 >
 
 const REST_MS = 3_000
@@ -69,7 +73,8 @@ export function mountScreen(
   full.type = 'button'
   const start = part('button', 'screen-start', texts.screen_start)
   start.type = 'button'
-  root.append(part('style', '', css), now, time, status, noPicture, full, start)
+  const warning = part('p', 'screen-warning', texts.screen_warning)
+  root.append(part('style', '', css), now, time, status, noPicture, full, warning, start)
   element.append(root)
 
   // Without WebGL there is no picture, but the music and the words go on.
@@ -103,15 +108,40 @@ export function mountScreen(
     progress.max = view.length || 1
     progress.value = view.played
     time.hidden = !start.hidden
+    warning.hidden = start.hidden
     say(status, view.trouble && start.hidden ? troubles[view.trouble] : '')
-    if (evening.analyser) stage?.hear(evening.analyser)
+    if (evening.analyser && view.current) stage?.hear(evening.analyser)
   }
 
   const evening: Evening = new Evening({
     send: (event) => source.send(event),
-    look: (look) => stage?.wear(look),
+    now: (now) => midnight.told(now),
+    midnight: (at) => midnight.set(at),
+    look: (look) => {
+      if (midnight.running) waiting.look = look
+      else stage?.wear(look)
+    },
     changed: () => render(evening.view()),
     refused: () => (start.hidden = false),
+  })
+
+  // While midnight is on, neither the look nor the track is changed by a command: the last of
+  // each waits for its end.
+  const waiting: { look?: Look; skip?: string } = {}
+  const midnight: MidnightScene = new MidnightScene({
+    screen: root,
+    words: { soon: texts.midnight_soon, greeting: texts.midnight_greeting },
+    stage,
+    music: { level: (value) => evening.level(value), rest: (on) => evening.rest(on) },
+    context: () => evening.context,
+    refresh: () => source.refresh(),
+    over() {
+      const { look, skip } = waiting
+      delete waiting.look
+      delete waiting.skip
+      if (look) stage?.wear(look)
+      if (skip !== undefined) evening.skip(skip)
+    },
   })
 
   // The laptop does not go to sleep while the show runs: refused, or taken away while the
@@ -182,7 +212,11 @@ export function mountScreen(
   render(evening.view())
   const deaf = source.listen({
     snapshot: (raw) => evening.receive(raw),
-    skip: (play) => evening.skip(play),
+    skip(play) {
+      if (midnight.running) waiting.skip = play
+      else evening.skip(play)
+    },
+    rehearse: (id) => midnight.rehearse(id),
   })
 
   return {
@@ -191,6 +225,7 @@ export function mountScreen(
       gone.abort()
       clearInterval(waking)
       clearTimeout(resting)
+      midnight.close()
       evening.close()
       stage?.close()
       void awake?.release()

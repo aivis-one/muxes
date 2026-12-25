@@ -79,7 +79,7 @@ export class TrackStore {
     const missing = this.wanted.filter(
       ({ track, link }) => !this.held.has(track) && !this.spent.has(link),
     )
-    const now = Date.now()
+    const now = performance.now()
     const until = ({ track }: Wanted): number => this.waits.get(track)?.until ?? 0
     const next = missing.find((each) => until(each) <= now)
     if (next) {
@@ -105,7 +105,7 @@ export class TrackStore {
       } else {
         const tries = this.waits.get(wanted.track)?.tries ?? 0
         const wait = RETRY_MS[Math.min(tries, RETRY_MS.length - 1)] as number
-        this.waits.set(wanted.track, { tries: tries + 1, until: Date.now() + wait })
+        this.waits.set(wanted.track, { tries: tries + 1, until: performance.now() + wait })
       }
       this.hooks.failed(wanted, got)
     }

@@ -7,12 +7,12 @@ import { createSmoke } from "./smoke.js";
 
 // a pulse for the light: at most three a second, however fast the music beats
 export function createPulse() {
-  let since = 9, value = 0, previous = 0;
+  let since = 9, value = 0, previous = 0, gap = 0.34;
   const pulse = (dt, beat) => {
     dt = Math.max(0, dt); // a step back in time must not blow the light up
     since += dt;
     value *= Math.exp(-dt * 6);
-    if (beat - previous > 0.5 && since >= 0.34) {
+    if (beat - previous > 0.5 && since >= gap) {
       value = 1;
       since = 0;
     }
@@ -20,11 +20,27 @@ export function createPulse() {
     return value;
   };
   // for another light that brightens: how long since the last rise, and one of its own counted here
-  pulse.since = () => since;
+  pulse.since = () => (gap === Infinity ? 0 : since);
   pulse.take = () => (since = 0);
   // may the whole picture change now (a programme): with a rise, or a third of a second after the last; it counts as one
-  pulse.ready = () => (since === 0 || since >= 0.34) && ((since = 0), true);
+  pulse.ready = () => (since === 0 || since >= gap) && ((since = 0), true);
+  // CHANGED: added. How far apart the turns are, seconds; Infinity: none is given. Beside another light over the picture
+  // they are wider: that light grows for a while, and three gaps of 0.34 s are so near a second that four rises were
+  // seen in one (measured, MX-13).
+  pulse.apart = (seconds = 0.34) => (gap = seconds);
   return pulse;
+}
+
+// CHANGED: added. The same turn by the clock alone, for a light with no picture of the club beside it. What comes within
+// one frame is one rise.
+export function createTurn(now = () => performance.now()) {
+  let last = -Infinity;
+  return () => {
+    const since = now() - last;
+    if (since >= 10 && since < 400) return false;
+    if (since >= 400) last = now();
+    return true;
+  };
 }
 
 const radial = () => canvasTex(128, 128, (x) => {

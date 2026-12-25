@@ -20,6 +20,7 @@ vi.mock('./show/audio/player.js', () => ({
     analyser = null
     sounding = null
     position = 0
+    resting = false
     startedAt: number[] = []
     refuse: Error | null = null
     constructor(readonly hooks: PlayerHooks<Track>) {
@@ -30,6 +31,10 @@ vi.mock('./show/audio/player.js', () => ({
       this.currentTrack = track
       this.startedAt.push(at)
       this.hooks.onStarted(track)
+    }
+    async ensureAudio() {}
+    rest(on: boolean) {
+      this.resting = on
     }
     leave() {}
     step() {}
@@ -69,6 +74,8 @@ beforeEach(() => {
   refused = 0
   evening = new Evening({
     send: (event) => sent.push(event),
+    now: () => {},
+    midnight: () => {},
     look: () => {},
     changed: () => {},
     refused: () => refused++,
@@ -119,6 +126,16 @@ describe('the evening', () => {
     await vi.waitFor(() => expect(said()).toEqual(['started play-a']))
     expect(player.hooks.getNextTrack()?.id).toBe('again')
     expect(player.hooks.getNextTrack()?.url).toBe(player.currentTrack?.url)
+  })
+
+  it('begins nothing while midnight has its silence, and goes on after it', async () => {
+    evening.rest(true)
+    evening.receive(snapshot(1, [entry('a')]))
+    evening.begin()
+    await new Promise((done) => setTimeout(done, 30))
+    expect(sent).toEqual([])
+    evening.rest(false)
+    await vi.waitFor(() => expect(said()).toEqual(['started play-a']))
   })
 
   it('asks for a press again when the browser refuses the sound', async () => {

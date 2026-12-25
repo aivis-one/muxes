@@ -12,6 +12,7 @@
     "test:screen": "vitest run --config vitest.probes.config.ts"
   },
   "dependencies": {
+    "fireworks-js": "2.10.8",
     "three": "0.188.0",
     "vue": "3.5.44",
     "vue-router": "4.6.4"
