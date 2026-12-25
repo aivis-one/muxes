@@ -11,7 +11,10 @@ import type { Entry, ScreenEvent, Snapshot } from '../src/screen/form'
 import ru from '../src/texts/ru.json'
 
 export const texts = ru
-export const CHROME = '/usr/bin/google-chrome'
+export const CHROME = process.env.SCREEN_CHROME ?? '/usr/bin/google-chrome'
+// The runner has no graphics card: SwiftShader draws, and makes the shaders of the four looks
+// for a quarter of a minute before the page is there.
+const OPENS_MS = 120_000
 
 const PAGE = (
   script: string,
@@ -109,9 +112,15 @@ export class Bench {
     state.bench = bench
     page.on('console', (message) => bench.console.push(message.text()))
     page.on('pageerror', (error) => bench.console.push(`uncaught: ${error.message}`))
-    await page.addInitScript(prepare, { ...options, webgl })
-    await page.goto(at)
-    await page.waitForFunction(() => window.bench?.to, null, { polling: 50, timeout: 60_000 })
+    try {
+      await page.addInitScript(prepare, { ...options, webgl })
+      await page.goto(at, { waitUntil: 'commit' })
+      const there = { polling: 50, timeout: OPENS_MS }
+      await page.waitForFunction(() => window.bench?.to, null, there)
+    } catch (error: unknown) {
+      await bench.close() // one left behind would take the machine from those after it
+      throw error
+    }
     return bench
   }
 
@@ -262,15 +271,16 @@ function prepare({ webgl, frames, spectrum, tap }: Options): void {
     window.output = []
     const { connect } = AudioNode.prototype as { connect: (...args: unknown[]) => AudioNode }
     const code = `registerProcessor('tap', class extends AudioWorkletProcessor {
-      kept = []; at = currentFrame
-      tell() {
-        this.port.postMessage({ at: this.at, samples: Float32Array.from(this.kept) })
-        this.kept = []; this.at = currentFrame
-      }
+      kept = new Float32Array(4096); count = 0; at = currentFrame
       process([input]) {
         // a busy machine passes this node by for some frames, though they are played
-        if (this.kept.length >= 4096 || this.at + this.kept.length !== currentFrame) this.tell()
-        this.kept.push(...(input[0] ?? new Float32Array(128)))
+        if (this.count === 4096 || this.at + this.count !== currentFrame) {
+          this.port.postMessage({ at: this.at, samples: this.kept.slice(0, this.count) })
+          this.count = 0; this.at = currentFrame
+        }
+        if (input[0]) this.kept.set(input[0], this.count)
+        else this.kept.fill(0, this.count, this.count + 128)
+        this.count += 128
         return true
       }
     })`

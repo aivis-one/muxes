@@ -62,8 +62,8 @@ the places (`primer_report/logs.py`).
 No state is kept at module level: `python -m tests.singletons` in `backend/`
 holds it.
 
-CI (`.github/workflows/ci.yml`) runs five jobs: backend, frontend, screen, image
-and check.
+CI (`.github/workflows/ci.yml`) runs five jobs: backend, frontend, screen (in three
+parts side by side), image and check.
 
 ## How a person signs in
 

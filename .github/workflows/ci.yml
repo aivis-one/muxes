@@ -103,9 +103,17 @@ jobs:
       - run: npm run build
 
   screen:
-    name: Screen
+    # Three machines side by side: the light takes two, drawn with no graphics card.
+    name: Screen, ${{ matrix.part }}
     runs-on: ubuntu-24.04
     timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: light 1, files: light, light: first }
+          - { part: light 2, files: light, light: second }
+          - { part: sound and picture, files: sound source look build }
     defaults:
       run:
         working-directory: frontend
@@ -119,7 +127,9 @@ jobs:
       - name: The Chrome of the runner
         run: google-chrome --version
       - name: Probes of the built screen, by its sound and its picture
-        run: npm run test:screen
+        run: npm run test:screen -- ${{ matrix.files }}
+        env:
+          SCREEN_LIGHT: ${{ matrix.light }}
 
   image:
     name: Image

@@ -3,7 +3,7 @@ import { Bench } from './bench'
 import { noise } from './tones'
 
 let bench: Bench
-afterEach(() => bench.close())
+afterEach(() => bench?.close())
 
 const sound = (seconds: number, seed = 5): { body: Buffer } => ({
   body: noise({ seconds, db: -20, seed }),

@@ -1,45 +1,17 @@
 import { writeFileSync } from 'node:fs'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Bench } from './bench'
+import { db, faults, tenthsOf, type Part } from './loudness'
 import { noise, wav } from './tones'
 
 let bench: Bench
-afterEach(() => bench.close())
+afterEach(() => bench?.close())
 
-const db = (energy: number): number => 10 * Math.log10(Math.max(energy, 1e-12))
-
-// The energy of the output by tenths of a second, from the first that is heard.
-async function heard(): Promise<{ tenths: number[]; samples: Float32Array; rate: number }> {
-  const { rate, parts } = await bench.page.evaluate(() => ({
+async function heard(): Promise<{ parts: Part[]; rate: number }> {
+  return bench.page.evaluate(() => ({
     rate: window.rate,
     parts: window.output.map(({ at, samples }) => ({ at, samples: Array.from(samples) })),
   }))
-  // by the clock of the sound: what the machine did not hand over is left out, not joined
-  const start = parts[0]?.at ?? 0
-  const last = parts.at(-1)
-  const samples = new Float32Array((last?.at ?? 0) + (last?.samples.length ?? 0) - start)
-  const size = rate / 10
-  const length = Math.floor(samples.length / size)
-  const sums = new Float64Array(length)
-  const counts = new Float64Array(length)
-  for (const { at, samples: part } of parts) {
-    samples.set(part, at - start)
-    part.forEach((value, i) => {
-      const tenth = Math.floor((at - start + i) / size)
-      if (tenth >= length) return
-      sums[tenth]! += value * value
-      counts[tenth]!++
-    })
-  }
-  // of a tenth that was hardly handed over nothing is said; there are few, and none together
-  const unknown = Array.from(counts, (count) => count < size / 4)
-  expect(unknown.filter(Boolean).length).toBeLessThan(length / 20)
-  expect(unknown.some((one, i) => one && unknown[i + 1])).toBe(false)
-  const tenths = Array.from(sums, (sum, i) => sum / counts[i]!)
-  unknown.forEach((one, i) => {
-    if (one) tenths[i] = tenths[i - 1] ?? 0
-  })
-  return { tenths, samples, rate }
 }
 
 describe('the sound that comes out', () => {
@@ -68,24 +40,53 @@ describe('the sound that comes out', () => {
       expect((at[i] as number) - (at[i - 1] as number)).toBeLessThan(13)
     }
 
-    const { tenths, samples, rate } = await heard()
+    const { parts, rate } = await heard()
     if (process.env.SCREEN_KEEP) {
+      const from = parts[0]?.at ?? 0
+      const last = parts.at(-1) as Part
+      const samples = new Float32Array(last.at + last.samples.length - from)
+      for (const part of parts) samples.set(part.samples, part.at - from)
       writeFileSync(`${process.env.SCREEN_KEEP}/sound.wav`, wav(samples, rate))
     }
-    const first = tenths.findIndex((energy) => db(energy) > -40)
-    const end = tenths.reduce((last, energy, i) => (db(energy) > -40 ? i : last), 0)
+    const tenths = tenthsOf(parts, rate)
+    const missed = tenths.filter((energy) => energy === null).length
+    console.log(`${missed} of ${tenths.length} tenths were not handed over`)
+    const sounds = (energy: number | null): boolean => energy !== null && db(energy) > -40
+    const first = tenths.findIndex(sounds)
+    const end = tenths.reduce<number>((last, energy, i) => (sounds(energy) ? i : last), 0)
     const whole = tenths.slice(first + 1, end)
     expect(whole.length / 10).toBeGreaterThan(42)
     expect(whole.length / 10).toBeLessThan(46)
-    // every track at -17 dB, and in no second of the two fades 3 dB less, or louder than it was
-    expect(Math.min(...whole.map(db))).toBeGreaterThan(-17 - 6) // no hole of a tenth either
-    const seconds = whole
-      .slice(9)
-      .map((_, i) => db(whole.slice(i, i + 10).reduce((a, b) => a + b) / 10) + 17)
-    expect(Math.min(...seconds)).toBeGreaterThan(-3)
-    expect(Math.max(...seconds)).toBeLessThan(2)
+    // every track at -17 dB, no hole, and no more than 3 dB less in the two fades
+    expect(faults(whole, -17)).toEqual([])
     // the silence round the sound is not played; after the last track nothing is
-    expect(tenths.slice(end + 3).every((energy) => db(energy) < -90)).toBe(true)
+    const after = tenths.slice(end + 3).filter((energy) => energy !== null)
+    expect(after.length).toBeGreaterThan(3)
+    expect(after.every((energy) => db(energy) < -90)).toBe(true)
+  })
+
+  it('tells a hole in the sound from a gap in the recording', () => {
+    const rate = 1000
+    const steady = (from: number, seconds: number, value = 1): Part => ({
+      at: from * rate,
+      samples: new Array<number>(seconds * rate).fill(value),
+    })
+    const judged = (...parts: Part[]) => faults(tenthsOf(parts, rate), 0)
+    expect(judged(steady(0, 20))).toEqual([])
+    // silence that was played, of two tenths: a hole
+    const hole = judged(steady(0, 10), steady(10, 0.2, 0), steady(10.2, 9.8))
+    expect(hole).toContain('a hole at 10 s')
+    // the same two tenths, not handed over: nothing is said of them
+    expect(judged(steady(0, 10), steady(10.2, 9.8))).toEqual([])
+    // a hole beside a gap is a hole all the same
+    const both = judged(steady(0, 10), steady(10.2, 0.1, 0), steady(10.3, 9.7))
+    expect(both).toContain('a hole at 10.2 s')
+    // too much was not handed over to say that it is well
+    expect(judged(steady(0, 10), steady(10.6, 9.4))).toContain('nothing known at 10.4 s')
+    const torn = Array.from({ length: 20 }, (_, i) => steady(i, 0.8))
+    expect(judged(...torn).join()).toMatch(/^only \d+ of/)
+    // and a dip of a whole second, with no tenth of silence in it
+    expect(judged(steady(0, 10), steady(10, 1, 0.65), steady(11, 9)).join()).toContain('-3.')
   })
 
   it('test_probe_MX_11_the_network_is_gone_and_back', async () => {
