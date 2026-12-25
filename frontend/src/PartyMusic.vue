@@ -1,0 +1,236 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { onBeforeRouteLeave } from 'vue-router'
+import {
+  filled,
+  lengthOf,
+  musicOf,
+  removeTrack,
+  sizeOf,
+  Uploads,
+  type Music,
+  type Stage,
+  type Track,
+  type Upload,
+} from './music'
+import type { Texts } from './texts'
+
+// The music of a party: the files on their way, and the tracks that are there. What a
+// file and its tags say is somebody's text.
+const props = defineProps<{ apiOrigin: string; texts: Texts; party: string; over: boolean }>()
+const emit = defineEmits<{ over: []; missing: []; out: [] }>()
+
+const music = shallowRef<Music | null>(null)
+const failed = ref(false)
+const wrong = ref(false)
+const removing = ref(new Set<string>())
+const chooser = ref<HTMLInputElement | null>(null)
+
+const uploads = new Uploads(props.apiOrigin, props.party, {
+  stored: (track, size) => {
+    if (music.value !== null) {
+      const { tracks, used } = music.value
+      music.value = { ...music.value, tracks: [...tracks, track], used: used + size }
+    }
+  },
+  over: () => emit('over'),
+  missing: () => emit('missing'),
+  out: () => emit('out'),
+})
+
+const STAGES: Record<Exclude<Stage, 'refused'>, keyof Texts> = {
+  waiting: 'file_waiting',
+  reading: 'file_reading',
+  sending: 'file_sending',
+  saving: 'file_saving',
+}
+const said = (upload: Upload) =>
+  props.texts[upload.stage === 'refused' ? (upload.wrong ?? 'file_failed') : STAGES[upload.stage]]
+const named = (track: Track) => track.title || props.texts.untitled
+
+const count = computed(() => {
+  const { tracks, most } = music.value ?? { tracks: [], most: 0 }
+  return filled(props.texts.music_count, { count: String(tracks.length), most: String(most) })
+})
+const room = computed(() => {
+  const { used, room: all } = music.value ?? { used: 0, room: 0 }
+  return filled(props.texts.music_room, { used: sizeOf(used), room: sizeOf(all) })
+})
+
+async function look(): Promise<void> {
+  failed.value = false
+  const found = await musicOf(props.apiOrigin, props.party)
+  if (found.said === 'done') {
+    music.value = found.value
+  } else if (found.said === 'missing') {
+    emit('missing')
+  } else if (found.said === 'out') {
+    emit('out')
+  } else {
+    failed.value = true
+  }
+}
+
+function add(files: FileList | null | undefined): void {
+  if (music.value !== null && !props.over && files) {
+    uploads.add(files, music.value.most - music.value.tracks.length - uploads.awaited)
+  }
+}
+
+function chosen(): void {
+  add(chooser.value?.files)
+  if (chooser.value !== null) {
+    chooser.value.value = '' // the same files may be chosen again
+  }
+}
+
+async function remove(track: Track): Promise<void> {
+  wrong.value = false
+  removing.value.add(track.id)
+  const done = await removeTrack(props.apiOrigin, props.party, track.id)
+  removing.value.delete(track.id)
+  if (done.said === 'done' || done.said === 'missing') {
+    if (music.value !== null) {
+      const tracks = music.value.tracks.filter((each) => each.id !== track.id)
+      music.value = { ...music.value, tracks }
+    }
+    await look() // the room is of all the parties
+  } else if (done.said === 'out') {
+    emit('out')
+  } else {
+    wrong.value = true
+  }
+}
+
+// The browser asks in its own words before the page is closed.
+function closing(event: BeforeUnloadEvent): void {
+  if (uploads.awaited > 0) {
+    event.preventDefault()
+  }
+}
+onBeforeRouteLeave(() => uploads.awaited === 0 || window.confirm(props.texts.file_leave))
+
+onMounted(() => {
+  window.addEventListener('beforeunload', closing)
+  void look()
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('beforeunload', closing)
+  uploads.stop()
+})
+defineExpose({ stop: () => uploads.stop() })
+</script>
+
+<template>
+  <section data-test="music" @dragover.prevent @drop.prevent="add($event.dataTransfer?.files)">
+    <h3>{{ texts.music }}</h3>
+    <div v-if="failed && music === null" data-test="music-failed">
+      <p role="alert">{{ texts.music_failed }}</p>
+      <button type="button" data-test="retry-music" @click="look">{{ texts.retry }}</button>
+    </div>
+    <p v-else-if="music === null" role="status">{{ texts.loading }}</p>
+    <template v-else>
+      <p data-test="music-count">
+        {{ count }}<br />
+        {{ room }}
+      </p>
+      <template v-if="!over">
+        <input
+          ref="chooser"
+          type="file"
+          multiple
+          hidden
+          accept="audio/*,.mp3,.m4a,.aac,.flac,.wav,.ogg,.opus"
+          data-test="files"
+          @change="chosen"
+        />
+        <button type="button" class="main" data-test="add-music" @click="chooser?.click()">
+          {{ texts.music_add }}
+        </button>
+        <p class="hint">{{ texts.music_hint }}</p>
+      </template>
+
+      <ul v-if="uploads.list.length > 0" data-test="uploads">
+        <li v-for="each in uploads.list" :key="each.key" data-test="upload">
+          <div>
+            <bdi class="title">{{ each.name }}</bdi>
+            <span :role="each.stage === 'refused' ? 'alert' : undefined" data-test="said">
+              {{ said(each) }}
+            </span>
+            <progress v-if="each.stage === 'sending'" :value="each.part" :aria-label="each.name" />
+          </div>
+          <button v-if="each.again" type="button" data-test="again" @click="uploads.again(each)">
+            {{ texts.retry }}
+          </button>
+          <button type="button" data-test="drop" @click="uploads.drop(each)">
+            {{ each.stage === 'refused' ? texts.file_hide : texts.file_cancel }}
+          </button>
+        </li>
+      </ul>
+
+      <p v-if="wrong" role="alert" data-test="track-wrong">{{ texts.track_remove_failed }}</p>
+      <p v-if="music.tracks.length === 0" data-test="no-tracks">{{ texts.no_tracks }}</p>
+      <ul v-else data-test="tracks">
+        <li v-for="track in music.tracks" :key="track.id" data-test="track">
+          <div>
+            <bdi class="title">{{ named(track) }}</bdi>
+            <bdi v-if="track.artist" data-test="artist">{{ track.artist }}</bdi>
+          </div>
+          <span v-if="track.seconds !== null" data-test="length">{{
+            lengthOf(track.seconds)
+          }}</span>
+          <button
+            type="button"
+            :disabled="removing.has(track.id)"
+            :aria-label="`${texts.track_remove}: ${named(track)}`"
+            data-test="track-remove"
+            @click="remove(track)"
+          >
+            {{ texts.track_remove }}
+          </button>
+        </li>
+      </ul>
+    </template>
+  </section>
+</template>
+
+<style scoped>
+section {
+  margin-top: 2rem;
+}
+
+ul {
+  margin: 1rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--color-brand-primary);
+}
+
+li div {
+  display: grid;
+  flex: 1 1 10rem;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.title {
+  font-weight: var(--font-weight-heading);
+}
+
+progress {
+  width: 100%;
+  accent-color: var(--color-brand-primary);
+}
+
+.hint {
+  margin: 0.5rem 0 0;
+}
+</style>

@@ -1,8 +1,9 @@
 """The product's application with routes over its storage, for the probe.
 
 ``uvicorn --factory probes.storage_app:create`` inside the runtime image, this
-directory mounted beside it: the product has no route of a track yet, and the
-storage must be used by the served application, whose log the probe reads.
+directory mounted beside it: the product has no route that gives a link to a track
+yet, and the storage must be used by the served application, whose log the probe
+reads.
 """
 
 import io

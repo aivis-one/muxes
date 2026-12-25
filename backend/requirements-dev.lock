@@ -1788,6 +1788,10 @@ starlette==1.10.0 \
     --hash=sha256:478c0ab3b4ced6e82719849c118fa406f0278a3499c1a898cd15cd31bdc38ce4 \
     --hash=sha256:b8399098d4c1e3522734f7235dc79b1fc967f96cf139c81e0fa30479e0685f9b
     # via fastapi
+tinytag==2.3.4 \
+    --hash=sha256:4ec1257dbf59cf782d2dfd68e61ee372f6c3e33e4db118ca05d15ffc7488311a \
+    --hash=sha256:6add1a1966c7fdc9b787d6aa5df975d7e9c26802a2afda57e12e3ae2f2ed224f
+    # via muxes-backend (pyproject.toml)
 types-pyyaml==6.0.12.20260906 \
     --hash=sha256:bca893ff0d51df5c9053137d5d0e6ccd36e939a196356f1d5c16372422f5137b \
     --hash=sha256:f59c1cc05010b833d2d72287bbaa72610106b28d42d89a907313117faba85212

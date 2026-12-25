@@ -36,13 +36,15 @@ from app.core.redis import REDIS, make_redis, ping
 from app.core.state import Core, install
 from app.core.storage import Storage
 from app.editions import EDITIONS
+from app.music.router import router as music_router
 from app.parties.router import router as parties_router
 from primer_report import Limits, PrimerReport, Seams
 
 SERVICE = "muxes"
 
 # The largest request body the backend accepts, reported in /health.limits
-# for the machine to compare with routes.api.max_body of primer.yaml.
+# for the machine to compare with routes.api.max_body of primer.yaml. The path of
+# the uploads has a limit of its own there; the machine compares the route's alone.
 MAX_UPLOAD_MB = 1
 
 logger = logging.getLogger(__name__)
@@ -98,6 +100,7 @@ def create_app(settings: Settings | None = None) -> ASGIApp:
     app.include_router(login_router)
     app.include_router(access_router)
     app.include_router(parties_router)
+    app.include_router(music_router)
     report = PrimerReport(
         service=SERVICE,
         release=settings.release,

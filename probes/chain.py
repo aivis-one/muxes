@@ -19,6 +19,7 @@ import socket
 import ssl
 import subprocess
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID
@@ -119,12 +120,13 @@ def ask(
     method: str,
     url: str,
     headers: dict[str, str] | None = None,
+    body: bytes | None = None,
 ) -> Answer:
     """One request to an ``https://`` address, by the nginx at ``address``."""
     host, _, path = url.removeprefix("https://").partition("/")
     connection = _To(host, address, trust)
     try:
-        connection.request(method, f"/{path}", headers=headers or {})
+        connection.request(method, f"/{path}", body=body, headers=headers or {})
         got = connection.getresponse()
         return Answer(got.status, got.getheaders(), got.read())
     finally:
@@ -321,10 +323,39 @@ class Chain:
     # -- requests --------------------------------------------------------------
 
     def ask(
-        self, method: str, url: str, headers: dict[str, str] | None = None
+        self,
+        method: str,
+        url: str,
+        headers: dict[str, str] | None = None,
+        body: bytes | None = None,
     ) -> Answer:
-        trust = self._at / "certs" / "fullchain.pem"
-        return ask(self._address, trust, method, url, headers)
+        return ask(self._address, self._trust, method, url, headers, body)
+
+    def begin(
+        self, method: str, url: str, headers: dict[str, str], body: bytes, sent: int
+    ) -> Callable[[], Answer]:
+        """A request whose first ``sent`` bytes are on their way; called, it sends
+        the rest and gives the answer."""
+        host, _, path = url.removeprefix("https://").partition("/")
+        connection = _To(host, self._address, self._trust)
+        connection.putrequest(method, f"/{path}")
+        for name, value in {**headers, "Content-Length": str(len(body))}.items():
+            connection.putheader(name, value)
+        connection.endheaders(body[:sent])
+
+        def end() -> Answer:
+            try:
+                connection.send(body[sent:])
+                got = connection.getresponse()
+                return Answer(got.status, got.getheaders(), got.read())
+            finally:
+                connection.close()
+
+        return end
+
+    @property
+    def _trust(self) -> Path:
+        return self._at / "certs" / "fullchain.pem"
 
     def app(self, method: str, party: UUID, track: UUID, query: str = "") -> object:
         """The application's word on a track, by its domain."""

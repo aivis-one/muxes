@@ -93,7 +93,16 @@ host:
     # 5. Fix: that knob on /auth/telegram/.
     # 6. Rejected: the answer in the fragment or in a form -- the way back is
     #    Telegram's and comms', the query is its one form.
-    api:      { to: "app:8000", max_body: 1M }
+    # The files of the parties' music, one a request, under a path of their own: a
+    # path is the beginning of an address, and no other route takes a large body.
+    # 51M, for the backend itself says no at 50: this nginx's own refusal has no
+    # CORS, and the page would see a network that is down. `buffering: false` -- a
+    # file goes on as it comes, never laid on disk here.
+    api:
+      to: "app:8000"
+      max_body: 1M
+      paths:
+        /api/v1/uploads/: { max_body: 51M, buffering: false }
     # The tracks, by signed links. The machine closes everything but these two
     # paths itself; `/` is what a route to a frontend must have, and answers 404.
     # `buffering: false` -- a track is passed on as it comes, never laid on disk.

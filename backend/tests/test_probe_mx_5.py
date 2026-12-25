@@ -39,8 +39,17 @@ __all__ = ["comms"]
 
 
 @contextmanager
-def server(log: Path, database: str, redis: str, comms: Double) -> Iterator[str]:
-    """The image's own command; what it writes, out and err, goes to ``log``."""
+def server(
+    log: Path,
+    database: str,
+    redis: str,
+    comms: Double,
+    storage: str | None = None,
+    *,
+    kill: bool = False,
+) -> Iterator[str]:
+    """The image's own command; what it writes, out and err, goes to ``log``. At the
+    end it is asked to stop, or killed."""
     port = _free_port()
     command = "uvicorn --factory tests.failing:create_leaking_app --log-config"
     rest = f"logging.json --no-proxy-headers --port {port}"
@@ -48,6 +57,7 @@ def server(log: Path, database: str, redis: str, comms: Double) -> Iterator[str]
         **STORAGE_ENV,
         **SIGN_IN_ENV,
         "COMMS_API_URL": comms.url,
+        **({"STORAGE_ENDPOINT": storage} if storage is not None else {}),
         "DATABASE_URL": database,
         "REDIS_URL": redis,
         "EDITION": "core",
@@ -76,7 +86,7 @@ def server(log: Path, database: str, redis: str, comms: Double) -> Iterator[str]
                     time.sleep(0.1)
             yield url
         finally:
-            running.terminate()
+            running.kill() if kill else running.terminate()
             running.wait(timeout=20)
 
 

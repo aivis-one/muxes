@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref, shallowRef } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { clockInWords, zoneLabel } from './clock'
 import { draftOf, dropDraft, keepDraft } from './kept'
 import {
   changeParty,
@@ -13,10 +12,11 @@ import {
   type Party,
 } from './parties'
 import PartyForm from './PartyForm.vue'
+import PartyMusic from './PartyMusic.vue'
 import type { Texts } from './texts'
 
-// One party: its form, and the way to delete it. A party that is over is only read
-// and deleted. Of two tabs that change one the last stands.
+// One party: its form, its music, and the way to delete it. One that is over comes
+// again with new hours. Of two tabs that change one the last stands.
 const props = defineProps<{ apiOrigin: string; texts: Texts; person: string; id: string }>()
 const emit = defineEmits<{ out: [] }>()
 
@@ -31,6 +31,7 @@ const wrong = ref<keyof Texts | null>(null)
 const saved = ref(false)
 const busy = ref(false)
 const asking = ref(false)
+const music = ref<InstanceType<typeof PartyMusic> | null>(null)
 
 let form: Form | null = null
 
@@ -90,11 +91,16 @@ async function save(): Promise<void> {
   } else if (done.said === 'out') {
     emit('out')
   } else if (done.said === 'conflict') {
-    wrong.value = 'party_over'
-    dropDraft(props.person, path)
-    await look()
+    wrong.value = 'too_many_again'
   } else if (done.said === 'failed') {
     wrong.value = 'save_failed'
+  }
+}
+
+// A place for a file was refused: it ended while the page was open.
+function over(): void {
+  if (party.value !== null) {
+    party.value = { ...party.value, state: 'ended' }
   }
 }
 
@@ -106,6 +112,7 @@ async function remove(): Promise<void> {
   asking.value = false
   if (done.said === 'done' || done.said === 'missing') {
     dropDraft(props.person, path)
+    music.value?.stop() // nothing to ask about: the party is no more
     await router.replace('/')
   } else if (done.said === 'out') {
     emit('out')
@@ -132,22 +139,27 @@ onMounted(look)
       </h2>
       <p data-test="state">{{ texts[party.state] }}</p>
       <p v-if="wrong" role="alert" data-test="wrong">{{ texts[wrong] }}</p>
-      <p v-if="party.state === 'ended'" data-test="over">
-        {{ clockInWords(party.starts) }} — {{ clockInWords(party.ends) }},
-        {{ zoneLabel(party.zone, texts) }}
-      </p>
-      <template v-else>
-        <PartyForm
-          :texts="texts"
-          :start="start"
-          :faults="faults"
-          :busy="busy"
-          :submit="texts.save"
-          @change="changed"
-          @submit="save"
-        />
-        <p v-if="saved" role="status" data-test="saved">{{ texts.saved }}</p>
-      </template>
+      <p v-if="party.state === 'ended'" data-test="over">{{ texts.party_again }}</p>
+      <PartyForm
+        :texts="texts"
+        :start="start"
+        :faults="faults"
+        :busy="busy"
+        :submit="texts.save"
+        @change="changed"
+        @submit="save"
+      />
+      <p v-if="saved" role="status" data-test="saved">{{ texts.saved }}</p>
+      <PartyMusic
+        ref="music"
+        :api-origin="apiOrigin"
+        :texts="texts"
+        :party="party.id"
+        :over="party.state === 'ended'"
+        @over="over"
+        @missing="gone"
+        @out="emit('out')"
+      />
       <div v-if="asking" class="remove" role="group" data-test="asking">
         <p role="alert">
           {{ party.state === 'live' ? texts.remove_ask_live : texts.remove_ask }}

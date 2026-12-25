@@ -82,6 +82,12 @@ def _name_fault(name: str) -> Fault | None:
     return Fault.TOO_LONG if len(name) > NAME_LONGEST else None
 
 
+def checked_name(given: str) -> str | Fault:
+    """The name as it is kept, or what is wrong with it."""
+    name = clean_name(given)
+    return _name_fault(name) or name
+
+
 def moment(clock: str, zone: ZoneInfo) -> datetime | Fault:
     """The moment when the clocks of ``zone`` show ``clock``."""
     if not _CLOCK.fullmatch(clock) or int(clock[:4]) not in _YEARS:
@@ -117,9 +123,9 @@ def make_plan(
     """The plan, or the fields at fault. The hours of a zone nobody knows are not
     looked at. A start in the past is well: the evening has begun already."""
     faults: dict[str, Fault] = {}
-    name = clean_name(name)
-    if (wrong := _name_fault(name)) is not None:
-        faults["name"] = wrong
+    kept = checked_name(name)
+    if isinstance(kept, Fault):
+        faults["name"] = kept
     if zone not in ZONES:
         return {**faults, "zone": Fault.UNKNOWN}
 
@@ -142,4 +148,4 @@ def make_plan(
 
     if faults or isinstance(starts_at, Fault) or isinstance(ends_at, Fault):
         return faults
-    return Plan(name=name, zone=zone, starts_at=starts_at, ends_at=ends_at)
+    return Plan(name=kept, zone=zone, starts_at=starts_at, ends_at=ends_at)

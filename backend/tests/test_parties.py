@@ -21,29 +21,18 @@ from tests.signin import (
     browser,
     client,
     comms,
+    other,
+    owner,
 )
 from tests.test_probe_mx_5 import server
 
-__all__ = ["browser", "client", "comms"]
+__all__ = ["browser", "client", "comms", "other", "owner"]
 
 ENDED = (
     "UPDATE parties SET ends_at = now() - interval '{0}', "
     "starts_at = now() - interval '{0}' - interval '2 hours' WHERE name = '{1}'"
 )
 ROW = "SELECT row_to_json(parties)::text FROM parties WHERE name = '{}'"
-
-
-@pytest.fixture
-def owner(browser: Browser) -> Browser:
-    assert browser.sign_in("7.Anna") == "in"
-    return browser
-
-
-@pytest.fixture
-def other(owner: Browser) -> Browser:
-    other = Browser(owner.client)
-    assert other.sign_in("8.Boris") == "in"
-    return other
 
 
 def names(who: Browser) -> list[tuple[str, str]]:
@@ -123,18 +112,32 @@ def test_the_ended_are_below_the_last_first(owner: Browser, migrated_db: str) ->
     ]
 
 
-def test_a_party_that_is_over_is_read_and_deleted_and_not_changed(
+def test_a_party_that_is_over_is_changed_as_any_other(
     owner: Browser, migrated_db: str
 ) -> None:
-    path = make(owner, starts=hours(-3), ends=hours(2))
-    assert owner.ask("PUT", path, json=form(name="live")).status_code == 200
-    execute(migrated_db, ENDED.format("0", "live"))
-    for asked in (form(), form(name="")):
-        refused = owner.ask("PUT", path, json=asked)
-        over = {"class": "conflict", "message": "The party is over"}
-        assert (refused.status_code, refused.json()) == (409, {"error": over})
-    assert owner.ask("GET", path).json()["name"] == "live"
-    assert owner.ask("GET", path).json()["state"] == "ended"
+    """Changed by MX-7: it was only read and deleted. Its name alone is mended with
+    no new hours; any hour touched, all of the form is judged."""
+    path = make(owner, name="was", starts=hours(-3), ends=hours(2))
+    execute(migrated_db, ENDED.format("30 hours", "was"))
+    was = owner.ask("GET", path).json()
+    assert was["state"] == "ended"
+    named = owner.ask("PUT", path, json={**was, "name": "mended"})
+    assert (named.status_code, named.json()) == (200, {**was, "name": "mended"})
+    empty = owner.ask("PUT", path, json={**was, "name": " "})
+    assert faults(empty) == {"name": "empty"}
+    # one end moved, the other days ago: longer than a day
+    moved = owner.ask("PUT", path, json={**was, "ends": hours(3)})
+    assert faults(moved) == {"ends": "too_long"}
+    past = owner.ask("PUT", path, json={**was, "starts": hours(-34)})
+    assert faults(past) == {"ends": "past"}
+    zone = owner.ask("PUT", path, json={**was, "zone": "Europe/Moscow"})
+    assert faults(zone) == {"ends": "past"}
+    again = owner.ask("PUT", path, json={**was, "starts": hours(1), "ends": hours(5)})
+    assert (again.status_code, again.json()["state"]) == (200, "upcoming")
+    execute(
+        migrated_db,
+        "UPDATE parties SET ends_at = now(), starts_at = now() - interval '2 hours'",
+    )
     assert owner.ask("DELETE", path).status_code == 204
 
 
@@ -312,7 +315,7 @@ def test_twenty_that_are_not_over(
     refused = owner.ask("POST", PARTIES, json=form())
     many = {"class": "conflict", "message": "Too many parties that are not over"}
     assert (refused.status_code, refused.json()) == (409, {"error": many})
-    assert owner.ask("PUT", paths[0], json=form(name="x")).status_code == 200
+    assert owner.ask("PUT", paths[0], json=form(ends=hours(11))).status_code == 200
     make(other)  # another's do not count
     execute(migrated_db, ENDED.format("0", "n5"))
     make(owner)  # nor does one that is over

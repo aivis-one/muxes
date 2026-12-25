@@ -13,6 +13,7 @@ from starlette.routing import BaseRoute
 from app.access.rules import (
     AnyPerson,
     PartyRead,
+    PartyUpload,
     PartyWrite,
     Public,
     Rule,
@@ -23,6 +24,7 @@ from app.main import create_app
 from tests.comms_double import Double
 from tests.conftest import FRONTEND, query_scalar, settings_for
 from tests.failing import inner_app
+from tests.parties import make
 from tests.signin import ATTEMPT, LOGOUT, ME, SESSION, Browser, browser, client, comms
 
 __all__ = ["browser", "client", "comms"]
@@ -42,8 +44,12 @@ ROUTES = {
     "GET /api/v1/parties/{party_id}": PartyRead,
     "PUT /api/v1/parties/{party_id}": PartyWrite,
     "DELETE /api/v1/parties/{party_id}": PartyWrite,
+    "GET /api/v1/parties/{party_id}/tracks": PartyRead,
+    "POST /api/v1/parties/{party_id}/tracks": PartyWrite,
+    "DELETE /api/v1/parties/{party_id}/tracks/{track_id}": PartyWrite,
+    "PUT /api/v1/uploads/{party_id}/{track_id}": PartyUpload,
 }
-CLOSED = (AnyPerson, PartyRead, PartyWrite)
+CLOSED = (AnyPerson, PartyRead, PartyWrite, PartyUpload)
 
 
 def _rules(of: Dependant) -> list[type[Rule]]:
@@ -74,15 +80,17 @@ def test_probe_MX_5_every_route_has_one_rule(
     assert found == {name: [rule] if rule else [] for name, rule in ROUTES.items()}
     # and the rule is kept: without a session, with a bad one
     closed = [name for name, rule in ROUTES.items() if rule in CLOSED]
-    assert len(closed) == 6
+    assert len(closed) == 10
     for name in closed:
         method, path = name.split(" ")
-        path = path.replace("{party_id}", str(uuid4()))
+        for number in ("{party_id}", "{track_id}"):
+            path = path.replace(number, str(uuid4()))
         for token in (None, "x"):
             stranger = Browser(browser.client)
             if token is not None:
                 stranger.cookies.set(SESSION, token)
-            assert stranger.ask(method, path, json=FORM).status_code == 401
+            asked = stranger.ask(method, path, json={**FORM, **FILE})
+            assert asked.status_code == 401, name
     assert browser.sign_in() == "in"
     assert browser.me()[0] == 200
 
@@ -94,18 +102,25 @@ FORM = {
     "ends": "2027-01-01T04:00",
     "attempt": str(uuid4()),
 }
-"""A form in its shape: the refusal is of the person, not of the request."""
+FILE = {"name": "x", "size": 1, "sha256": "0" * 64}
+"""Forms in their shape: the refusal is of the person, not of the request."""
+
+LASTING = "/api/v1/uploads/{party_id}/"
+"""Where a request lasts minutes: it holds nothing, and takes the lock itself."""
 
 
 def _without_its_owner(found: dict[str, list[type[Rule]]]) -> list[str]:
     """The routes with a party in the address that do not ask whose it is, or that
-    change it without its lock."""
+    change it without its lock. Changed by MX-7: whatever the address begins with. A
+    number in an address is a party's, or of something of that party after it."""
     wrong = []
     for name, rules in found.items():
         method, path = name.split(" ")
-        if "/parties/{" in path:
-            asks = [PartyRead] if method == "GET" else [PartyWrite]
-            if rules != asks or "/parties/{party_id}" not in path:
+        if "{" in path:
+            asks: list[type[Rule]] = [PartyRead] if method == "GET" else [PartyWrite]
+            if path.startswith(LASTING):
+                asks = [PartyUpload]
+            if rules != asks or path.partition("{")[2].partition("}")[0] != "party_id":
                 wrong.append(name)
     return wrong
 
@@ -116,7 +131,7 @@ def test_probe_MX_6_every_party_route_asks_its_owner(
     app = inner_app(create_app(settings_for(migrated_db, redis_url)))
     found = rules_of(app.routes)
     assert _without_its_owner(found) == []
-    assert sum("/parties/{party_id}" in name for name in found) == 3
+    assert sum("{party_id}" in name for name in found) == 7
     # the defects it must catch, planted
     router = APIRouter(prefix="/api/v1/parties/{party_id}")
     planted = {"": None, "/any": AnyPerson(), "/read": PartyRead()}
@@ -126,17 +141,49 @@ def test_probe_MX_6_every_party_route_asks_its_owner(
         async def route() -> None: ...
 
         router.add_api_route(
-            f"/tracks{path}", route, methods=["POST"], dependencies=needs
+            f"/queue{path}", route, methods=["POST"], dependencies=needs
         )
     app.include_router(router)
-    needs = [Depends(PartyRead())]
+    needs, person = [Depends(PartyRead())], [Depends(AnyPerson())]
     app.add_api_route("/api/v1/parties/{which}", route, dependencies=needs)
+    # of MX-7: under the uploads, and under an address nobody thought of
+    app.add_api_route("/api/v1/uploads/{party_id}/any", route, dependencies=person)
+    app.add_api_route("/api/v1/uploads/{track_id}", route, dependencies=needs)
+    app.add_api_route("/api/v1/covers/{party_id}", route, dependencies=person)
+    app.add_api_route("/api/v1/tracks/{track_id}", route, dependencies=person)
     assert sorted(_without_its_owner(rules_of(app.routes))) == [
+        "GET /api/v1/covers/{party_id}",
         "GET /api/v1/parties/{which}",
-        "POST /api/v1/parties/{party_id}/tracks",
-        "POST /api/v1/parties/{party_id}/tracks/any",
-        "POST /api/v1/parties/{party_id}/tracks/read",
+        "GET /api/v1/tracks/{track_id}",
+        "GET /api/v1/uploads/{party_id}/any",
+        "GET /api/v1/uploads/{track_id}",
+        "POST /api/v1/parties/{party_id}/queue",
+        "POST /api/v1/parties/{party_id}/queue/any",
+        "POST /api/v1/parties/{party_id}/queue/read",
     ]
+
+
+def test_an_upload_is_of_the_owner_by_its_rule_alone(
+    browser: Browser, comms: Double
+) -> None:
+    """The route of MX-7 takes the lock after it and asks once more: here is a route
+    that does not."""
+
+    async def route() -> None: ...
+
+    app = inner_app(browser.client.app)
+    app.add_api_route(
+        LASTING + "only/this",
+        route,
+        methods=["PUT"],
+        dependencies=[Depends(PartyUpload())],
+    )
+    other = Browser(browser.client)
+    assert (browser.sign_in("7.Anna"), other.sign_in("8.Boris")) == ("in", "in")
+    mine = make(browser).rpartition("/")[2]
+    path = LASTING.format(party_id=mine) + "only/this"
+    codes = [who.ask("PUT", path).status_code for who in (browser, other)]
+    assert codes == [200, 404]
 
 
 def test_a_route_without_its_one_rule_is_seen() -> None:

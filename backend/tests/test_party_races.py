@@ -94,8 +94,9 @@ def test_a_change_waits_and_sees_what_was_done(
     assert asyncio.run(after("SELECT 1")) == (200, "late")
     execute(migrated_db, "DELETE FROM parties")
     assert asyncio.run(after("DELETE FROM parties")) == (404, "")
+    # it ended meanwhile: with new hours it is to come again (changed by MX-7)
     over = "UPDATE parties SET starts_at = now() - interval '2 hours', ends_at = now()"
-    assert asyncio.run(after(over)) == (409, "New Year")
+    assert asyncio.run(after(over)) == (200, "late")
 
 
 def test_the_time_is_asked_after_the_wait(migrated_db: str) -> None:

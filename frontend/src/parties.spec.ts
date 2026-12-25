@@ -397,16 +397,26 @@ describe('a party that is there', () => {
     expect(window.sessionStorage.length).toBe(0)
   })
 
-  it('that ended meanwhile says so, and is read', async () => {
-    stand.answers[CHANGE] = conflict
-    await stand.open(AT)
-    await stand.enter('name', 'x')
+  // Changed by MX-7: it was only read.
+  it('that is over says how it may come again, and comes', async () => {
     stand.answers[READ] = says({ ...PARTY, state: 'ended' })
+    await stand.open(AT)
+    expect(stand.sees('over')).toBe(
+      'Вечеринка кончилась. Чтобы провести её ещё раз с этой музыкой, ' +
+        'поставьте новые начало и конец.',
+    )
+    expect(stand.entered()).toEqual(FORM)
+    stand.answers[CHANGE] = conflict
+    await stand.enter('name', 'x')
     await stand.submit()
-    expect(stand.sees('wrong')).toBe('Вечеринка уже кончилась, изменить её нельзя.')
-    expect(stand.has('submit')).toBe(false)
-    expect(stand.sees('over')).toContain('Омск')
-    expect(stand.has('remove')).toBe(true)
+    expect(stand.sees('wrong')).toBe(
+      'У вас уже 20 вечеринок, которые не кончились. Удалите лишнюю, чтобы провести эту ещё раз.',
+    )
+    expect(stand.entered().name).toBe('x')
+    stand.answers[CHANGE] = says({ ...PARTY, name: 'x' })
+    await stand.submit()
+    expect(stand.has('over')).toBe(false)
+    expect(stand.sees('state')).toBe('Предстоит')
   })
 
   it.each<[Party['state'], string]>([

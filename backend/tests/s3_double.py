@@ -16,6 +16,10 @@ class Double:
     asked: list[tuple[str, str]] = field(default_factory=list)
     bodies: list[bytes] = field(default_factory=list)
     types: list[str | None] = field(default_factory=list)
+    there: dict[str, bytes] = field(default_factory=dict)
+    """What was put and not deleted, by its path."""
+    writes: threading.Event = field(default_factory=threading.Event)
+    """Cleared, it holds every PUT that has come whole, before it is kept."""
     url: str = ""
 
     def turn(self) -> tuple[int, str]:
@@ -25,6 +29,7 @@ class Double:
 @contextmanager
 def s3_double() -> Iterator[Double]:
     double = Double()
+    double.writes.set()
 
     class Handler(BaseHTTPRequestHandler):
         # The client waits for "100 Continue" before it sends a body.
@@ -45,6 +50,12 @@ def s3_double() -> Iterator[Double]:
             double.types.append(self.headers.get("Content-Type"))
             double.asked.append((self.command, self.path))
             status, code = double.turn()
+            if self.command == "PUT":
+                double.writes.wait(20)
+                if status == 200:
+                    double.there[self.path] = double.bodies[-1]
+            elif self.command == "DELETE" and status == 200:
+                double.there.pop(self.path, None)
             body = f"<Error><Code>{code}</Code></Error>".encode() if code else b""
             self.send_response(status)
             self.send_header("Content-Length", str(len(body)))

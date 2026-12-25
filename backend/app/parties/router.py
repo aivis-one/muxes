@@ -1,7 +1,9 @@
 """The parties of the person who is signed in.
 
 The whole form goes in ``PUT``: the zone and the two hours are judged together. Of
-two changes at once the last one stands.
+two changes at once the last one stands. A party that is over is changed as any
+other, and with new hours it is to come again, its music with it: then it counts
+among those that are not over. Its name alone is changed without new hours.
 
 KNOWN CEILING: the list is given whole.
 1. Mechanism: the ended parties of a person are never cleared by themselves; the
@@ -20,7 +22,7 @@ from enum import StrEnum
 from typing import Annotated
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Response
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -29,9 +31,11 @@ from app.access.rules import AnyPerson, PartyRead, PartyWrite, Seen
 from app.access.sessions import Person
 from app.core.database import get_db_reader, get_db_session
 from app.core.errors import AppError, ErrorClass, invalid_fields
+from app.core.state import Core, get_core
+from app.music import places
 from app.parties.locks import Held, hold_person
 from app.parties.models import Party
-from app.parties.plan import Plan, clock_of, make_plan
+from app.parties.plan import Fault, Plan, checked_name, clock_of, make_plan
 
 UNFINISHED_MOST = 20
 
@@ -106,6 +110,20 @@ def _plan(form: Form, now: datetime) -> Plan:
     raise invalid_fields(plan)
 
 
+async def _many(session: AsyncSession, owner_id: uuid.UUID, now: datetime) -> bool:
+    """Has the person as many parties that are not over as one may."""
+    unfinished = await session.scalar(
+        select(func.count())
+        .select_from(Party)
+        .where(Party.owner_id == owner_id, Party.ends_at > now)
+    )
+    return unfinished is None or unfinished >= UNFINISHED_MOST
+
+
+def _too_many() -> AppError:
+    return AppError(ErrorClass.CONFLICT, "Too many parties that are not over")
+
+
 @router.get("")
 async def every(
     person: Annotated[Person, Depends(AnyPerson())],
@@ -140,13 +158,8 @@ async def create(
         response.status_code = 200
         return _view(made, now)
     plan = _plan(form, now)
-    unfinished = await session.scalar(
-        select(func.count())
-        .select_from(Party)
-        .where(Party.owner_id == person.id, Party.ends_at > now)
-    )
-    if unfinished is None or unfinished >= UNFINISHED_MOST:
-        raise AppError(ErrorClass.CONFLICT, "Too many parties that are not over")
+    if await _many(session, person.id, now):
+        raise _too_many()
     party = Party(
         id=uuid.uuid4(),
         owner_id=person.id,
@@ -166,18 +179,34 @@ async def one(seen: Annotated[Seen, Depends(PartyRead())]) -> View:
 
 
 @router.put("/{party_id}")
-async def change(form: Form, held: Annotated[Held, Depends(PartyWrite())]) -> View:
-    """A party that is over stays as it was."""
+async def change(
+    form: Form, held: Annotated[Held, Depends(PartyWrite(owner_first=True))]
+) -> View:
     party = held.party
-    if _state(party, held.now) is State.ENDED:
-        raise AppError(ErrorClass.CONFLICT, "The party is over")
+    before = _view(party, held.now)
+    if (form.zone, form.starts, form.ends) == (before.zone, before.starts, before.ends):
+        name = checked_name(form.name)
+        if isinstance(name, Fault):
+            raise invalid_fields({"name": name})
+        party.name = name
+        return _view(party, held.now)
     plan = _plan(form, held.now)
+    if before.state is State.ENDED and await _many(
+        held.session, party.owner_id, held.now
+    ):
+        raise _too_many()
     party.name, party.zone = plan.name, plan.zone
     party.starts_at, party.ends_at = plan.starts_at, plan.ends_at
     return _view(party, held.now)
 
 
 @router.delete("/{party_id}", status_code=204)
-async def remove(held: Annotated[Held, Depends(PartyWrite())]) -> None:
-    """For good, whatever its state."""
+async def remove(
+    held: Annotated[Held, Depends(PartyWrite())],
+    core: Annotated[Core, Depends(get_core)],
+    after: BackgroundTasks,
+) -> None:
+    """For good, whatever its state, and its music with it."""
+    left = await places.forget(held)
     await held.session.delete(held.party)
+    after.add_task(places.sweep_due, core, held.party.id, left)

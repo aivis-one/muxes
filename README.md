@@ -3,7 +3,8 @@
 A party with two flies on the screen, as a service: a host starts a party,
 guests send their tracks, the flies mix and joke. This is the core of the
 product; for now a person signs in through Telegram, makes parties of their own,
-changes and deletes them. The deploy machine `pridem` installs it from `primer.yaml`.
+changes and deletes them, and brings their music. The deploy machine `pridem`
+installs it from `primer.yaml`.
 
 ## What it is made of
 
@@ -25,10 +26,10 @@ changes and deletes them. The deploy machine `pridem` installs it from `primer.y
 - `backend/` -- the API. `app/main.py` builds the application, `app/core/` is
   what it stands on: the state of one application (`state.py`), the engine and
   the sessions of a request (`database.py`), Redis (`redis.py`), the storage
-  (`storage.py`), the one form of every error (`errors.py`), the refusal of other
-  sites (`origin.py`). `app/access/` is the sign-in, the sessions and the rules of
-  access, `app/parties/` the parties. `primer_report/` serves `/health` and
-  `/ready` and writes JSON logs.
+  (`storage.py`), the one form of every error (`errors.py`), the refusal of
+  other sites (`origin.py`). `app/access/` is the sign-in, the sessions and the
+  rules of access, `app/parties/` the parties, `app/music/` their music.
+  `primer_report/` serves `/health` and `/ready` and writes JSON logs.
 - `frontend/` -- the page. It reads `/config.json`, which its container renders
   from `API_BASE_URL`, `LANGUAGES` and `DEFAULT_LANGUAGE` at start; the image
   carries no instance value. Its colors, fonts and logo are CSS custom
@@ -81,6 +82,9 @@ anybody else it does not exist -- `404`, the same as for one that never was. The
 of the party is its lock: whoever changes anything of it takes that row first, by
 `hold_party` (`backend/app/parties/locks.py`), and there is no other way to take it.
 
+A party that is over keeps its music, and comes again with it: its owner gives it
+new hours. A person has twenty parties that are not over, and no more.
+
 Its hours are those of its place. The page sends and shows them as the clock there
 has them; the API makes moments of them (`backend/app/parties/plan.py`). The zones
 are of the package `tzdata`, by the lock: a new version of it is how a change of the
@@ -89,15 +93,36 @@ law on time gets into the product.
 What a person has entered and not saved lives in their tab, `sessionStorage`
 (`frontend/src/kept.ts`): it outlives a page loaded again and a sign-in.
 
+## How a file becomes a track
+
+The page asks for a place, `POST /api/v1/parties/<party>/tracks`: the name, the size
+and the SHA-256 of the file. Whatever can be refused without the file is refused
+here. Then it sends the file itself, `PUT /api/v1/uploads/<party>/<track>`, the one
+path that takes large bodies (`primer.yaml`). One place takes one upload.
+
+The file comes to a temporary file of the container, is counted, hashed and judged
+by its bytes (`backend/app/music/kinds.py`): mp3, m4a with AAC, aac, flac, wav, ogg
+with Vorbis, Opus or FLAC. Only then it goes to the storage. Its title, artist and
+length are read from its tags by `tinytag`, which is let to read so much and no more,
+else from its name (`about.py`).
+
+The limits (`places.py`): 200 tracks a party, 50 MB a file, 10 GB a person, over all
+of their parties; two minutes to begin an upload, thirty to end it.
+
+**No file lies in the storage that the database does not know.** The row of a track
+is there before its file. What is removed is written into `leftovers` first, then
+deleted from the storage, then struck out; what the storage did not delete stays
+written down.
+
 ## How a track is read
 
-A track lies in the storage as `<party>/<track>`, two UUIDs. The backend puts it
-there and signs a link to it, good for a time it is asked for, seven days at the
-most. A browser reads by the link from the domain `files`: the machine's nginx,
-then the frontend's, then the storage, which judges the signature. That domain
-gives nothing else: GET of a track alone, to the page of the domain `frontend`
-alone, and every refusal says so to that page (403 -- the link is wrong or out of
-time, 404 -- no track, 502 -- the storage is down).
+A track lies in the storage as `<party>/<track>`, two UUIDs. The backend signs a
+link to it, good for a time it is asked for, seven days at the most. A browser
+reads by the link from the domain `files`: the machine's nginx, then the
+frontend's, then the storage, which judges the signature. That domain gives
+nothing else: GET of a track alone, to the page of the domain `frontend` alone,
+and every refusal says so to that page (403 -- the link is wrong or out of time,
+404 -- no track, 502 -- the storage is down).
 
 A link is a secret. It is in no log of the application and the frontend; the
 machine's nginx writes it into its own (the marker in `primer.yaml`). Without the
@@ -131,5 +156,7 @@ one moved is an alarm of **tag**. The releases listed as made by hand
 - The storage: From VELO2026-app/velo@d69f121 -- its stack, its registry, its
   client; From aivis-one/aivis@323e35f -- the signing for a public address. The
   files name their paths.
+- The reading of a file's name (`backend/app/music/about.py`): the thought of
+  `bare`, From aivis-one/DJMUXES@822ef83: server/library.py, written anew.
 - The files that begin with `From inzoddwetrust/primer-panel@a8e18fe` and a
   path, and the service `redis` of `docker-compose.yml`: from there, copied once.

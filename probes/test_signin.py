@@ -18,9 +18,14 @@ class Browser:
         self._chain = chain
         self.cookies: dict[str, str] = {}
 
-    def ask(self, method: str, url: str) -> Answer:
+    @property
+    def headers(self) -> dict[str, str]:
         kept = "; ".join(f"{name}={value}" for name, value in self.cookies.items())
-        got = self._chain.ask(method, url, {"Origin": PAGE, "Cookie": kept})
+        return {"Origin": PAGE, "Cookie": kept}
+
+    def ask(self, method: str, url: str, body: bytes | None = None) -> Answer:
+        kind = {} if body is None else {"Content-Type": "application/json"}
+        got = self._chain.ask(method, url, self.headers | kind, body)
         for line in got.all("set-cookie"):
             name, _, rest = line.partition("=")
             self.cookies[name] = rest.partition(";")[0]

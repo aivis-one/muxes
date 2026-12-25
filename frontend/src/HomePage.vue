@@ -68,8 +68,8 @@ async function leave(): Promise<void> {
   if (await signOut(props.apiOrigin)) {
     dropDraftsBut(null)
     refused.value = null
+    out() // the page is closed first: it would ask about its uploads
     await router.replace('/')
-    out()
   } else {
     stayed.value = true
   }

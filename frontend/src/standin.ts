@@ -1,9 +1,11 @@
 // For the specs: the page at an address of its own, and a stand-in of the API.
 
+import { createHash } from 'node:crypto'
 import { vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createWebHistory, type Router } from 'vue-router'
 import HomePage from './HomePage.vue'
+import type { Music, Track } from './music'
 import type { Party } from './parties'
 import { createPageRouter } from './router'
 import { BUILT_IN, type Texts } from './texts'
@@ -19,6 +21,10 @@ export const AT = `/parties/${ID}`
 export const READ = `GET ${API}/api/v1${AT}`
 export const CHANGE = `PUT ${API}/api/v1${AT}`
 export const REMOVE = `DELETE ${API}/api/v1${AT}`
+
+export const MUSIC = `${READ}/tracks`
+export const TAKE = `POST ${API}/api/v1${AT}/tracks`
+export const UPLOADS = `${API}/api/v1/uploads/${ID}`
 
 export type Answer = () => Response | Promise<Response>
 export const says =
@@ -41,12 +47,75 @@ export const PARTY: Party = {
   state: 'upcoming',
 }
 
+export const track = (id: string, given: Partial<Track> = {}): Track => ({
+  id,
+  title: id,
+  artist: '',
+  seconds: null,
+  ...given,
+})
+export const music = (tracks: Track[] = [], given: Partial<Music> = {}): Music => ({
+  tracks,
+  most: 200,
+  used: 0,
+  room: 10 * 2 ** 30,
+  ...given,
+})
+
+// A file on its way: the spec says how much has gone, and what came back.
+export class Sent {
+  static all: Sent[] = []
+  method = ''
+  address = ''
+  headers: Record<string, string> = {}
+  withCredentials = false
+  body: unknown = null
+  status = 0
+  responseText = ''
+  aborted = false
+  upload: { onprogress: ((event: object) => void) | null } = { onprogress: null }
+  onload: (() => void) | null = null
+  onerror: (() => void) | null = null
+  onabort: (() => void) | null = null
+
+  open(method: string, address: string): void {
+    this.method = method
+    this.address = address
+  }
+  setRequestHeader(name: string, value: string): void {
+    this.headers[name] = value
+  }
+  send(body: unknown): void {
+    this.body = body
+    Sent.all.push(this)
+  }
+  abort(): void {
+    this.aborted = true
+    this.onabort?.()
+  }
+  async gone(part: number): Promise<void> {
+    this.upload.onprogress?.({ loaded: part * 1000, total: 1000 })
+    await settled()
+  }
+  async back(status: number, body: unknown): Promise<void> {
+    this.status = status
+    this.responseText = typeof body === 'string' ? body : JSON.stringify(body)
+    this.onload?.()
+    await settled()
+  }
+  async lost(): Promise<void> {
+    this.onerror?.()
+    await settled()
+  }
+}
+
 export class Stand {
   answers: Record<string, Answer> = {
     [ME]: person('Анна'),
     [LOGOUT]: gone,
     [LIST]: says({ parties: [] }),
     [READ]: says(PARTY),
+    [MUSIC]: says(music()),
   }
   asked: [string, RequestInit][] = []
   page: VueWrapper | null = null
@@ -55,6 +124,13 @@ export class Stand {
   constructor() {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     vi.spyOn(console, 'warn').mockImplementation(() => {})
+    // The browser counts it on another thread, and two files end in any order.
+    vi.spyOn(crypto.subtle, 'digest').mockImplementation(async (kind, data) => {
+      const hash = createHash(String(kind).replace('-', '').toLowerCase())
+      return Uint8Array.from(hash.update(new Uint8Array(data as ArrayBuffer)).digest()).buffer
+    })
+    Sent.all = []
+    vi.stubGlobal('XMLHttpRequest', Sent)
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string, init: RequestInit) => {
@@ -85,8 +161,9 @@ export class Stand {
     return this.page
   }
 
-  close(): void {
+  async close(): Promise<void> {
     this.page?.unmount()
+    await settled() // what a page asks as it goes
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
     window.sessionStorage.clear()

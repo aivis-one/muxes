@@ -8,6 +8,7 @@ import source from './App.vue?raw'
 import home from './HomePage.vue?raw'
 import form from './PartyForm.vue?raw'
 import list from './PartyList.vue?raw'
+import tracks from './PartyMusic.vue?raw'
 import party from './PartyPage.vue?raw'
 import page from '../index.html?raw'
 import { createPageRouter } from './router'
@@ -55,7 +56,7 @@ describe('App', () => {
   })
 
   it('takes colors, fonts and the logo only from custom properties', () => {
-    for (const each of [source, home, form, list, party]) {
+    for (const each of [source, home, form, list, tracks, party]) {
       const style = each.slice(each.indexOf('<style'))
       expect(style.length).toBeGreaterThan(50)
       expect(style).not.toMatch(LITERAL)
@@ -63,5 +64,10 @@ describe('App', () => {
     const controls = readFileSync('src/controls.css', 'utf-8') // vitest runs in frontend/
     expect(controls).toContain('var(--color-brand-primary)')
     expect(controls).not.toMatch(LITERAL)
+  })
+
+  it('hides what is hidden, though a field has a display of its own', () => {
+    const controls = readFileSync('src/controls.css', 'utf-8')
+    expect(controls).toMatch(/^\[hidden\] \{\n {2}display: none;\n\}$/m)
   })
 })

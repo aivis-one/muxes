@@ -30,7 +30,7 @@ export type Outcome<T> =
   | { said: 'done'; value: T }
   | { said: 'faults'; faults: Faults }
   | { said: 'missing' } // no such party: another's, deleted, never was
-  | { said: 'conflict' } // it is over; or there are too many
+  | { said: 'conflict' } // there are too many that are not over
   | { said: 'out' } // nobody is signed in
   | { said: 'failed' }
 

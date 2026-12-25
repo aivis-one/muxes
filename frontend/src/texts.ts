@@ -57,7 +57,8 @@ export interface Texts {
   saved: string
   save_failed: string
   too_many: string
-  party_over: string
+  too_many_again: string
+  party_again: string
   remove: string
   remove_ask: string
   remove_ask_live: string
@@ -75,6 +76,35 @@ export interface Texts {
   end_too_long: string
   end_past: string
   field_wrong: string
+  music: string
+  music_add: string
+  music_hint: string
+  music_count: string
+  music_room: string
+  music_failed: string
+  no_tracks: string
+  untitled: string
+  track_remove: string
+  track_remove_failed: string
+  file_waiting: string
+  file_reading: string
+  file_sending: string
+  file_saving: string
+  file_cancel: string
+  file_hide: string
+  file_leave: string
+  file_empty: string
+  file_too_big: string
+  file_not_music: string
+  file_alac: string
+  file_twice: string
+  file_too_many: string
+  file_no_room: string
+  file_broken: string
+  file_unread: string
+  file_over: string
+  file_wrong: string
+  file_failed: string
   city_kaliningrad: string
   city_moscow: string
   city_samara: string

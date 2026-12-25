@@ -1,0 +1,107 @@
+"""The probe of MX-7 on a server: a file goes from the page's requests through the
+machine's nginx to the storage, and is read back through both proxies.
+
+The product gives no link to a track yet: the link is of the probe's own route."""
+
+import hashlib
+import json
+import time
+from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid4
+
+from probes.chain import API, Answer, Chain
+from probes.test_signin import PAGE, Browser
+from probes.track import content
+
+MIB = 1024 * 1024
+FRAME = b"\xff\xfb\x90\x00" + bytes(413)
+NAME = "Invented-name-of-a-file"
+PARTIES = f"https://{API}/api/v1/parties"
+
+
+def music(size: int) -> bytes:
+    """An mp3 by its beginning, no two alike."""
+    return FRAME * 3 + content(uuid4(), size - 3 * len(FRAME))
+
+
+def said(answer: Answer) -> dict[str, object]:
+    found = json.loads(answer.body)
+    assert isinstance(found, dict)
+    return found
+
+
+def new_party(owner: Browser) -> str:
+    now = datetime.now(UTC)
+    starts, ends = (
+        (now + timedelta(hours=ahead)).strftime("%Y-%m-%dT%H:%M") for ahead in (1, 5)
+    )
+    form = {"name": "x", "zone": "UTC", "starts": starts, "ends": ends}
+    asked = json.dumps({**form, "attempt": str(uuid4())}).encode()
+    made = owner.ask("POST", PARTIES, asked)
+    assert made.status == 201, made.body
+    return str(said(made)["id"])
+
+
+def place(owner: Browser, party: str, body: bytes) -> str:
+    form = {
+        "name": f"{NAME}.mp3",
+        "size": len(body),
+        "sha256": hashlib.sha256(body).hexdigest(),
+    }
+    taken = owner.ask("POST", f"{PARTIES}/{party}/tracks", json.dumps(form).encode())
+    assert taken.status == 201, taken.body
+    return f"https://{API}/api/v1/uploads/{party}/{said(taken)['id']}"
+
+
+def tracks(owner: Browser, party: str) -> object:
+    return said(owner.ask("GET", f"{PARTIES}/{party}/tracks"))["tracks"]
+
+
+def test_probe_MX_7_a_file_goes_all_the_way(chain: Chain) -> None:
+    owner = Browser(chain)
+    assert owner.sign_in("7000000003.Invented-Vera") == f"{PAGE}/"
+    party = new_party(owner)
+    file = {"Content-Type": "application/octet-stream"}
+    links = []
+    for size in (100_000, 50 * MIB):
+        body = music(size)
+        sent = chain.ask("PUT", place(owner, party, body), owner.headers | file, body)
+        assert sent.status == 200, sent.body
+        assert sent.all("access-control-allow-origin") == [PAGE]
+        track = said(sent)
+        assert track["title"] == NAME
+        assert track in tracks(owner, party)  # type: ignore[operator]
+        link = chain.link(UUID(party), UUID(str(track["id"])))
+        whole = chain.ask("GET", link)
+        assert (whole.status, whole.all("content-type")) == (200, ["audio/mpeg"])
+        assert whole.body == body
+        links.append(link)
+
+    # A file reaches the application as it comes, not when the nginx has it whole:
+    # with half of it sent the place is taken already.
+    body = music(3 * MIB)
+    where = place(owner, party, body)
+    end = chain.begin("PUT", where, owner.headers | file, body, 2 * MIB)
+    assert chain.ask("PUT", where, owner.headers | file, body).status == 409
+    assert end().status == 200
+
+    # The limit of the path is its own: the application says no to what is over
+    # 50 MB, and every other address takes no more than before.
+    over = {"name": "x", "size": 50 * MIB + 1, "sha256": "0" * 64}
+    refused = owner.ask("POST", f"{PARTIES}/{party}/tracks", json.dumps(over).encode())
+    assert refused.status == 422
+    where = place(owner, party, music(2000))
+    longer = chain.ask("PUT", where, owner.headers, bytes(50 * MIB + 1))
+    assert (longer.status, longer.all("access-control-allow-origin")) == (422, [PAGE])
+    large = chain.ask("POST", PARTIES, owner.headers, bytes(MIB + 1))
+    assert large.status == 413
+
+    # gone with the party, and from the storage right after the answer
+    assert owner.ask("DELETE", f"{PARTIES}/{party}").status == 204
+    deadline = time.monotonic() + 10
+    while {chain.ask("GET", link).status for link in links} != {404}:
+        assert time.monotonic() < deadline
+        time.sleep(0.2)
+    for name in ("app", "frontend", "edge"):
+        assert NAME not in chain.log(name), name
+    assert "/api/v1/uploads/" in chain.log("app")

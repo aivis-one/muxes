@@ -11,7 +11,11 @@ party in its address has a rule of the party (``tests/test_rules.py``).
 - ``PartyRead``, ``PartyWrite`` -- the owner of the party in the address. To any
   other person there is no such party: ``not_found``, the same for one that is
   another's, one that never was and an address that names none. A write has the
-  party under its lock (``app/parties/locks.py``), the first the request takes.
+  party under its lock (``app/parties/locks.py``), the first the request takes;
+  with ``owner_first`` -- after the lock of the owner, for what is counted over all
+  of their parties;
+- ``PartyUpload`` -- the same owner, for a request that lasts minutes: nothing is
+  held when the route begins, neither a lock nor a connection.
 
 The session is read before the route and in a transaction of its own, closed at
 once. A request that has passed goes to its end though the person signs out
@@ -32,7 +36,7 @@ from app.access.sessions import COOKIE, Person, person_of
 from app.core.database import get_db_reader, get_db_session
 from app.core.errors import PHRASE, AppError, ErrorClass
 from app.core.state import Core, get_core
-from app.parties.locks import Held, hold_party
+from app.parties.locks import Held, hold_party, hold_person
 from app.parties.models import Party
 
 _UUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
@@ -58,8 +62,9 @@ def _no_party() -> AppError:
     return AppError(ErrorClass.NOT_FOUND, PHRASE[ErrorClass.NOT_FOUND])
 
 
-def _party_id(given: str) -> uuid.UUID:
-    """The party an address names: a UUID as the product writes it."""
+def id_of(given: str) -> uuid.UUID:
+    """The party, or anything of it, an address names: a UUID as the product
+    writes it."""
     if not _UUID.fullmatch(given):
         raise _no_party()
     return uuid.UUID(given)
@@ -104,7 +109,7 @@ class PartyRead(Rule):
         found = (
             await session.execute(
                 select(Party, func.now()).where(
-                    Party.id == _party_id(party_id), Party.owner_id == person.id
+                    Party.id == id_of(party_id), Party.owner_id == person.id
                 )
             )
         ).one_or_none()
@@ -115,13 +120,38 @@ class PartyRead(Rule):
 
 
 class PartyWrite(Rule):
+    def __init__(self, *, owner_first: bool = False) -> None:
+        self._owner_first = owner_first
+
     async def __call__(
         self,
         party_id: str,
         person: _Current,
         session: Annotated[AsyncSession, Depends(get_db_session)],
     ) -> Held:
-        held = await hold_party(session, _party_id(party_id), owner_id=person.id)
+        number = id_of(party_id)
+        if self._owner_first:  # their own row: a stranger waits for nobody else
+            await hold_person(session, person.id)
+        held = await hold_party(session, number, owner_id=person.id)
         if held is None:
             raise _no_party()
         return held
+
+
+class PartyUpload(Rule):
+    """The person and the party, which is theirs."""
+
+    async def __call__(
+        self,
+        party_id: str,
+        person: _Current,
+        core: Annotated[Core, Depends(get_core)],
+    ) -> tuple[Person, uuid.UUID]:
+        number = id_of(party_id)
+        async with core.sessions() as session:
+            mine = await session.scalar(
+                select(Party.id).where(Party.id == number, Party.owner_id == person.id)
+            )
+        if mine is None:
+            raise _no_party()
+        return person, number

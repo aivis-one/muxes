@@ -48,10 +48,11 @@ class Browser:
         path: str,
         headers: dict[str, str] | None = None,
         json: object = None,
+        content: bytes | None = None,
     ) -> httpx.Response:
         self.client.cookies = httpx.Cookies(self.cookies)
         answer: httpx.Response = self.client.request(
-            method, path, headers=headers, json=json
+            method, path, headers=headers, json=json, content=content
         )
         self.cookies = httpx.Cookies(self.client.cookies)
         self.client.cookies = httpx.Cookies()
@@ -96,8 +97,30 @@ def client(
 
 
 @pytest.fixture
+def owner(browser: Browser) -> Browser:
+    assert browser.sign_in("7.Anna") == "in"
+    return browser
+
+
+@pytest.fixture
+def other(owner: Browser) -> Browser:
+    other = Browser(owner.client)
+    assert other.sign_in("8.Boris") == "in"
+    return other
+
+
+@pytest.fixture
 def browser(client: TestClient) -> Browser:
     return Browser(client)
 
 
-__all__ = ["API", "Browser", "browser", "client", "comms", "end"]
+__all__ = [
+    "API",
+    "Browser",
+    "browser",
+    "client",
+    "comms",
+    "end",
+    "other",
+    "owner",
+]

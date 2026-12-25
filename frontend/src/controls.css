@@ -42,6 +42,11 @@ select {
   color: var(--color-text);
 }
 
+/* The display of a field above would show one that is hidden. */
+[hidden] {
+  display: none;
+}
+
 a {
   color: var(--color-link);
 }

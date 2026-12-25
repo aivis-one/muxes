@@ -1,7 +1,7 @@
 """The locks of rows: every one the product takes by hand is taken here.
 
 THE LOCK OF A PARTY is the row of the party. Whoever changes the party or anything
-of it -- its fields, and later its music, queue, screen and guests -- takes it
+of it -- its fields, its music, and later its queue, screen and guests -- takes it
 first, by ``hold_party``, and holds it to the end of the transaction. There is no
 second way to take it, and a test holds that (``tests/test_locks.py``): a route
 comes through the rule ``PartyWrite``, which calls it; whoever is no route, by
@@ -11,7 +11,10 @@ THE ORDER is one: the row of a person, then that of a party. Whoever holds a par
 takes no person after it.
 
 WHO WRITES A PARTY today: ``POST`` (under the lock of its owner, for there is no
-row yet), ``PUT`` and ``DELETE`` (under its own).
+row yet), ``PUT`` (under both: a party that was over counts again), ``DELETE`` (under
+its own). WHO WRITES ITS MUSIC (``app/music/places.py``): a place for a file is
+taken under both, for the room is of all the parties of a person; everything else --
+the beginning and the end of an upload, a removal -- under the party's own.
 
 THE TIME of a change is asked after the lock is held, by a statement of its own.
 ``now()`` is the beginning of the transaction, and the clock of the locking
@@ -66,8 +69,8 @@ async def hold_party(
 
 
 async def hold_person(session: AsyncSession, user_id: uuid.UUID) -> datetime:
-    """The lock of a person, for what they make: two of their requests to create
-    go one after the other. The time after it is taken."""
+    """The lock of a person, for what is counted over all they have: two of their
+    requests that add to it go one after the other. The time after it is taken."""
     query = select(User.id).where(User.id == user_id).with_for_update(key_share=True)
     await session.execute(query)
     return await _now(session)

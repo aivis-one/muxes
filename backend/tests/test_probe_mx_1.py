@@ -120,9 +120,11 @@ def test_probe_MX_1_migrations_go_up_down_and_up(clean_db: str) -> None:
     up, on an empty database and on one with people; a table that is not ours
     keeps its rows. Changed by MX-5: the first tables of the product."""
     script = ScriptDirectory.from_config(Config(str(ALEMBIC_INI)))
-    assert script.get_heads() == ["0003"]
+    assert script.get_heads() == ["0004"]
     command.upgrade(alembic_config(), "head")
-    assert query_scalar(clean_db, TABLES) == "alembic_version,parties,sessions,users"
+    assert query_scalar(clean_db, TABLES) == (
+        "alembic_version,leftovers,parties,sessions,tracks,users"
+    )
     execute(
         clean_db,
         "CREATE TABLE of_another (id integer)",
@@ -135,7 +137,7 @@ def test_probe_MX_1_migrations_go_up_down_and_up(clean_db: str) -> None:
         assert query_scalar(clean_db, version) == "0001"
         assert query_scalar(clean_db, TABLES) == "alembic_version,of_another"
         command.upgrade(alembic_config(), "head")
-        assert query_scalar(clean_db, version) == "0003"
+        assert query_scalar(clean_db, version) == "0004"
         assert query_scalar(clean_db, "SELECT count(*) FROM users") == 0
     assert query_scalar(clean_db, "SELECT count(*) FROM of_another") == 2
 
@@ -149,6 +151,22 @@ def test_the_step_of_the_parties_keeps_the_people(clean_db: str) -> None:
     command.upgrade(alembic_config(), "head")
     assert query_scalar(clean_db, "SELECT count(*) FROM users") == 1
     assert query_scalar(clean_db, "SELECT count(*) FROM parties") == 0
+
+
+def test_the_step_of_the_music_keeps_the_parties(clean_db: str) -> None:
+    """Down and up again with a track and a file that is left: both go."""
+    command.upgrade(alembic_config(), "head")
+    track = (
+        "INSERT INTO tracks (id, party_id, sha256, size, title, artist, claimed) "
+        "SELECT id, id, repeat('a', 64), 1, '', '', true FROM parties"
+    )
+    left = "INSERT INTO leftovers SELECT id, id, now() FROM parties"
+    execute(clean_db, *PERSON, PARTY, track, left)
+    command.downgrade(alembic_config(), "-1")
+    assert query_scalar(clean_db, TABLES) == "alembic_version,parties,sessions,users"
+    command.upgrade(alembic_config(), "head")
+    assert query_scalar(clean_db, "SELECT count(*) FROM parties") == 1
+    assert query_scalar(clean_db, "SELECT count(*) FROM tracks") == 0
 
 
 def test_the_migrations_make_the_tables_of_the_models(migrated_db: str) -> None:
@@ -165,7 +183,9 @@ def test_the_migrations_make_the_tables_of_the_models(migrated_db: str) -> None:
         finally:
             await engine.dispose()
 
-    assert {"users", "sessions", "parties"} <= set(Base.metadata.tables)
+    assert {"users", "sessions", "parties", "tracks", "leftovers"} <= set(
+        Base.metadata.tables
+    )
     assert asyncio.run(run()) == []
 
 

@@ -23,7 +23,7 @@ export interface Zone {
   label: string
 }
 
-const language = () => document.documentElement.lang || 'ru'
+export const language = () => document.documentElement.lang || 'ru'
 
 export function browserZone(): string {
   return new Intl.DateTimeFormat().resolvedOptions().timeZone

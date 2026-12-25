@@ -11,6 +11,7 @@ from alembic import context
 from sqlalchemy.engine import Connection
 
 import app.access.models
+import app.music.models
 import app.parties.models  # noqa: F401 -- the tables of Base.metadata
 from app.core.database import Base, database_url, make_engine
 from primer_report import configure_logging
