@@ -147,7 +147,7 @@
   font-size: calc(var(--u) * 1.75);
   font-weight: 700;
   line-height: 1.05;
-  text-wrap: balance;
+  white-space: nowrap;
   text-shadow: 0 0 calc(var(--u) * 0.6) #000;
 }
 .screen-full {

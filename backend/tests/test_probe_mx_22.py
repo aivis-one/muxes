@@ -452,7 +452,15 @@ def test_a_closed_party_is_not_arranged(migrated_db: str) -> None:
 
 def test_the_step_of_the_order_keeps_a_party_that_goes_on(clean_db: str) -> None:
     """The server is updated in the middle of an evening: what sounds, what is next and
-    the whole order are the same, and those heard come back in their time."""
+    the whole order are the same, and those heard come back in their time. Changed by
+    MX-15: of the party what the schema before had, for a later step has columns of its
+    own, and takes them away as it goes down."""
+    command.upgrade(alembic_config(), "0010")
+    columns = query_scalar(
+        clean_db,
+        "SELECT string_agg(column_name, ', ' ORDER BY ordinal_position) "
+        "FROM information_schema.columns WHERE table_name = 'parties'",
+    )
     command.upgrade(alembic_config(), "head")
     mine = party(clean_db)
     good(clean_db, mine, 9)
@@ -467,7 +475,7 @@ def test_the_step_of_the_order_keeps_a_party_that_goes_on(clean_db: str) -> None
         "FROM turns"
     )
     sounds = "SELECT playing::text FROM playing"
-    whole = "SELECT parties::text FROM parties"
+    whole = f"SELECT ROW({columns})::text FROM parties"  # noqa: S608
     was = [query_scalar(clean_db, each) for each in (shown, sounds, whole)]
     nths = "SELECT string_agg(coalesce(nth::text, '-'), ' ' ORDER BY place) FROM turns"
     assert query_scalar(clean_db, nths) == "- - - - - 1 2 3 4"

@@ -19,7 +19,7 @@ from app.screens import passes
 from app.screens.crowd import Crowd
 from app.screens.stream import tell
 from app.worker.__main__ import Own
-from tests.conftest import FRONTEND
+from tests.conftest import BOT, FRONTEND
 from tests.evening import evening, good, playing, see
 from tests.served import Listening, Screen, pass_of, served
 from tests.signin import SESSION
@@ -277,6 +277,7 @@ def test_a_press_is_taken_by_one_stream_alone(migrated_db: str) -> None:
                 storage=own.storage,
                 crowd=crowd,
                 rehearsals=rehearsals,
+                settings=SimpleNamespace(telegram_bot_url=BOT),
             ),
         )
         number, page = UUID(mine), uuid4()

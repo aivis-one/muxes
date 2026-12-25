@@ -102,6 +102,54 @@ describe('the code of the guests', () => {
     expect(await code.isVisible()).toBe(false)
   })
 
+  // The laptop has the fonts it has: of the two named each is taken where it is, and the
+  // letters set apart are wider than those of any.
+  it.each(SIZES)('has its words in one line by any font at $width x $height', async (size) => {
+    bench = await Bench.open({ webgl: false, silent: true, size })
+    const { page } = bench
+    await bench.tell([], { invite: LINK })
+    await bench.start()
+    const code = page.locator('.screen-code')
+    await code.waitFor()
+    const side = (await code.locator('canvas').boundingBox())?.width
+    for (const style of [
+      '',
+      "font-family: 'DejaVu Sans', Verdana, sans-serif",
+      "font-family: 'Liberation Sans Narrow', 'Arial Narrow', sans-serif",
+      'letter-spacing: 0.4em',
+    ]) {
+      const found = await page.evaluate((style) => {
+        const root = document.querySelector('.screen') as HTMLElement
+        const label = document.querySelector('.screen-code p') as HTMLElement
+        const place = document.querySelector('.screen-code') as HTMLElement
+        for (const at of [root, label]) {
+          const [name, value] = style.split(': ')
+          if (name && value) at.style.setProperty(name, value)
+        }
+        dispatchEvent(new Event('resize'))
+        const natural = document.createRange()
+        natural.selectNodeContents(label)
+        const wide = natural.getBoundingClientRect().width
+        const seen = {
+          lines: natural.getClientRects().length,
+          over: Math.max(wide - place.clientWidth, label.scrollWidth - label.clientWidth),
+          below: place.scrollHeight - place.clientHeight,
+          size: parseFloat(getComputedStyle(label).fontSize),
+        }
+        for (const at of [root, label]) {
+          at.style.removeProperty('font-family')
+          at.style.removeProperty('letter-spacing')
+        }
+        return seen
+      }, style)
+      console.log(`${size.width}: ${style || 'as it is'}: ${found.size.toFixed(1)} px`)
+      expect(found.lines, style).toBe(1)
+      expect(found.over, style).toBeLessThan(1)
+      expect(found.below, style).toBeLessThanOrEqual(0)
+      expect((await code.locator('canvas').boundingBox())?.width).toBe(side)
+    }
+  })
+
   it('is out of the way of midnight, and comes back', async () => {
     bench = await Bench.open({ silent: true })
     const code = bench.page.locator('.screen-code')

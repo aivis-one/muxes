@@ -20,7 +20,7 @@ from sqlalchemy.engine import Dialect
 from sqlalchemy.exc import DBAPIError, StatementError
 from sqlalchemy.sql import Executable
 
-from app.core.database import _chain, make_engine, make_sessions
+from app.core.database import _chain, make_engine, make_sessions, script_head
 from tests.conftest import BACKEND, COMMIT, RELEASE, execute
 from tests.failing import MAIL, PEOPLE
 
@@ -219,7 +219,7 @@ REVISION = '''"""Move the mails."""
 from alembic import op
 
 revision = "9999"
-down_revision = "0011"
+down_revision = "{head}"
 branch_labels = None
 depends_on = None
 
@@ -235,11 +235,14 @@ def downgrade() -> None:
 
 def test_a_failed_migration_shows_no_value(people: str, tmp_path: Path) -> None:
     """The machine's own command, on a copy with one more revision, which moves
-    people's data into a constraint: its output goes to the machine's report."""
+    people's data into a constraint: its output goes to the machine's report. Changed
+    by MX-15: it follows the head there is, or alembic would have two of them."""
     for name in ("alembic.ini", "logging.json"):
         shutil.copyfile(BACKEND / name, tmp_path / name)
     shutil.copytree(BACKEND / "migrations", tmp_path / "migrations")
-    (tmp_path / "migrations" / "versions" / "9999_moved.py").write_text(REVISION)
+    (tmp_path / "migrations" / "versions" / "9999_moved.py").write_text(
+        REVISION.format(head=script_head())
+    )
     done = subprocess.run(
         [sys.executable, "-m", "alembic", "upgrade", "head"],
         cwd=tmp_path,
