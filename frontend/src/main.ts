@@ -25,6 +25,12 @@ async function start(): Promise<void> {
   document.documentElement.lang = language
   const texts = await textsOrBuiltIn(language)
   document.title = texts.title
+  // The screen of a party is no part of the cabinet: it comes by itself, with its own way in.
+  if (config !== null && /^\/screen(\/|$)/.test(window.location.pathname)) {
+    const { openScreen } = await import('./screen/page')
+    await openScreen(document.getElementById('app') as HTMLElement, config.apiOrigin, texts)
+    return
+  }
   const app = createApp(App, { config, texts })
   const router = createPageRouter(createWebHistory())
   app.use(router)

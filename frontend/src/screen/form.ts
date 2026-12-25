@@ -1,6 +1,6 @@
 // The form of what the screen is told and of what it tells. The show knows nothing of where
-// it comes from: that is a Source, and there is none here -- MX-10 makes the one of the
-// server, the probes have their own.
+// it comes from: that is a Source. The one of the server is ./server.ts, the probes have
+// their own.
 
 export type PartyState = 'upcoming' | 'live' | 'ended'
 
@@ -46,6 +46,10 @@ export interface Source {
   listen(to: { snapshot(raw: unknown): void; skip(play: string): void }): () => void
   // Events come in order. Bringing them over a lost connection is the source's work.
   send(event: ScreenEvent): void
+  // «Начать шоу» is pressed: this screen plays now, and no other. Again it is nothing.
+  begin(): void
+  // A fresh snapshot, now.
+  refresh(): void
 }
 
 export const AHEAD = 3

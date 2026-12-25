@@ -1,7 +1,7 @@
 // The screen of a party: what stands before the guests, on a laptop by the loudspeakers.
 //
-// It is a piece of the build of its own (vite.config.ts) and has no address in the product
-// yet: MX-10 gives it one, and the Source of the server with it. It takes the whole window.
+// It is a piece of the build of its own (vite.config.ts). Its address, and the Source of the
+// server, are of ./page.ts. It takes the whole window.
 //
 // Titles and artists are text of other people: they go in by textContent and nowhere else.
 
@@ -160,6 +160,7 @@ export function mountScreen(
     start.hidden = true
     fullScreen()
     void keepAwake()
+    source.begin()
     evening.begin()
   })
   full.addEventListener('click', fullScreen)

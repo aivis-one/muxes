@@ -115,6 +115,9 @@ host:
       max_body: 1M
       paths:
         /api/v1/uploads/: { max_body: 51M, buffering: false }
+        # The screens: a stream for as long as the show goes on, passed on as it comes. A
+        # word every 15 s keeps it under the timeout (backend/app/screens/stream.py).
+        /api/v1/screens/: { read_timeout: 120s, buffering: false }
     # The tracks, by signed links. The machine closes everything but these two
     # paths itself; `/` is what a route to a frontend must have, and answers 404.
     # `buffering: false` -- a track is passed on as it comes, never laid on disk.

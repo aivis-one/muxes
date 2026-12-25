@@ -28,7 +28,8 @@ class Party(Base):
     list of an owner too.
 
     ``version`` is of what the screen is shown, and only grows; ``mix`` -- how many
-    times the queue was shuffled (``app/queue``)."""
+    times the queue was shuffled (``app/queue``). ``stage`` -- the number of the screen
+    that plays, ``stage_attempt`` -- by which press it was taken (``app/screens``)."""
 
     __tablename__ = "parties"
     __table_args__ = (
@@ -49,6 +50,8 @@ class Party(Base):
     attempt: Mapped[uuid.UUID]
     version: Mapped[int] = mapped_column(BigInteger, server_default="0")
     mix: Mapped[int] = mapped_column(server_default="0")
+    stage: Mapped[int] = mapped_column(server_default="0")
+    stage_attempt: Mapped[uuid.UUID | None]
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

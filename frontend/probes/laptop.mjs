@@ -1,0 +1,84 @@
+// Chrome for the probes of the server (probes/laptop.py), which are of Python: a command a
+// line in, an answer a line out, both JSON.
+//
+// The three domains lead to the nginx in front, whose certificate is the run's own. There is
+// no WebGL: without a graphics card the picture would take the whole machine, and it has
+// probes of its own.
+
+import { createInterface } from 'node:readline'
+import { chromium } from 'playwright-core'
+
+const [port, ...domains] = process.argv.slice(2)
+const chrome = await chromium.launch({
+  executablePath: process.env.SCREEN_CHROME ?? '/usr/bin/google-chrome',
+  args: [
+    '--no-proxy-server', // everything is on this machine
+    `--host-resolver-rules=${domains.map((name) => `MAP ${name} 127.0.0.1:${port}`).join(',')}`,
+  ],
+})
+const laptops = new Map() // name -> { context, page, said }
+
+function noPicture() {
+  const { getContext } = HTMLCanvasElement.prototype
+  HTMLCanvasElement.prototype.getContext = function (kind, ...more) {
+    return kind.startsWith('webgl') ? null : getContext.call(this, kind, ...more)
+  }
+}
+
+function watch(laptop, page) {
+  laptop.page = page
+  page.on('console', (message) => laptop.said.push(message.text()))
+  page.on('pageerror', (error) => laptop.said.push(`uncaught: ${error.message}`))
+}
+
+const COMMANDS = {
+  async open({ name, cookies }) {
+    const context = await chrome.newContext({ ignoreHTTPSErrors: true })
+    await context.addInitScript(noPicture)
+    await context.addCookies(cookies)
+    const laptop = { context, said: [] }
+    watch(laptop, await context.newPage())
+    laptops.set(name, laptop)
+  },
+  go: ({ name, url }) =>
+    laptops
+      .get(name)
+      .page.goto(url)
+      .then(() => null),
+  address: ({ name }) => laptops.get(name).page.url(),
+  reload: ({ name }) =>
+    laptops
+      .get(name)
+      .page.reload()
+      .then(() => null),
+  async press({ name, selector, tab }) {
+    const laptop = laptops.get(name)
+    const opened = tab ? laptop.context.waitForEvent('page') : null
+    await laptop.page.click(selector, { timeout: 20_000 })
+    if (opened) watch(laptop, await opened)
+  },
+  text: ({ name, selector }) =>
+    laptops
+      .get(name)
+      .page.locator(selector)
+      .first()
+      .textContent({ timeout: 100 })
+      .catch(() => null),
+  sees: ({ name, selector }) => laptops.get(name).page.locator(selector).first().isVisible(),
+  run: ({ name, code }) => laptops.get(name).page.evaluate(code),
+  offline: ({ name, yes }) => laptops.get(name).context.setOffline(yes),
+  said: ({ name }) => laptops.get(name).said,
+  close: ({ name }) => laptops.get(name).context.close(),
+}
+
+for await (const line of createInterface({ input: process.stdin })) {
+  const command = JSON.parse(line)
+  let answer
+  try {
+    answer = { value: (await COMMANDS[command.do](command)) ?? null }
+  } catch (error) {
+    answer = { error: String(error) }
+  }
+  process.stdout.write(`${JSON.stringify(answer)}\n`)
+}
+await chrome.close()

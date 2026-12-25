@@ -121,11 +121,11 @@ def test_probe_MX_1_migrations_go_up_down_and_up(clean_db: str) -> None:
     up, on an empty database and on one with people; a table that is not ours
     keeps its rows. Changed by MX-5: the first tables of the product."""
     script = ScriptDirectory.from_config(Config(str(ALEMBIC_INI)))
-    assert script.get_heads() == ["0007"]
+    assert script.get_heads() == ["0008"]
     command.upgrade(alembic_config(), "head")
     assert query_scalar(clean_db, TABLES) == (
-        "alembic_version,leftovers,parties,playing,sessions,starter,starter_files,"
-        "tracks,turns,users"
+        "alembic_version,leftovers,parties,passes,playing,sessions,starter,"
+        "starter_files,tracks,turns,users"
     )
     execute(
         clean_db,
@@ -139,7 +139,7 @@ def test_probe_MX_1_migrations_go_up_down_and_up(clean_db: str) -> None:
         assert query_scalar(clean_db, version) == "0001"
         assert query_scalar(clean_db, TABLES) == "alembic_version,of_another"
         command.upgrade(alembic_config(), "head")
-        assert query_scalar(clean_db, version) == "0007"
+        assert query_scalar(clean_db, version) == "0008"
         assert query_scalar(clean_db, "SELECT count(*) FROM users") == 0
     assert query_scalar(clean_db, "SELECT count(*) FROM of_another") == 2
 
@@ -191,8 +191,9 @@ def test_the_step_of_the_measure_keeps_the_tracks(clean_db: str) -> None:
 
 def test_the_step_of_the_queue_keeps_the_music(clean_db: str) -> None:
     """Down and up again with a queue in the database: the tracks and their verdicts
-    stay, the queue goes. Changed by MX-18: the step is named, as it is not the last."""
-    command.upgrade(alembic_config(), "head")
+    stay, the queue goes. Changed by MX-18: the step is named, as it is not the last.
+    Changed by MX-10: the rows are of the schema of the step."""
+    command.upgrade(alembic_config(), "0006")
     execute(
         clean_db,
         *PERSON,
@@ -213,6 +214,31 @@ def test_the_step_of_the_queue_keeps_the_music(clean_db: str) -> None:
     assert query_scalar(clean_db, "SELECT version + mix FROM parties") == 0
     assert query_scalar(clean_db, "SELECT count(*) FROM turns") == 0
     assert query_scalar(clean_db, "SELECT count(*) FROM tracks") == 1
+
+
+def test_the_step_of_the_screens_keeps_the_queue(clean_db: str) -> None:
+    """Down and up again while a screen plays: what sounds stays, from its beginning;
+    the passes and the stage go."""
+    command.upgrade(alembic_config(), "head")
+    execute(
+        clean_db,
+        *PERSON,
+        PARTY,
+        "INSERT INTO playing (party_id, play, track_id, title, artist, sound_from, "
+        "sound_to, loudness, skip, second) "
+        "SELECT id, id, id, 't', '', 0, 9, -14, true, 5 FROM parties",
+        "INSERT INTO passes (token_hash, party_id, stage) "
+        "SELECT 'x'::bytea, id, 3 FROM parties",
+        "UPDATE parties SET stage = 3, stage_attempt = id",
+    )
+    command.downgrade(alembic_config(), "0007")
+    command.upgrade(alembic_config(), "head")
+    assert query_scalar(clean_db, "SELECT title || skip || second FROM playing") == (
+        "ttrue0"
+    )
+    assert query_scalar(clean_db, "SELECT count(*) FROM passes") == 0
+    fresh = "SELECT stage = 0 AND stage_attempt IS NULL FROM parties"
+    assert query_scalar(clean_db, fresh) is True
 
 
 @pytest.mark.parametrize(

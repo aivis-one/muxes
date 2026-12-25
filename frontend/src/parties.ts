@@ -136,6 +136,19 @@ export function changeParty(origin: string, id: string, form: Form): Promise<Out
   return call(origin, 'PUT', `${PATH}/${id}`, form, readParty)
 }
 
+// A new pass to the screen of the party; it is shown this once.
+export function giveScreen(origin: string, id: string): Promise<Outcome<string>> {
+  return call(origin, 'POST', `${PATH}/${id}/screens`, undefined, async (answer) => {
+    const { token } = (await answer.json()) as { token?: unknown }
+    return typeof token === 'string' && token !== '' ? token : null
+  })
+}
+
+// Every pass of the party opens nothing any more, and its screens stop.
+export function takeScreensBack(origin: string, id: string): Promise<Outcome<true>> {
+  return call(origin, 'DELETE', `${PATH}/${id}/screens`, undefined, async () => true as const)
+}
+
 export function removeParty(origin: string, id: string): Promise<Outcome<true>> {
   return call(origin, 'DELETE', `${PATH}/${id}`, undefined, async () => true as const)
 }

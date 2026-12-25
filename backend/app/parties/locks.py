@@ -1,7 +1,7 @@
 """The locks of rows: every one the product takes by hand is taken here.
 
 THE LOCK OF A PARTY is the row of the party. Whoever changes the party or anything
-of it -- its fields, its music, its queue, later its screen and guests -- takes it
+of it -- its fields, its music, its queue, its screen, later its guests -- takes it
 first, by ``hold_party``, and holds it to the end of the transaction. There is no
 second way to take it, and a test holds that (``tests/test_locks.py``): a route
 comes through the rule ``PartyWrite``, which calls it; whoever is no route, by
@@ -31,6 +31,10 @@ the starter set taken;
 whoever removes a track; ``PUT``, when a party that was over is held once more. The
 version of the party and the number of its shuffles are written there too, and the
 verdict of a track the screen could not play.
+
+WHO WRITES ITS SCREEN (``app/screens``), always under the party's own: the owner, who
+gives passes and takes them back; the screen, which takes the stage and tells how far
+it is in a track. A stream of a screen writes nothing and takes no lock.
 
 THE TIME of a change is asked after the lock is held, by a statement of its own.
 ``now()`` is the beginning of the transaction, and the clock of the locking

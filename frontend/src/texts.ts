@@ -129,6 +129,23 @@ export interface Texts {
   screen_loading: string
   screen_network: string
   screen_no_picture: string
+  screen: string
+  screen_hint: string
+  screen_open: string
+  screen_copy: string
+  screen_copied: string
+  screen_by_hand: string
+  screen_take_back: string
+  screen_take_back_ask: string
+  screen_take_back_yes: string
+  screen_taken_back: string
+  screen_failed: string
+  screen_elsewhere: string
+  screen_here: string
+  screen_revoked: string
+  screen_deleted: string
+  screen_gone: string
+  screen_crowded: string
   city_kaliningrad: string
   city_moscow: string
   city_samara: string

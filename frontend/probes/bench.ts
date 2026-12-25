@@ -25,6 +25,8 @@ const bench = (window.bench = { events: [], to: null })
 bench.screen = mountScreen(document.getElementById('here'), {
   listen: (to) => ((bench.to = to), () => (bench.to = null)),
   send: (event) => bench.events.push({ ...event, at: performance.now() / 1000 }),
+  begin: () => {},
+  refresh: () => {},
 }, ${JSON.stringify(ru).replaceAll('<', '\\u003c')})
 </script>`
 

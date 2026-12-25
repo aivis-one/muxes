@@ -15,7 +15,12 @@ party in its address has a rule of the party (``tests/test_rules.py``).
   with ``owner_first`` -- after the lock of the owner, for what is counted over all
   of their parties;
 - ``PartyUpload`` -- the same owner, for a request that lasts minutes: nothing is
-  held when the route begins, neither a lock nor a connection.
+  held when the route begins, neither a lock nor a connection;
+- ``ScreenLook``, ``ScreenWrite`` -- whoever holds a pass of the party in the address
+  (``app/screens/passes.py``), and it is no session: it opens no other route, and a
+  session opens none of these. To anybody else, and when the party is closed, there is
+  no such party. The first is for a stream and holds nothing; the second has the party
+  under its lock, and its body is small and not too often.
 
 The session is read before the route and in a transaction of its own, closed at
 once. A request that has passed goes to its end though the person signs out
@@ -38,6 +43,8 @@ from app.core.errors import PHRASE, AppError, ErrorClass
 from app.core.state import Core, get_core
 from app.parties.locks import Held, hold_party, hold_person
 from app.parties.models import Party
+from app.parties.term import is_closed
+from app.screens import passes
 
 _UUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
@@ -155,3 +162,72 @@ class PartyUpload(Rule):
         if mine is None:
             raise _no_party()
         return person, number
+
+
+@dataclass(frozen=True)
+class ScreenSeen:
+    """A party whose screen came, and the pass it came by."""
+
+    party_id: uuid.UUID
+    token_hash: bytes
+
+
+@dataclass(frozen=True)
+class ScreenHeld:
+    """The same, the party under its lock."""
+
+    held: Held
+    token_hash: bytes
+
+
+class ScreenLook(Rule):
+    async def __call__(
+        self,
+        party_id: str,
+        request: Request,
+        core: Annotated[Core, Depends(get_core)],
+    ) -> ScreenSeen:
+        number = id_of(party_id)
+        token_hash = passes.hash_of(request.cookies.get(passes.COOKIE, ""))
+        async with core.sessions() as session:
+            found = (
+                await session.execute(
+                    select(Party, func.now()).where(
+                        Party.id == number, passes.opens(Party.id, token_hash)
+                    )
+                )
+            ).one_or_none()
+        if found is None or is_closed(*found):
+            raise _no_party()
+        return ScreenSeen(party_id=number, token_hash=token_hash)
+
+
+WORD_LONGEST = 4096
+"""Bytes of what a screen says at once; its longest word is 150."""
+
+
+class ScreenWrite(Rule):
+    async def __call__(
+        self,
+        request: Request,
+        seen: Annotated[ScreenSeen, Depends(ScreenLook().__call__)],
+        core: Annotated[Core, Depends(get_core)],
+        session: Annotated[AsyncSession, Depends(get_db_session)],
+    ) -> ScreenHeld:
+        length = request.headers.get("content-length", "")
+        if not length.isdecimal() or int(length) > WORD_LONGEST:
+            raise AppError(ErrorClass.INVALID, "The body is too long")
+        if not core.crowd.may_tell(seen.party_id):
+            raise AppError(
+                ErrorClass.TOO_MANY_REQUESTS,
+                PHRASE[ErrorClass.TOO_MANY_REQUESTS],
+                retry_after_s=1,
+            )
+        held = await hold_party(session, seen.party_id, owner_id=None)
+        if held is None or is_closed(held.party, held.now):
+            raise _no_party()
+        # Once more: the owner may have taken it back while the lock was waited for.
+        still = select(passes.opens(seen.party_id, seen.token_hash))
+        if not await session.scalar(still):
+            raise _no_party()
+        return ScreenHeld(held=held, token_hash=seen.token_hash)

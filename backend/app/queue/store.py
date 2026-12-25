@@ -10,6 +10,9 @@ party under its lock. Whoever comes there:
 - ``leave`` -- tracks go (``app/music/places.py``);
 - ``anew`` -- the party is held once more (``app/parties/router.py``).
 
+``reach`` alone goes past it: how far the screen is in what sounds is no matter of the
+order, and moves no version.
+
 A read, ``look``, takes no lock and writes nothing: whatever it shows was made by the
 last change.
 
@@ -38,7 +41,7 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Protocol
 
-from sqlalchemy import delete, exists, insert, literal, select, true, update
+from sqlalchemy import delete, exists, func, insert, literal, select, true, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.music.measure import Verdict
@@ -240,6 +243,21 @@ async def leave(held: Held, tracks: Collection[uuid.UUID]) -> None:
     await _apply(held, Leave(tracks))
 
 
+async def reach(held: Held, play: uuid.UUID, second: float) -> None:
+    """The screen is at ``second`` of what sounds. It only goes forward -- a word that
+    was long on its way takes nobody back -- and not past the end. A playing that is
+    over is nothing."""
+    if is_closed(held.party, held.now):
+        return
+    far = func.greatest(PlayingRow.second, func.least(second, PlayingRow.sound_to))
+    await held.session.execute(
+        update(PlayingRow)
+        .where(PlayingRow.party_id == held.party.id, PlayingRow.play == play)
+        .values(second=far)
+        .execution_options(synchronize_session=False)
+    )
+
+
 async def anew(held: Held) -> None:
     """The party is held once more, and nothing of it was heard."""
     await _apply(held, Anew())
@@ -265,14 +283,15 @@ class Item:
 
 @dataclass(frozen=True)
 class View:
-    """``skip`` -- the screen is asked to leave what is playing. ``mix`` -- what a
-    ``Shuffle`` must bring."""
+    """``skip`` -- the screen is asked to leave what is playing; ``second`` -- how far
+    it is there. ``mix`` -- what a ``Shuffle`` must bring."""
 
     version: int
     mix: int
     playing: Item | None
     skip: bool
     next: tuple[Item, ...]
+    second: float = 0
 
 
 class _Kept(Protocol):
@@ -353,4 +372,5 @@ async def look(
         playing=None if sounds is None else _item(sounds, there=first.there),
         skip=sounds is not None and sounds.skip,
         next=tuple(_item(row, there=True) for row in rows if row.play is not None),
+        second=0 if sounds is None else sounds.second,
     )

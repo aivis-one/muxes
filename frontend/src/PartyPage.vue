@@ -14,9 +14,10 @@ import {
 } from './parties'
 import PartyForm from './PartyForm.vue'
 import PartyMusic from './PartyMusic.vue'
+import PartyScreen from './PartyScreen.vue'
 import type { Texts } from './texts'
 
-// One party: its form, its music, and the way to delete it. One that is over comes
+// One party: its form, its screen, its music, and the way to delete it. One that is over comes
 // again with new hours; one whose music is gone is only read and deleted. Of two tabs that change one the last stands.
 const props = defineProps<{ apiOrigin: string; texts: Texts; person: string; id: string }>()
 const emit = defineEmits<{ out: [] }>()
@@ -167,6 +168,14 @@ onMounted(look)
         @submit="save"
       />
       <p v-if="saved" role="status" data-test="saved">{{ texts.saved }}</p>
+      <PartyScreen
+        v-if="party.state !== 'closed'"
+        :api-origin="apiOrigin"
+        :texts="texts"
+        :party="party.id"
+        @missing="gone"
+        @out="emit('out')"
+      />
       <PartyMusic
         v-if="party.state !== 'closed'"
         ref="music"

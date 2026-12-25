@@ -30,10 +30,10 @@ function licenses(): Plugin {
 // /config.json when the page starts (src/config.ts), and the container
 // renders that file from its environment when it starts.
 //
-// Two entries: the page, and the screen of a party (src/screen/screen.ts), which nothing of
-// the page leads to until MX-10 gives it an address. It is built all the same, and the
-// probes play the very file the image carries (probes-screen/). Its export must outlive the
-// build, hence the signatures.
+// Two entries: the page, and the screen of a party (src/screen/screen.ts), which the page
+// loads at the address `/screen` alone (src/main.ts). As an entry it is one file, and the
+// probes play the very file the image carries (probes/). Its export must outlive the build,
+// hence the signatures.
 export default defineConfig({
   plugins: [vue(), licenses()],
   build: {

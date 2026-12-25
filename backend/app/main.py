@@ -8,7 +8,8 @@ puts it on the app, and returns the app inside the request-id middleware of
 The lifespan opens the clients of the storage and of comms and closes them at the
 end, as it disposes of the engine and closes Redis. Neither is a check of
 ``/ready``: without the storage only what needs a track fails, without comms only
-a new sign-in.
+a new sign-in. It also ends the streams of the screens when the process is told to
+stop, or uvicorn would wait for them (``app/screens/stream.py``).
 """
 
 import asyncio
@@ -42,6 +43,9 @@ from app.editions import EDITIONS
 from app.music.models import Starter
 from app.music.router import router as music_router
 from app.parties.router import router as parties_router
+from app.screens.crowd import Crowd
+from app.screens.router import router as screens_router
+from app.screens.stream import ended_by_sigterm
 from primer_report import Limits, PrimerReport, Seams
 
 SERVICE = "muxes"
@@ -94,6 +98,7 @@ def create_app(settings: Settings | None = None) -> ASGIApp:
         redis=redis,
         storage=storage,
         comms=comms,
+        crowd=Crowd(),
     )
     head = script_head()
     measured = Measured(core)
@@ -111,7 +116,8 @@ def create_app(settings: Settings | None = None) -> ASGIApp:
         )
         try:
             async with storage.opened(), comms.opened():
-                yield
+                with ended_by_sigterm(core.crowd):
+                    yield
         finally:
             await engine.dispose()
             await redis.aclose()
@@ -132,6 +138,7 @@ def create_app(settings: Settings | None = None) -> ASGIApp:
     app.include_router(access_router)
     app.include_router(parties_router)
     app.include_router(music_router)
+    app.include_router(screens_router)
     report = PrimerReport(
         service=SERVICE,
         release=settings.release,

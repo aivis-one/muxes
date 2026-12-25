@@ -604,7 +604,8 @@ def test_what_health_takes_of_the_worst_set(
 
 def test_the_step_of_the_set_goes_down_and_up(clean_db: str) -> None:
     """With the set in a party: down, its tracks go, its files are left over for the
-    worker of before, and the owner's own track stays. Up again there is no set."""
+    worker of before, and the owner's own track stays. Up again there is no set.
+    Changed by MX-10: the step is named, for it is not the last any more."""
     command.upgrade(alembic_config(), "head")
     number = str(uuid4())
     execute(
@@ -619,7 +620,7 @@ def test_the_step_of_the_set_goes_down_and_up(clean_db: str) -> None:
         f"gen_random_uuid(), '{number}', id, sha256, 1, 't', '', true, 'ok', 9, -9, 0, "
         "9 FROM starter_files WHERE title = 'a'",
     )
-    command.downgrade(alembic_config(), "-1")
+    command.downgrade(alembic_config(), "0006")
     assert query_scalar(clean_db, TRACKS) == 1
     left = f"SELECT count(*) FROM leftovers WHERE party_id = '{SET}'"  # noqa: S608
     assert query_scalar(clean_db, left) == 2

@@ -8,6 +8,7 @@ The rule is of the time alone: a party with no music closes as any other.
 """
 
 from datetime import datetime, timedelta
+from enum import StrEnum
 
 from app.parties.models import Party
 
@@ -20,3 +21,20 @@ def kept_until(party: Party) -> datetime:
 
 def is_closed(party: Party, now: datetime) -> bool:
     return kept_until(party) <= now
+
+
+class State(StrEnum):
+    """Where in its time a party is: told by the clock and kept nowhere."""
+
+    UPCOMING = "upcoming"
+    LIVE = "live"
+    ENDED = "ended"
+    CLOSED = "closed"
+
+
+def state_of(party: Party, now: datetime) -> State:
+    if now < party.starts_at:
+        return State.UPCOMING
+    if now < party.ends_at:
+        return State.LIVE
+    return State.CLOSED if is_closed(party, now) else State.ENDED

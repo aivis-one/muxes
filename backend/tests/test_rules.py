@@ -17,6 +17,8 @@ from app.access.rules import (
     PartyWrite,
     Public,
     Rule,
+    ScreenLook,
+    ScreenWrite,
     SessionHolder,
 )
 from app.core.client_ip import client_ip
@@ -49,6 +51,12 @@ ROUTES = {
     "DELETE /api/v1/parties/{party_id}/tracks/{track_id}": PartyWrite,
     "POST /api/v1/parties/{party_id}/starter": PartyWrite,
     "PUT /api/v1/uploads/{party_id}/{track_id}": PartyUpload,
+    "POST /api/v1/parties/{party_id}/screens": PartyWrite,
+    "DELETE /api/v1/parties/{party_id}/screens": PartyWrite,
+    "POST /api/v1/screens/enter": Public,
+    "GET /api/v1/screens/{party_id}/stream": ScreenLook,
+    "POST /api/v1/screens/{party_id}/stage": ScreenWrite,
+    "POST /api/v1/screens/{party_id}/events": ScreenWrite,
 }
 CLOSED = (AnyPerson, PartyRead, PartyWrite, PartyUpload)
 
@@ -81,7 +89,7 @@ def test_probe_MX_5_every_route_has_one_rule(
     assert found == {name: [rule] if rule else [] for name, rule in ROUTES.items()}
     # and the rule is kept: without a session, with a bad one
     closed = [name for name, rule in ROUTES.items() if rule in CLOSED]
-    assert len(closed) == 11
+    assert len(closed) == 13
     for name in closed:
         method, path = name.split(" ")
         for number in ("{party_id}", "{track_id}"):
@@ -110,10 +118,15 @@ LASTING = "/api/v1/uploads/{party_id}/"
 """Where a request lasts minutes: it holds nothing, and takes the lock itself."""
 
 
+SCREENS = "/api/v1/screens/{party_id}/"
+"""Where the screen comes, by the pass of the party and by no session."""
+
+
 def _without_its_owner(found: dict[str, list[type[Rule]]]) -> list[str]:
     """The routes with a party in the address that do not ask whose it is, or that
     change it without its lock. Changed by MX-7: whatever the address begins with. A
-    number in an address is a party's, or of something of that party after it."""
+    number in an address is a party's, or of something of that party after it. Changed
+    by MX-10: the screen has rules of its own, and an address of its own for them."""
     wrong = []
     for name, rules in found.items():
         method, path = name.split(" ")
@@ -121,6 +134,8 @@ def _without_its_owner(found: dict[str, list[type[Rule]]]) -> list[str]:
             asks: list[type[Rule]] = [PartyRead] if method == "GET" else [PartyWrite]
             if path.startswith(LASTING):
                 asks = [PartyUpload]
+            if path.startswith(SCREENS):
+                asks = [ScreenLook] if method == "GET" else [ScreenWrite]
             if rules != asks or path.partition("{")[2].partition("}")[0] != "party_id":
                 wrong.append(name)
     return wrong
@@ -132,7 +147,7 @@ def test_probe_MX_6_every_party_route_asks_its_owner(
     app = inner_app(create_app(settings_for(migrated_db, redis_url)))
     found = rules_of(app.routes)
     assert _without_its_owner(found) == []
-    assert sum("{party_id}" in name for name in found) == 8
+    assert sum("{party_id}" in name for name in found) == 13
     # the defects it must catch, planted
     router = APIRouter(prefix="/api/v1/parties/{party_id}")
     planted = {"": None, "/any": AnyPerson(), "/read": PartyRead()}

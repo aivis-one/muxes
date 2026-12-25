@@ -298,6 +298,16 @@ class Chain:
         self._compose(PRODUCT, "up", "-d", "--no-build", "--wait")
         self._answers()
 
+    def restart_app(self) -> None:
+        """The application alone, as a rollout does it."""
+        self._compose(PRODUCT, "restart", "app")
+        self._answers()
+
+    @property
+    def port(self) -> int:
+        """Where the nginx in front listens, on the loopback."""
+        return self._address[1]
+
     # -- the worker ------------------------------------------------------------
 
     def kill_worker(self) -> None:

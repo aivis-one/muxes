@@ -38,7 +38,8 @@ class TurnRow(Base):
 
 class PlayingRow(Base):
     """What sounds at a party. The track may be removed meanwhile, so what the screen
-    is told of it is copied, and no key leads to it."""
+    is told of it is copied, and no key leads to it. ``second`` -- the last place in it
+    the screen has told of."""
 
     __tablename__ = "playing"
     __table_args__ = (CheckConstraint("sound_to > sound_from", name="playing_sound"),)
@@ -54,3 +55,4 @@ class PlayingRow(Base):
     sound_to: Mapped[float]
     loudness: Mapped[float]
     skip: Mapped[bool]
+    second: Mapped[float] = mapped_column(server_default="0")

@@ -30,7 +30,8 @@ installs it from `primer.yaml`.
   (`storage.py`), the one form of every error (`errors.py`), the refusal of
   other sites (`origin.py`). `app/access/` is the sign-in, the sessions and the
   rules of access, `app/parties/` the parties, `app/music/` their music,
-  `app/queue/` what of it sounds and what is next, `app/starter/` the starter set,
+  `app/queue/` what of it sounds and what is next, `app/screens/` the way of a screen
+  to all that, `app/starter/` the starter set,
   `app/worker/` the process `worker`.
   `primer_report/` serves `/health` and `/ready` and writes JSON logs.
 - `frontend/` -- the page. It reads `/config.json`, which its container renders
@@ -172,6 +173,27 @@ running, `queue.refused` in the log of `app` with no `queue.started` between the
 that the screen is broken, not the files.
 
 The `version` of a party grows when what the screen is shown changes, and only then.
+
+## How a screen is connected
+
+The owner presses "Open the screen" on the page of the party, or copies a link for
+another laptop: nobody signs in there. The link carries a pass, after `#`, where no
+server and no log sees it; the page changes it for a cookie of that party's screen
+(`backend/app/screens/passes.py`). A pass opens nothing else and is good until the party
+is closed. All the links of a party are taken back at once, and whatever screen plays
+then stops.
+
+One screen of a party plays: the one where the show was begun last. The other is told so
+and falls silent, and what it says late changes nothing.
+
+`app` tells a screen all it needs in one stream (`backend/app/screens/stream.py`) and
+looks for a change every second; the screen tells what it plays, one word after another
+(`frontend/src/screen/server.ts`). Between them the line may break, and `app` may be
+restarted: the sound goes on for as long as the screen has tracks, and what it had to
+tell waits. A page loaded again goes on from the last second it told, after one press.
+
+The bounds -- eight screens of a party, five words a second -- are counted in the memory
+of `app`, and are right while it is one process.
 
 ## The starter set
 

@@ -21,7 +21,6 @@ KNOWN CEILING: the list is given whole.
 
 import uuid
 from datetime import datetime
-from enum import StrEnum
 from typing import Annotated
 from zoneinfo import ZoneInfo
 
@@ -39,7 +38,7 @@ from app.music import places
 from app.parties.locks import Held, hold_person
 from app.parties.models import Party
 from app.parties.plan import Fault, Plan, checked_name, clock_of, make_plan
-from app.parties.term import is_closed, kept_until
+from app.parties.term import State, kept_until, state_of
 from app.queue import store as queue
 
 UNFINISHED_MOST = 20
@@ -67,13 +66,6 @@ class NewForm(Form):
     attempt: uuid.UUID
 
 
-class State(StrEnum):
-    UPCOMING = "upcoming"
-    LIVE = "live"
-    ENDED = "ended"
-    CLOSED = "closed"
-
-
 class View(BaseModel):
     """A party as its owner sees it, the hours by the clock of its zone; ``kept`` --
     how long its music is."""
@@ -91,14 +83,6 @@ class Views(BaseModel):
     parties: list[View]
 
 
-def _state(party: Party, now: datetime) -> State:
-    if now < party.starts_at:
-        return State.UPCOMING
-    if now < party.ends_at:
-        return State.LIVE
-    return State.CLOSED if is_closed(party, now) else State.ENDED
-
-
 def _view(party: Party, now: datetime) -> View:
     place = ZoneInfo(party.zone)
     return View(
@@ -108,7 +92,7 @@ def _view(party: Party, now: datetime) -> View:
         starts=clock_of(party.starts_at, place),
         ends=clock_of(party.ends_at, place),
         kept=clock_of(kept_until(party), place),
-        state=_state(party, now),
+        state=state_of(party, now),
     )
 
 
