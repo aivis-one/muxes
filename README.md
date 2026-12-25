@@ -236,7 +236,9 @@ says so in `warnings` of `/health` and in its log (`grid.off`), and everything p
 
 **The model**, `backend/model/final0.onnx`, is made of the authors' weights by
 `ci/beat_model.py`, by hand; its sum is in `app/grid/model.py`, and an image with another is
-not built. Nothing is downloaded by a server. The code and the weights are under the MIT
+not built. Nothing is downloaded by a server, and nothing is told: `onnxruntime`, which runs
+it, sends its makers word of itself unless it is forbidden, so it is, and its process has no
+network besides. The code and the weights are under the MIT
 License (`app/grid/LICENSE.beat_this.txt`); the authors add that some of the recordings the
 model was taught on are under full copyright or limited Creative Commons licenses, and leave
 it to the user to judge whether that touches their case.

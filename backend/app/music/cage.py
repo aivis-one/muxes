@@ -135,10 +135,25 @@ def is_hidden() -> bool:
     return bool(ctypes.CDLL(None).prctl(_PR_GET_DUMPABLE, 0, 0, 0, 0) == 0)
 
 
-def shut(parent: int, writes: int = 0) -> None:
-    """Everything above, for this process and whatever it becomes."""
+def _known() -> None:
     if platform.machine() != "x86_64":
         raise NotShutError(f"seccomp: no numbers for {platform.machine()}")
+
+
+def refuse() -> None:
+    """The calls of ``REFUSED`` end with an error from now on, for good: no network, and
+    nobody is stopped or looked into."""
+    _known()
+    lines = _filter()
+    held = ctypes.create_string_buffer(lines, len(lines))
+    program = struct.pack("HxxxxxxP", len(lines) // 8, ctypes.addressof(held))
+    _prctl("no new rights", _PR_SET_NO_NEW_PRIVS, 1)
+    _prctl("seccomp", _PR_SET_SECCOMP, _MODE_FILTER, program)
+
+
+def shut(parent: int, writes: int = 0) -> None:
+    """Everything above, for this process and whatever it becomes."""
+    _known()  # the numbers of the calls below are of that architecture alone
     _prctl("death with the parent", _PR_SET_PDEATHSIG, int(signal.SIGKILL))
     if os.getppid() != parent:
         raise NotShutError("death with the parent: it is gone")
@@ -151,13 +166,10 @@ def shut(parent: int, writes: int = 0) -> None:
         (resource.RLIMIT_CORE, 0),
     ):
         resource.setrlimit(what, (most, most))
-    lines = _filter()
-    held = ctypes.create_string_buffer(lines, len(lines))
-    program = struct.pack("HxxxxxxP", len(lines) // 8, ctypes.addressof(held))
     _prctl("no new rights", _PR_SET_NO_NEW_PRIVS, 1)
     _rights()
     _landlock()
-    _prctl("seccomp", _PR_SET_SECCOMP, _MODE_FILTER, program)
+    refuse()
 
 
 def tried(parent: int) -> None:

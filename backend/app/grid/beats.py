@@ -7,6 +7,7 @@ spectrogram, the cutting into pieces the model was taught on, the picking of pea
 numbers of the two are one (``probes/test_grid.py``). The model itself is run by
 ``onnxruntime``; ``ci/beat_model.py`` makes its file of the authors' weights."""
 
+import os
 from collections.abc import Callable
 from itertools import pairwise
 from pathlib import Path
@@ -122,6 +123,9 @@ def beats_of(model: Model, samples: Singles) -> tuple[Floats, Floats]:
 
 def load(path: Path) -> Model:
     """The model of the file, on one thread: it works beside a show."""
+    # Else the library sends its makers a word of every model it opens, and keeps a
+    # number of this machine for that. It is asked before the library is there.
+    os.environ["ORT_DISABLE_TELEMETRY"] = "1"
     # Here alone: whoever begins the process of the model never runs one, and is small.
     import onnxruntime  # type: ignore[import-untyped]
 

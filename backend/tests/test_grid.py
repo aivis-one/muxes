@@ -226,6 +226,68 @@ def test_the_administrator_is_told(
     assert told() == ["of the set"]
 
 
+def test_the_reason_is_found_among_what_the_library_writes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It writes to the same errors, before our word and after it."""
+    noisy = (
+        "import sys; print('[W:onnxruntime] a warning', file=sys.stderr); "
+        "print('no model: it is another', file=sys.stderr); "
+        "print('and more', file=sys.stderr); sys.exit(3)"
+    )
+
+    async def begun(*args: object, stdin: int, says: str = noisy) -> object:
+        pipe = asyncio.subprocess.PIPE
+        return await asyncio.create_subprocess_exec(
+            *(sys.executable, "-c", says), stdin=stdin, stdout=pipe, stderr=pipe
+        )
+
+    monkeypatch.setattr(listen, "_child", begun)
+    with pytest.raises(NoModelError, match=r"^it is another$"):
+        asyncio.run(listen.try_out(TINY, 20))
+
+
+def test_the_library_tells_nobody_of_itself(tmp_path: Path) -> None:
+    """It keeps no number of the machine, which it does before it sends anything; left
+    to itself it does, so there is what to forbid."""
+    home = {"HOME": str(tmp_path), "XDG_CACHE_HOME": str(tmp_path / "cache")}
+    code = "from pathlib import Path; import sys; path = sys.argv[1]\n{}"
+    ours = "from app.grid.beats import load; load(Path(path))"
+    theirs = (
+        "import onnxruntime; onnxruntime.InferenceSession("
+        "path, providers=['CPUExecutionProvider'])"
+    )
+    kept = []
+    for each in (ours, theirs):
+        # With no network either: the second is not to tell anybody from a test.
+        shut = f"from app.music import cage; cage.refuse(); {each}"
+        subprocess.run(
+            [sys.executable, "-c", code.format(shut), str(TINY)],
+            cwd=BACKEND,
+            env=home,
+            check=True,
+            capture_output=True,
+        )
+        kept.append([path for path in tmp_path.rglob("*") if path.is_file()])
+    assert kept[0] == []
+    assert kept[1] != []
+
+
+def test_the_process_of_the_model_has_no_network() -> None:
+    code = (
+        "import os, socket\nfrom app.grid import child\n"
+        "socket.socket().close()\nprint('before')\n"
+        "child._limits(os.getppid())\n"
+        "for kind in (socket.AF_INET, socket.AF_INET6, socket.AF_UNIX):\n"
+        "    try:\n        socket.socket(kind)\n"
+        "    except PermissionError:\n        print('no')"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", code], cwd=BACKEND, capture_output=True, text=True
+    )
+    assert done.stdout.split() == ["before", "no", "no", "no"], done.stderr
+
+
 # -- the process of the model ------------------------------------------------------
 
 

@@ -28,6 +28,8 @@ import sys
 from importlib import import_module
 from pathlib import Path
 
+os.environ["ORT_DISABLE_TELEMETRY"] = "1"  # before the library is there
+
 import numpy as np
 import onnx
 import onnxruntime

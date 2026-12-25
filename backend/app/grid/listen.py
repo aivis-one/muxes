@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import BinaryIO
 
 from app.grid.beats import RATE, NoModelError
-from app.grid.child import NO_MODEL, SECONDS_MOST
+from app.grid.child import NO_MODEL, SAYS, SECONDS_MOST
 from app.grid.judge import Fields
 from app.music import cage
 from app.music.kinds import NoMusic, kind_of
@@ -47,10 +47,18 @@ async def _over(process: Process) -> None:
     await process.wait()
 
 
+def _why(said: bytes) -> str:
+    """The reason among all that was written to the errors."""
+    for line in said.decode(errors="replace").splitlines():
+        if line.startswith(SAYS):
+            return line.removeprefix(SAYS)[:200]
+    return "the model does not work, and does not say why"
+
+
 async def _answer(process: Process) -> bytes:
     out, said = await process.communicate()
     if process.returncode == NO_MODEL:
-        raise NoModelError(said.decode(errors="replace").strip()[:200])
+        raise NoModelError(_why(said))
     if process.returncode != 0:
         raise NotMeasuredError(f"the model's process ended with {process.returncode}")
     return out[:_ANSWER_MOST]
