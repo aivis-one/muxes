@@ -45,6 +45,8 @@ from app.music.arriving import Arriving
 from app.music.models import Starter
 from app.music.router import router as music_router
 from app.parties.router import router as parties_router
+from app.remote.rehearsal import Rehearsals
+from app.remote.router import router as remote_router
 from app.screens.crowd import Crowd
 from app.screens.router import router as screens_router
 from app.screens.stream import ended_by_sigterm
@@ -102,6 +104,7 @@ def create_app(settings: Settings | None = None) -> ASGIApp:
         redis=redis,
         storage=storage,
         comms=comms,
+        rehearsals=Rehearsals(),
         crowd=Crowd(),
         arriving=Arriving(),
     )
@@ -143,6 +146,7 @@ def create_app(settings: Settings | None = None) -> ASGIApp:
     app.include_router(access_router)
     app.include_router(parties_router)
     app.include_router(music_router)
+    app.include_router(remote_router)
     app.include_router(screens_router)
     report = PrimerReport(
         service=SERVICE,

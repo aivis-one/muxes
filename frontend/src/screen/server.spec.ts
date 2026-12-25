@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ScreenEvent } from './form'
-import { ServerSource, SILENT_MS, WAITS_MS, type Over } from './server'
+import { LATE_MS, ServerSource, SILENT_MS, WAITS_MS, type Over } from './server'
 
 // A server of the specs: a queue that takes a word once, as the real one does, a stage, and
 // a line the spec breaks.
@@ -287,17 +287,71 @@ describe('what the screen is told', () => {
   })
 
   it('reads an event that comes in pieces, and passes by what it does not know', async () => {
-    const text = ': alive\n\nevent: snapshot\ndata: {"stage": 0, "title": "Ёлка"}\n\n'
+    const text = ': alive\n\nevent: snapshot\ndata: {"stage": 0, "title": "Ёлка", "now": 5}\n\n'
     for (const byte of new TextEncoder().encode(text)) server.last.bytes(Uint8Array.of(byte))
     server.tell('encore', { id: 'a' })
-    server.tell('rehearse', { id: 1 })
-    server.tell('rehearse', { id: 'b' })
+    server.tell('rehearse', { id: 1, at: 5 })
+    server.tell('rehearse', { id: 'a' })
+    server.tell('rehearse', { id: 'b', at: 5 })
     server.last.send('event: snapshot\ndata: {"stage"\n\n')
     server.tell('skip', { play: 'a' })
     await pass(100)
-    expect(shown).toEqual([{ stage: 0, title: 'Ёлка', version: 1 }])
+    expect(shown).toEqual([{ stage: 0, title: 'Ёлка', now: 5, version: 1 }])
     expect(skips).toEqual(['a'])
     expect(rehearsals).toEqual(['b'])
+  })
+
+  // The laptop's own clock is an hour and more away from the server's.
+  const HOUR = 3_600_000
+  it.each([-HOUR, 0, 9 * HOUR])(
+    'test_probe_MX_12_an_old_rehearsal_is_not_played: the laptop is %i ms ahead',
+    async (ahead) => {
+      const real = (): number => Date.now() - ahead
+      server.snapshot({ now: real() })
+      await pass(0)
+      const pressed = real()
+      await pass(LATE_MS)
+      server.tell('rehearse', { id: 'in time', at: pressed })
+      await pass(0)
+      expect(rehearsals).toEqual(['in time'])
+      await pass(1)
+      server.tell('rehearse', { id: 'late', at: pressed })
+      await pass(0)
+      expect(rehearsals).toEqual(['in time'])
+      server.tell('rehearse', { id: 'new', at: real() + 300 }) // the way of a snapshot
+      await pass(0)
+      expect(rehearsals).toEqual(['in time', 'new'])
+    },
+  )
+
+  it('judges a rehearsal by a new stream, once the laptop has slept', async () => {
+    const SLEPT = 30_000
+    const awake = performance.now.bind(performance)
+    server.snapshot({ now: Date.now() })
+    await pass(0)
+    const pressed = Date.now()
+    await pass(SLEPT)
+    vi.spyOn(performance, 'now').mockImplementation(() => awake() - SLEPT)
+    // all that lay in the line comes at once
+    const lay = [
+      `event: rehearse\ndata: {"id": "old", "at": ${pressed}}\n\n`,
+      `event: snapshot\ndata: {"stage": 0, "now": ${pressed}}\n\n`,
+    ]
+    server.last.send(lay.join(''))
+    await pass(0)
+    expect([rehearsals, server.streams.length]).toEqual([[], 2])
+    server.snapshot({ now: Date.now() })
+    await pass(0)
+    expect(rehearsals).toEqual([])
+    // and one that is not old is played, after the same question
+    vi.mocked(performance.now).mockImplementation(() => awake() - 2 * SLEPT)
+    server.tell('rehearse', { id: 'new', at: Date.now() })
+    await pass(0)
+    expect([rehearsals, server.streams.length]).toEqual([[], 3])
+    server.snapshot({ now: Date.now() })
+    server.snapshot({ now: Date.now() })
+    await pass(0)
+    expect(rehearsals).toEqual(['new'])
   })
 
   it('comes again after a break in the middle of a snapshot', async () => {

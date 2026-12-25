@@ -77,6 +77,42 @@ export interface Texts {
   end_too_long: string
   end_past: string
   field_wrong: string
+  remote: string
+  remote_failed: string
+  remote_lost: string
+  remote_none: string
+  remote_open: string
+  remote_on: string
+  remote_quiet: string
+  remote_skip: string
+  remote_skipping: string
+  remote_alone: string
+  remote_nothing_next: string
+  remote_shuffle: string
+  remote_shuffled: string
+  remote_nothing_to_mix: string
+  remote_wrong: string
+  remote_look: string
+  look_new_year: string
+  look_neon: string
+  look_golden: string
+  look_plain: string
+  remote_light: string
+  light_show: string
+  light_colours: string
+  light_off: string
+  remote_light_hint: string
+  rehearse: string
+  rehearse_hint: string
+  rehearse_ask: string
+  rehearse_yes: string
+  rehearse_no: string
+  rehearse_none: string
+  rehearse_open: string
+  rehearse_waiting: string
+  rehearse_on: string
+  rehearse_lost: string
+  rehearse_midnight: string
   music: string
   music_add: string
   music_hint: string

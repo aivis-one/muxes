@@ -7,6 +7,7 @@ import { createWebHistory, type Router } from 'vue-router'
 import HomePage from './HomePage.vue'
 import type { Music, Track } from './music'
 import type { Party } from './parties'
+import type { Remote, Turn } from './remote'
 import { createPageRouter } from './router'
 import { BUILT_IN, type Texts } from './texts'
 
@@ -25,6 +26,8 @@ export const REMOVE = `DELETE ${API}/api/v1${AT}`
 export const MUSIC = `${READ}/tracks`
 export const TAKE = `POST ${API}/api/v1${AT}/tracks`
 export const STARTER = `POST ${API}/api/v1${AT}/starter`
+export const REMOTE = `${READ}/remote`
+export const TELL = `${API}/api/v1${AT}/remote`
 export const UPLOADS = `${API}/api/v1/uploads/${ID}`
 
 export type Answer = () => Response | Promise<Response>
@@ -65,6 +68,26 @@ export const music = (tracks: Track[] = [], given: Partial<Music> = {}): Music =
   used: 0,
   room: 10 * 2 ** 30,
   starter: null,
+  ...given,
+})
+
+export const turn = (track: string, given: Partial<Turn> = {}): Turn => ({
+  play: `play-${track}`,
+  track,
+  title: track,
+  artist: '',
+  ...given,
+})
+export const remote = (given: Partial<Remote> = {}): Remote => ({
+  screen: 'on',
+  playing: null,
+  skipping: false,
+  next: [],
+  mix: 0,
+  look: 'new-year',
+  light: 'show',
+  rehearsal: null,
+  midnight: false,
   ...given,
 })
 
@@ -122,6 +145,7 @@ export class Stand {
     [LIST]: says({ parties: [] }),
     [READ]: says(PARTY),
     [MUSIC]: says(music()),
+    [REMOTE]: says(remote()),
   }
   asked: [string, RequestInit][] = []
   page: VueWrapper | null = null

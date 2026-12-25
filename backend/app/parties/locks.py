@@ -40,7 +40,8 @@ verdict of a track the screen could not play.
 
 WHO WRITES ITS SCREEN (``app/screens``), always under the party's own: the owner, who
 gives passes and takes them back; the screen, which takes the stage and tells how far
-it is in a track. A stream of a screen writes nothing and takes no lock.
+it is in a track; the remote, which gives it a look and a light (``wear`` of
+``app/queue/store.py``). A stream of a screen writes nothing and takes no lock.
 
 THE TIME of a change is asked after the lock is held, by a statement of its own.
 ``now()`` is the beginning of the transaction, and the clock of the locking

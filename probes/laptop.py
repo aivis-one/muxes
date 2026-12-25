@@ -48,16 +48,18 @@ class Chrome:
 
 
 class Laptop:
-    def __init__(self, chrome: Chrome, name: str, owner: Browser | None) -> None:
+    def __init__(
+        self, chrome: Chrome, name: str, owner: Browser | None, picture: bool = False
+    ) -> None:
         """``owner`` -- whose cabinet it is signed in to; none, and it is a laptop by
-        the loudspeakers."""
+        the loudspeakers. ``picture`` -- it draws the show, slowly."""
         self._chrome, self._name = chrome, name
         kept = {} if owner is None else owner.cookies
         cookies = [
             {"name": each, "value": value, "url": f"https://{API}", "secure": True}
             for each, value in kept.items()
         ]
-        self.ask("open", cookies=cookies)
+        self.ask("open", cookies=cookies, picture=picture)
 
     def ask(self, do: str, **what: object) -> object:
         return self._chrome.ask(do, name=self._name, **what)

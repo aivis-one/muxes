@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from app.access.comms import Comms
 from app.config import Settings
 from app.core.storage import Storage
+from app.remote.rehearsal import Rehearsals
 from app.screens.crowd import Crowd
 
 if TYPE_CHECKING:  # it is of the music, and the music needs this module
@@ -44,6 +45,7 @@ class Core:
     redis: Redis
     storage: Storage
     comms: Comms
+    rehearsals: Rehearsals
     crowd: Crowd
     arriving: "Arriving"
 

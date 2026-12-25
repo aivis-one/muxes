@@ -27,6 +27,8 @@ class Party(Base):
     nobody learns by it of a party that is another's. The index of it serves the
     list of an owner too.
 
+    ``look`` and ``light`` are names of ``app/parties/looks.py``.
+
     ``version`` is of what the screen is shown, and only grows; ``mix`` -- how many
     times the queue was shuffled (``app/queue``). ``stage`` -- the number of the screen
     that plays, ``stage_attempt`` -- by which press it was taken (``app/screens``)."""
@@ -52,6 +54,8 @@ class Party(Base):
     mix: Mapped[int] = mapped_column(server_default="0")
     stage: Mapped[int] = mapped_column(server_default="0")
     stage_attempt: Mapped[uuid.UUID | None]
+    look: Mapped[str] = mapped_column(server_default="new-year")
+    light: Mapped[str] = mapped_column(server_default="show")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

@@ -7,6 +7,9 @@
   -- the number of the stage now, for whoever will take it;
 - ``skip`` -- ``{play}``: to leave that playing; after every snapshot until the screen
   has left it, so a line that was down has lost nothing;
+- ``rehearse`` -- ``{id, at}``: the scene of midnight, once for an ``id``, to the screen
+  that has the stage and to no other (``app/remote/rehearsal.py``). ``at`` is when it
+  was pressed, by the clock of ``now``: a line that stood may bring it late;
 - ``end`` -- ``{why}``, the last one: ``End``. The screen does not come back by itself.
 
 A name the page does not know it passes by: there is room for more commands. A comment,
@@ -51,6 +54,7 @@ from starlette.types import Receive, Scope, Send
 from app.core.state import Core
 from app.music import places
 from app.music.models import Track
+from app.parties.looks import LOOKS
 from app.parties.models import Party
 from app.parties.term import State, state_of
 from app.queue import store
@@ -190,8 +194,11 @@ async def _snapshot(
         midnight = {"at": at, "year": mark.midnight.year}
     return {
         "state": mark.state.value,
-        # The names are empty: the screen keeps the look it has.
-        "look": {"flies": "", "scene": "", "light": ""},
+        "look": {
+            "flies": LOOKS[view.look].flies,
+            "scene": LOOKS[view.look].scene,
+            "light": view.light,
+        },
         "playing": playing,
         "next": [await _entry(core, files, each) for each in view.next],
         "midnight": midnight,
@@ -239,6 +246,12 @@ async def tell(
         elif now - said >= ALIVE_S:
             said = now
             yield ": alive\n\n"
+        # The mark has just said that the stage is its own. The page may have come again
+        # meanwhile: then the press is for its new stream.
+        if stage is not None and crowd.has(listener):
+            press = core.rehearsals.take(listener.party)
+            if press is not None:
+                yield _event("rehearse", {"id": str(press.id), "at": press.pressed_at})
         try:
             await asyncio.wait_for(crowd.closing.wait(), pause)
         except TimeoutError:

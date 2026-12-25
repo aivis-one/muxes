@@ -467,7 +467,9 @@ def test_what_sounds_and_is_no_more(migrated_db: str, tmp_path: Path) -> None:
 
 def test_a_snapshot_is_whole(migrated_db: str, tmp_path: Path) -> None:
     """The form of ``frontend/src/screen/form.ts`` and what this card adds to it. A
-    track of the starter set has a link as any other, to the file of the set."""
+    track of the starter set has a link as any other, to the file of the set.
+
+    Changed by MX-12: the look has its names."""
     mine = party(migrated_db, "-1 hour", "2 hours")
     good(migrated_db, mine, 2)
     execute(migrated_db, *by_hand(["of the set"]))
@@ -494,7 +496,11 @@ def test_a_snapshot_is_whole(migrated_db: str, tmp_path: Path) -> None:
                 *("now", "midnight", "stage"),
             }
             assert shown["state"] == "live"
-            assert shown["look"] == {"flies": "", "scene": "", "light": ""}
+            assert shown["look"] == {
+                "flies": "new-year",
+                "scene": "winter",
+                "light": "show",
+            }
             assert abs(int(str(shown["now"])) / 1000 - time.time()) < 5
             assert isinstance(shown["next"], list)
             for each, more in (

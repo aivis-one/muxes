@@ -13,11 +13,14 @@ party under its lock. Whoever comes there:
 ``reach`` alone goes past it: how far the screen is in what sounds is no matter of the
 order, and moves no version.
 
+``wear`` changes no queue but what the screen is shown beside it, so the version is its
+too.
+
 A read, ``look``, takes no lock and writes nothing: whatever it shows was made by the
 last change.
 
-THE VERSION of a party grows when what ``look`` shows of the queue is another, and
-only then; it never goes back. A shuffle beyond the nearest three leaves it as it is.
+THE VERSION of a party grows when what ``look`` shows is another, and only then; it
+never goes back. A shuffle beyond the nearest three leaves it as it is.
 
 KNOWN CEILING: one ``file`` of a screen, and the track is no good for ever.
 1. Mechanism: the screen says it cannot play a file, and the verdict of the track
@@ -263,6 +266,18 @@ async def anew(held: Held) -> None:
     await _apply(held, Anew())
 
 
+async def wear(held: Held, *, look: str | None, light: str | None) -> bool:
+    """Another look, another light, or both; what is ``None`` stays. The names are good
+    already (``app/parties/looks.py``). ``False`` -- it is worn."""
+    party = held.party
+    look, light = look or party.look, light or party.light
+    if (look, light) == (party.look, party.light):
+        return False
+    party.look, party.light = look, light
+    party.version += 1
+    return True
+
+
 # -- what is seen ----------------------------------------------------------------------
 
 
@@ -291,6 +306,8 @@ class View:
     playing: Item | None
     skip: bool
     next: tuple[Item, ...]
+    look: str
+    light: str
     second: float = 0
 
 
@@ -352,7 +369,12 @@ async def look(
     )
     there = exists().where(Track.id == PlayingRow.track_id).correlate(PlayingRow)
     query = (
-        select(Party.version, Party.mix, PlayingRow, there.label("there"), nearest)
+        select(
+            *(Party.version, Party.mix, Party.look, Party.light),
+            PlayingRow,
+            there.label("there"),
+            nearest,
+        )
         .outerjoin(PlayingRow, PlayingRow.party_id == Party.id)
         .outerjoin(nearest, true())
         .where(Party.id == party_id)
@@ -372,5 +394,7 @@ async def look(
         playing=None if sounds is None else _item(sounds, there=first.there),
         skip=sounds is not None and sounds.skip,
         next=tuple(_item(row, there=True) for row in rows if row.play is not None),
+        look=first.look,
+        light=first.light,
         second=0 if sounds is None else sounds.second,
     )

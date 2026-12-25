@@ -20,8 +20,14 @@
 // queue and is not said: for a link a fresh snapshot is asked, at once, and then more and
 // more seldom while it does not help.
 //
+// THE REHEARSAL comes with the moment it was pressed. A line that stood may bring it when the
+// owner has long forgotten it, so one pressed more than LATE_MS ago is passed by. The time is
+// the server's (clock.ts). If the laptop slept, or its clock was set, that time may be behind
+// and an old press would look new: it is judged after the snapshot of a new stream.
+//
 // A link, and the names of tracks, are never written to the console.
 
+import { ServerClock } from './clock'
 import type { ScreenEvent, Source } from './form'
 
 // Why there is nothing more to do here. The first four are the server's words in the
@@ -38,12 +44,14 @@ export interface ServerHooks {
 export const WAITS_MS = [1_000, 2_000, 4_000, 8_000, 15_000] as const
 export const SILENT_MS = 40_000
 export const ANSWER_MS = 15_000
+export const LATE_MS = 10_000 // as long as a press waits on the server, too
 const CROWDED_MS = 30_000
 const LINK_WAITS_MS = [0, 5_000, 15_000, 30_000, 60_000] as const
 const LINK_FORGOTTEN_MS = 300_000 // links that worked for so long: the next failure is a first
 
 type To = Parameters<Source['listen']>[0]
 type Fields = Record<string, unknown>
+type Press = { id: string; at: number }
 const at = (waits: readonly number[], tries: number): number =>
   waits[Math.min(tries, waits.length - 1)] as number
 
@@ -60,6 +68,8 @@ export class ServerSource implements Source {
   private words: ScreenEvent[] = []
   private telling = false
   private line = new AbortController()
+  private readonly clock = new ServerClock()
+  private held: { press: Press; line: AbortController } | null = null
   private readonly wakes = new Set<() => void>()
   private linkTries = 0
   private linkFailedAt = -Infinity
@@ -219,15 +229,30 @@ export class ServerSource implements Source {
     }
     if (name === 'snapshot') {
       if (Number.isSafeInteger(data.stage)) this.seen = data.stage as number
+      this.clock.told(data.now)
       this.to.snapshot({ ...data, version: ++this.version })
+      if (this.held && this.held.line !== this.line) this.rehearse(this.held.press)
       void this.tell()
     } else if (name === 'skip') {
       if (typeof data.play === 'string') this.to.skip(data.play)
     } else if (name === 'rehearse') {
-      if (typeof data.id === 'string') this.to.rehearse(data.id)
+      const { id, at } = data
+      if (typeof id !== 'string' || !Number.isFinite(at)) return
+      const press = { id, at: at as number }
+      if (this.clock.leapt()) {
+        this.held = { press, line: this.line }
+        this.refresh()
+      } else this.rehearse(press)
     } else if (name === 'end') {
       this.over(ENDS.includes(data.why) ? (data.why as Over) : 'gone')
     }
+  }
+
+  private rehearse({ id, at }: Press): void {
+    this.held = null
+    const now = this.clock.now()
+    if (now === null || now - at > LATE_MS) console.warn('an old rehearsal is passed by')
+    else this.to?.rehearse(id)
   }
 
   private linkFailed(): void {

@@ -1,0 +1,9 @@
+{
+  "looks": {
+    "new-year": { "flies": "new-year", "scene": "winter" },
+    "neon": { "flies": "neon", "scene": "neon-club" },
+    "golden": { "flies": "golden", "scene": "golden-hall" },
+    "plain": { "flies": "plain", "scene": "plain" }
+  },
+  "lights": ["show", "colours", "off"]
+}

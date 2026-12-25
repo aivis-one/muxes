@@ -170,7 +170,7 @@ jobs:
           .venv/bin/pip install --no-deps -e .
           echo "PRIDEM_PYTHON=$RUNNER_TEMP/pridem/.venv/bin/python" >> "$GITHUB_ENV"
       - name: Probes of the built images and of the way of a track
-        run: .venv/bin/python -m pytest probes -v --ignore probes/test_screen.py -p no:cacheprovider
+        run: .venv/bin/python -m pytest probes -v --ignore probes/test_screen.py --ignore probes/test_remote.py -p no:cacheprovider
 
   show:
     # The same images as in `image`, beside it: together they are too long for one job.
@@ -207,7 +207,7 @@ jobs:
       - name: The Chrome of the runner
         run: google-chrome --version
       - name: Probes of a party that plays, in Chrome
-        run: .venv/bin/python -m pytest probes/test_screen.py -v -p no:cacheprovider
+        run: .venv/bin/python -m pytest probes/test_screen.py probes/test_remote.py -v -p no:cacheprovider
 
   check:
     name: primer.yaml through pridem

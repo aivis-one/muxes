@@ -15,6 +15,7 @@ import {
 } from './parties'
 import PartyForm from './PartyForm.vue'
 import PartyMusic from './PartyMusic.vue'
+import PartyRemote from './PartyRemote.vue'
 import PartyScreen from './PartyScreen.vue'
 import type { Texts } from './texts'
 
@@ -171,8 +172,17 @@ onMounted(look)
         </p>
         <p data-test="music-gone">{{ texts.music_gone }}</p>
       </template>
+      <PartyRemote
+        v-if="party.state === 'upcoming' || party.state === 'live'"
+        :api-origin="apiOrigin"
+        :texts="texts"
+        :party="party.id"
+        @over="over"
+        @missing="gone"
+        @out="emit('out')"
+      />
       <PartyForm
-        v-else
+        v-if="party.state !== 'closed'"
         :texts="texts"
         :start="start"
         :faults="faults"

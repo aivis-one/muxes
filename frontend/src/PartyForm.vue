@@ -94,8 +94,11 @@ watch(
 </template>
 
 <style scoped>
-/* Closed while a request is on its way: what is entered then would be lost. */
+/* Closed while a request is on its way: what is entered then would be lost.
+   A fieldset is by itself as wide as its widest field, with large letters wider than a
+   telephone. */
 fieldset {
+  min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;

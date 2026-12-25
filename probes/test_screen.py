@@ -83,7 +83,7 @@ class Queue:
         return int(self._chain.sql(heard))
 
     def skip(self) -> None:
-        """The press of a remote, which the product has not yet."""
+        """What the press of the remote does (``probes/test_remote.py`` presses it)."""
         self._chain.sql(
             f"UPDATE playing SET skip = true WHERE {self._of}; "  # noqa: S608
             f"UPDATE parties SET version = version + 1 WHERE id = '{self._party}'"

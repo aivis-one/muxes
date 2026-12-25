@@ -31,7 +31,8 @@ installs it from `primer.yaml`.
   other sites (`origin.py`). `app/access/` is the sign-in, the sessions and the
   rules of access, `app/parties/` the parties, `app/music/` their music,
   `app/queue/` what of it sounds and what is next, `app/screens/` the way of a screen
-  to all that, `app/starter/` the starter set,
+  to all that, `app/remote/` the remote its owner leads the evening with,
+  `app/starter/` the starter set,
   `app/worker/` the process `worker`.
   `primer_report/` serves `/health` and `/ready` and writes JSON logs.
 - `frontend/` -- the page. It reads `/config.json`, which its container renders
@@ -217,6 +218,25 @@ tell waits. A page loaded again goes on from the last second it told, after one 
 
 The bounds -- eight screens of a party, five words a second -- are counted in the memory
 of `app`, and are right while it is one process.
+
+## How the evening is led
+
+The page of a party that goes on, or is to come, has a remote: what sounds and what is
+next, "Skip", "Shuffle", the look and the light of the screen, and the rehearsal of
+midnight (`backend/app/remote/`, `frontend/src/PartyRemote.vue`). It is for the owner
+alone. The remote asks every three seconds while somebody looks at it.
+
+Every command says what it is about: the playing it leaves, the count of the shuffles it
+saw, the number of the press. Said twice, late, or from two tabs it does one thing. None
+goes to the screen by itself: it changes the party, and the stream of the screen tells
+of the change, at once or when the line is back. The rehearsal alone goes past the
+database, through the memory of `app`: a press that no screen has taken in ten seconds
+is lost, and the remote says so; one that a line brought later than that the screen
+passes by. From five minutes before the true midnight to two
+minutes after it there is no rehearsal.
+
+The names of the looks and of the lights are in `backend/app/parties/looks.json`; a test
+of the frontend compares them with what the show has (`frontend/src/looks.spec.ts`).
 
 ## The starter set
 

@@ -2,8 +2,8 @@
 // line in, an answer a line out, both JSON.
 //
 // The three domains lead to the nginx in front, whose certificate is the run's own. There is
-// no WebGL: without a graphics card the picture would take the whole machine, and it has
-// probes of its own.
+// no WebGL unless a laptop asks for its `picture`: without a graphics card that takes the
+// whole machine, so its window is a small one.
 
 import { createInterface } from 'node:readline'
 import { chromium } from 'playwright-core'
@@ -13,6 +13,7 @@ const chrome = await chromium.launch({
   executablePath: process.env.SCREEN_CHROME ?? '/usr/bin/google-chrome',
   args: [
     '--no-proxy-server', // everything is on this machine
+    ...['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
     `--host-resolver-rules=${domains.map((name) => `MAP ${name} 127.0.0.1:${port}`).join(',')}`,
   ],
 })
@@ -32,9 +33,10 @@ function watch(laptop, page) {
 }
 
 const COMMANDS = {
-  async open({ name, cookies }) {
-    const context = await chrome.newContext({ ignoreHTTPSErrors: true })
-    await context.addInitScript(noPicture)
+  async open({ name, cookies, picture }) {
+    const viewport = picture ? { width: 320, height: 180 } : { width: 1280, height: 720 }
+    const context = await chrome.newContext({ ignoreHTTPSErrors: true, viewport })
+    if (!picture) await context.addInitScript(noPicture)
     await context.addCookies(cookies)
     const laptop = { context, said: [] }
     watch(laptop, await context.newPage())
@@ -65,6 +67,20 @@ const COMMANDS = {
       .textContent({ timeout: 100 })
       .catch(() => null),
   sees: ({ name, selector }) => laptops.get(name).page.locator(selector).first().isVisible(),
+  // the middle colour of what is seen: red, green and blue, 0..255
+  async colour({ name }) {
+    const { page } = laptops.get(name)
+    const shot = (await page.screenshot({ timeout: 60_000 })).toString('base64')
+    return page.evaluate(async (shot) => {
+      const image = new Image()
+      image.src = `data:image/png;base64,${shot}`
+      await image.decode()
+      const canvas = Object.assign(document.createElement('canvas'), { width: 1, height: 1 })
+      const context = canvas.getContext('2d')
+      context.drawImage(image, 0, 0, 1, 1)
+      return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3)
+    }, shot)
+  },
   run: ({ name, code }) => laptops.get(name).page.evaluate(code),
   offline: ({ name, yes }) => laptops.get(name).context.setOffline(yes),
   said: ({ name }) => laptops.get(name).said,

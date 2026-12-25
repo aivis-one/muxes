@@ -121,7 +121,7 @@ async def stream(
     stage: int | None = None,
 ) -> Stream:
     """``page`` -- a name the page gives itself; its new stream ends its old one."""
-    listener = core.crowd.come(seen.party_id, page)
+    listener = core.crowd.come(seen.party_id, page, stage)
     if listener is None:
         raise AppError(
             ErrorClass.TOO_MANY_REQUESTS,
@@ -196,11 +196,13 @@ def _command(word: StartedWord | FinishedWord | FailedWord) -> Command:
 
 
 @router.post("/screens/{party_id}/events", status_code=204)
-async def hear(word: Word, came: Came) -> None:
+async def hear(word: Word, came: Came, core: TheCore) -> None:
     held = came.held
     if held.party.stage != word.stage:
         raise _elsewhere()
     await passes.on_stage(held, came.token_hash)
+    if isinstance(word, PositionWord | StartedWord):
+        core.crowd.spoke(held.party.id)
     if isinstance(word, PositionWord):
         await store.reach(held, word.play, word.second)
     else:
