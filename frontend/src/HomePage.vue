@@ -36,11 +36,13 @@ async function look(): Promise<void> {
 
 // In: another's drafts go, another's page is opened anew (its `key`), and the address kept before the way to Telegram is
 // opened. The API brings everybody to `/`; an address the page does not know leads
-// there again.
+// there again. Whoever came in by another way, in another tab, is where they want to be: the
+// address has served, and so has the word of a refusal.
 async function entered(id: string): Promise<void> {
   dropDraftsBut(id)
-  const back = route.path === '/' ? takeAddress() : null
-  if (back !== null) {
+  refused.value = null
+  const back = takeAddress()
+  if (back !== null && route.path === '/') {
     await router.replace(back)
   }
 }

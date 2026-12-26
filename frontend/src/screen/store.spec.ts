@@ -116,6 +116,27 @@ describe('the store of tracks', () => {
     await vi.waitFor(() => expect(store.address('a')).not.toBeNull())
   })
 
+  it('MX-26: a refused link is no lost network, and a lost network is still seen', async () => {
+    fetched.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    fetched.mockImplementation(async (link) => {
+      if (link.endsWith('/b')) throw new TypeError('Failed to fetch')
+      return new Response('no', { status: 403 })
+    })
+    store.want(want('a'), [])
+    await settle()
+    expect(store.cutOff).toBe(true)
+    await vi.advanceTimersByTimeAsync(RETRY_MS[0] as number)
+    expect(told).toEqual(['a network', 'a link'])
+    expect(store.cutOff).toBe(false)
+    store.want(want('a', 'b'), []) // one refused, the other with no network
+    await settle()
+    expect(store.cutOff).toBe(true)
+    fetched.mockImplementation(async () => new Response('sound'))
+    store.want([{ file: 'a', link: 'https://files.example.com/new' }], [])
+    await vi.waitFor(() => expect(store.address('a')).not.toBeNull())
+    expect(store.cutOff).toBe(false)
+  })
+
   it('gives up an attempt that is silent, not one that is slow', async () => {
     let more: ReadableStreamDefaultController<Uint8Array> | undefined
     fetched.mockImplementation(async (_link, { signal }) => {

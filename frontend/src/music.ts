@@ -313,7 +313,13 @@ export class Uploads {
     this.next()
   }
 
+  // Once for each refusal: sent twice, a file would hold two places, and the track of the
+  // second would be deleted as one that was cancelled.
   again(upload: Upload): void {
+    if (!upload.again || !this.files.has(upload.key)) {
+      return
+    }
+    upload.again = false
     upload.stage = 'waiting'
     upload.part = 0
     upload.wrong = null

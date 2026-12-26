@@ -508,6 +508,159 @@ describe('a party that is there', () => {
   })
 })
 
+// MX-26: a page opened the day before did not know that the party had begun.
+describe('a party that changes elsewhere', () => {
+  const now = (given: Partial<Party>) => says({ ...PARTY, ...given })
+  const question = () => stand.page?.get('[data-test="asking"] p').text()
+  function later(call: string): (answer: Answer) => Promise<void> {
+    let give: (answer: Response | Promise<Response>) => void = () => {}
+    stand.answers[call] = () => new Promise((resolve) => (give = resolve))
+    return async (answer) => {
+      give(answer())
+      await settled()
+    }
+  }
+  const focus = async () => {
+    window.dispatchEvent(new Event('focus'))
+    await settled()
+  }
+
+  it.each([
+    ['the tab', comesBack],
+    ['the window', focus],
+  ])('is as it is now for whoever comes back to %s', async (_name, back) => {
+    await stand.open(AT)
+    await stand.enter('name', 'Черновик')
+    const music = stand.page?.get('[data-test="music"]').element
+    for (const state of ['live', 'ended'] as const) {
+      stand.answers[READ] = now({ state, name: 'Новое имя' })
+      await back()
+      expect([stand.sees('state'), stand.sees('party-name')]).toEqual([RU[state], 'Новое имя'])
+      expect(stand.entered().name).toBe('Черновик')
+      expect(stand.page?.get('[data-test="music"]').element).toBe(music)
+    }
+    stand.answers[READ] = now({ state: 'closed' })
+    await back()
+    expect(stand.has('music-gone')).toBe(true)
+  })
+
+  it('that begins as the tab is hidden is not asked about', async () => {
+    await stand.open(AT)
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    await comesBack()
+    expect(stand.calls(READ)).toBe(1)
+  })
+
+  it('is no more, or nobody is in: as when it is opened', async () => {
+    await stand.open(AT)
+    await stand.enter('name', 'Черновик')
+    stand.answers[READ] = missing
+    await comesBack()
+    expect(stand.has('missing')).toBe(true)
+    expect(window.sessionStorage.length).toBe(0)
+    stand.answers[READ] = says(PARTY)
+    await stand.open(AT)
+    stand.answers[READ] = nobody
+    await focus()
+    expect(stand.has('door')).toBe(true)
+  })
+
+  it('stays what it was when the network blinked', async () => {
+    await stand.open(AT)
+    stand.answers[READ] = noNetwork
+    await comesBack()
+    expect([stand.sees('state'), stand.has('wrong')]).toEqual([RU.upcoming, false])
+  })
+
+  it('is not made old by an answer that was asked for before it was saved', async () => {
+    stand.answers[CHANGE] = now({ name: 'Сохранённое' })
+    await stand.open(AT)
+    const late = later(READ)
+    await comesBack()
+    await stand.submit()
+    await late(now({ name: 'Старое' }))
+    expect(stand.sees('party-name')).toBe('Сохранённое')
+    const saving = later(CHANGE)
+    await stand.submit()
+    await comesBack() // while it is being saved nothing is asked
+    expect(stand.calls(READ)).toBe(2)
+    await saving(now({ name: 'Второе' }))
+    expect(stand.sees('party-name')).toBe('Второе')
+  })
+
+  it('an answer to a page that has gone changes nothing', async () => {
+    await stand.open(AT)
+    const late = later(READ)
+    await comesBack()
+    await stand.router?.push('/')
+    await settled()
+    await late(missing)
+    expect(at()).toBe('/')
+    expect(stand.has('missing')).toBe(false)
+  })
+
+  it('is asked about before the question, and a live one has its own', async () => {
+    await stand.open(AT)
+    const late = later(READ)
+    await stand.press('remove')
+    expect(stand.has('asking')).toBe(false)
+    expect(stand.page?.get('[data-test="remove"]').attributes()).toHaveProperty('disabled')
+    await comesBack() // and is asked about once
+    expect(stand.calls(READ)).toBe(2)
+    await late(now({ state: 'live' }))
+    expect(question()).toBe(RU.remove_ask_live)
+  })
+
+  it('that has begun under the question is not deleted by the old one', async () => {
+    stand.answers[REMOVE] = gone
+    await stand.open(AT)
+    await stand.press('remove')
+    expect(question()).toBe(RU.remove_ask)
+    stand.answers[READ] = now({ state: 'live' })
+    await stand.press('remove-yes')
+    expect([question(), stand.calls(REMOVE)]).toEqual([RU.remove_ask_live, 0])
+    await stand.press('remove-yes')
+    expect([at(), stand.calls(REMOVE)]).toEqual(['/', 1])
+  })
+
+  it('is not asked about with no network, and may be tried again', async () => {
+    await stand.open(AT)
+    stand.answers[READ] = noNetwork
+    await stand.press('remove')
+    expect([stand.has('asking'), stand.sees('wrong')]).toEqual([false, RU.remove_failed])
+    stand.answers[READ] = says(PARTY)
+    await stand.press('remove')
+    expect([stand.has('asking'), stand.has('wrong')]).toEqual([true, false])
+    stand.answers[READ] = noNetwork
+    await stand.press('remove-yes')
+    expect([stand.sees('wrong'), stand.calls(REMOVE)]).toEqual([RU.remove_failed, 0])
+  })
+
+  it('deleted in another tab meanwhile is no party', async () => {
+    await stand.open(AT)
+    stand.answers[READ] = missing
+    await stand.press('remove')
+    expect(stand.has('missing')).toBe(true)
+    stand.answers[READ] = says(PARTY)
+    await stand.open(AT)
+    await stand.press('remove')
+    stand.answers[READ] = missing
+    await stand.press('remove-yes')
+    expect([at(), stand.calls(REMOVE)]).toEqual(['/', 0])
+  })
+
+  it('saved while it is asked about is asked about again', async () => {
+    stand.answers[CHANGE] = now({ name: 'Сохранённое' })
+    await stand.open(AT)
+    const late = later(READ)
+    await stand.press('remove')
+    await stand.submit()
+    stand.answers[READ] = now({ name: 'Сохранённое', state: 'live' })
+    await late(says(PARTY))
+    expect([stand.sees('party-name'), question()]).toEqual(['Сохранённое', RU.remove_ask_live])
+  })
+})
+
 describe('an address', () => {
   it.each(['/parties', '/parties/x', `${AT}/x`, '/parties/..%2F..%2Fme', AT.toUpperCase(), '/x'])(
     'the page does not know leads to the list: %s',

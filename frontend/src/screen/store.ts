@@ -102,6 +102,7 @@ export class TrackStore {
     } else {
       if (got !== 'network') {
         this.spent.add(wanted.link)
+        this.waits.delete(wanted.file) // the storage has answered: the network is there
       } else {
         const tries = this.waits.get(wanted.file)?.tries ?? 0
         const wait = RETRY_MS[Math.min(tries, RETRY_MS.length - 1)] as number

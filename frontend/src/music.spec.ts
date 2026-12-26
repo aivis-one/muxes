@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { filled, lengthOf, sizeOf } from './music'
+import { filled, lengthOf, sizeOf, Uploads } from './music'
 import {
   API,
   AT,
@@ -229,6 +229,66 @@ describe('a file refused', () => {
     expect(Sent.all[2]?.address).toBe(`${UPLOADS}/place-3`) // a place of its own
     await Sent.all[2]?.back(200, track('a'))
     expect(titles()).toEqual(['a'])
+  })
+
+  // MX-26: a second press sent the file twice, and the track of the second was deleted.
+  describe('goes again once for a refusal', () => {
+    const taken = vi.fn()
+    let uploads: Uploads
+    const only = () => uploads.list[0] as Uploads['list'][number]
+    beforeEach(async () => {
+      taken.mockClear()
+      uploads = new Uploads(API, ID, { stored: taken, over() {}, missing() {}, out() {} })
+      uploads.add([file('a')], 5)
+      await rest()
+      await Sent.all[0]?.lost()
+    })
+    const deleted = () => stand.asked.filter(([call]) => call.startsWith('DELETE')).length
+
+    it('pressed twice, it is sent once, and its track stays', async () => {
+      expect([only().stage, only().again]).toEqual(['refused', true])
+      const one = only()
+      uploads.again(one)
+      expect(one.again).toBe(false)
+      uploads.again(one)
+      await rest()
+      uploads.again(one)
+      await rest()
+      expect(Sent.all.length).toBe(2)
+      await Sent.all[1]?.back(200, track('a'))
+      uploads.again(one)
+      await rest()
+      expect([taken.mock.calls.length, deleted(), Sent.all.length]).toEqual([1, 0, 2])
+    })
+
+    it('pressed while it is held, it goes on waiting', async () => {
+      uploads.again(only())
+      await rest()
+      await Sent.all[1]?.back(422, refusal('at_once'))
+      expect(only().stage).toBe('held')
+      uploads.again(only())
+      await rest()
+      expect([only().stage, Sent.all.length]).toEqual(['held', 2])
+    })
+
+    it('cancelled at once, it is not sent', async () => {
+      const one = only()
+      uploads.again(one)
+      uploads.drop(one)
+      uploads.again(one)
+      await rest()
+      expect([uploads.list.length, Sent.all.length]).toEqual([0, 1])
+    })
+
+    it('refused again, it may go again', async () => {
+      uploads.again(only())
+      await rest()
+      await Sent.all[1]?.lost()
+      expect([only().stage, only().again]).toEqual(['refused', true])
+      uploads.again(only())
+      await rest()
+      expect(Sent.all.length).toBe(3)
+    })
   })
 
   it.each<[string, Answer]>([

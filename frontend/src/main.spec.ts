@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RU } from './standin'
 import { waitOf } from './unread'
 
@@ -109,6 +109,74 @@ describe('a page that is not configured', () => {
       ])
     },
   )
+})
+
+// MX-26: nobody stands by the screen of a party to load it again.
+describe('the screen of a party', () => {
+  const opened = vi.fn(async (at: HTMLElement) => {
+    at.innerHTML = '<div class="screen-page"></div>'
+  })
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    vi.spyOn(Math, 'random').mockReturnValue(1)
+    window.history.replaceState(null, '', '/screen/x#pass')
+    opened.mockClear()
+    vi.doMock('./screen/page', () => ({ openScreen: opened }))
+  })
+  afterEach(() => {
+    vi.doUnmock('./screen/page')
+    window.history.replaceState(null, '', '/')
+  })
+  const no = () => new Response('no', { status: 502 })
+  const here = () => window.location.pathname + window.location.hash
+
+  it.each([
+    ['the configuration', no, () => new Response(BRAND)],
+    ['the texts', () => new Response(CONFIG), no],
+    ['both', no, no],
+  ])('waits for %s, and opens by itself', async (_name, config, brand) => {
+    let [settings, words] = [config, brand]
+    const { app } = await page(
+      () => words(),
+      () => settings(),
+    )
+    expect(sentence(app)).not.toBeNull()
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect([opened.mock.calls.length, sentence(app) === null]).toEqual([0, false])
+    ;[settings, words] = [() => new Response(CONFIG), () => new Response(BRAND)]
+    await vi.advanceTimersByTimeAsync(1_000) // two seconds is the second wait
+    expect(opened).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1_000)
+    await vi.waitFor(() => expect(opened).toHaveBeenCalledOnce())
+    expect([app.querySelector('.screen-page') === null, here()]).toEqual([false, '/screen/x#pass'])
+  })
+
+  it('whose file does not come at first says so, and opens when it comes', async () => {
+    const real = await vi.importActual<typeof import('./arrive')>('./arrive')
+    const load = vi.fn<() => Promise<never>>().mockRejectedValueOnce(new TypeError('no file'))
+    vi.doMock('./arrive', () => ({
+      arrive: (file: () => Promise<unknown>, waiting: () => void) =>
+        real.arrive(() => (load.mock.calls.length > 0 ? file() : load()), waiting),
+    }))
+    const { app } = await page(new Response(BRAND))
+    vi.doUnmock('./arrive')
+    expect([sentence(app) === null, opened.mock.calls.length]).toEqual([false, 0])
+    await vi.advanceTimersByTimeAsync(1_000)
+    await vi.waitFor(() => expect(opened).toHaveBeenCalledOnce())
+    expect(here()).toBe('/screen/x#pass')
+  })
+
+  it('that fails by itself is not opened again and again', async () => {
+    const left = new Promise((done) => process.once('unhandledRejection', done))
+    opened.mockImplementationOnce(async (at) => {
+      at.innerHTML = '<div class="screen-page"></div>'
+      throw new TypeError('of the screen itself')
+    })
+    await page(new Response(BRAND))
+    expect(String(await left)).toContain('of the screen itself')
+    await vi.advanceTimersByTimeAsync(300_000)
+    expect(opened).toHaveBeenCalledOnce()
+  })
 })
 
 describe('the language of the page', () => {

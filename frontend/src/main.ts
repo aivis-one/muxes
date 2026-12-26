@@ -3,6 +3,7 @@ import { createWebHistory } from 'vue-router'
 import './theme.css'
 import './controls.css'
 import App from './App.vue'
+import { arrive } from './arrive'
 import { loadConfig, type RuntimeConfig } from './config'
 import { createPageRouter } from './router'
 import { LANGUAGES, FALLBACK_LANGUAGE, chooseLanguage, loadTexts, type Texts } from './texts'
@@ -38,12 +39,14 @@ async function read(): Promise<Read> {
 }
 
 // One try at a time, and both files in each: what kept the one from being read, a network
-// that is down, most often kept the other.
+// that is down, most often kept the other. The screen of a party waits for the
+// configuration too: nobody stands by it to load the page again.
 async function start(): Promise<void> {
   const place = document.getElementById('app') as HTMLElement
+  const isScreen = /^\/screen(\/|$)/.test(window.location.pathname)
   let { config, texts, language } = await read()
   document.documentElement.lang = language
-  for (let tries = 0; texts === null; tries += 1) {
+  for (let tries = 0; texts === null || (isScreen && config === null); tries += 1) {
     if (tries === 0) sayUnread(place, language)
     await new Promise((done) => setTimeout(done, waitOf(tries)))
     ;({ config, texts, language } = await read())
@@ -51,8 +54,11 @@ async function start(): Promise<void> {
   }
   document.title = texts.title
   // The screen of a party is no part of the cabinet: it comes by itself, with its own way in.
-  if (config !== null && /^\/screen(\/|$)/.test(window.location.pathname)) {
-    const { openScreen } = await import('./screen/page')
+  if (isScreen && config !== null) {
+    const { openScreen } = await arrive(
+      () => import('./screen/page'),
+      () => sayUnread(place, language),
+    )
     await openScreen(place, config.apiOrigin, texts, language)
     return
   }

@@ -227,6 +227,33 @@ describe('a page left open', () => {
   })
 })
 
+// MX-26: whoever has signed in in another tab has done with the address and the refusal.
+describe('a sign-in that came by another way', () => {
+  it('takes the word of the refusal away for good', async () => {
+    await open('/#login=cancelled')
+    expect(stand.has('refusal')).toBe(true)
+    stand.answers[ME] = person('Анна')
+    await comesBack()
+    expect(stand.sees('name')).toBe('Анна')
+    stand.answers[ME] = nobody
+    await comesBack()
+    expect([stand.has('door'), stand.has('refusal')]).toEqual([true, false])
+  })
+
+  it('has used the address, and leads nowhere later', async () => {
+    await open(AT)
+    window.sessionStorage.setItem('muxes.back', AT) // "Sign in" was pressed
+    stand.answers[ME] = person('Анна')
+    await comesBack()
+    expect(window.location.pathname).toBe(AT)
+    await stand.router?.push('/')
+    await settled()
+    await comesBack()
+    expect(window.location.pathname).toBe('/')
+    expect(stand.has('parties')).toBe(true)
+  })
+})
+
 describe('the way to Telegram and back', () => {
   // The API brings everybody to `/`; the tab remembers where they were.
   it('leads to the page the person was at', async () => {

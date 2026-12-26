@@ -96,7 +96,8 @@ describe('another person in the tab', () => {
     expect(stand.has('missing')).toBe(true)
     expect(stand.page?.text()).not.toContain('Анн')
     expect(stand.page?.text()).not.toContain('a.mp3')
-    expect(stand.calls(READ)).toBe(reads + 1)
+    // Changed by MX-26: the page of the one before asks about its party too, as somebody comes back.
+    expect(stand.calls(READ)).toBe(reads + 2)
     expect(Sent.all[0]?.aborted).toBe(true)
     expect(drafts()).toEqual([])
     expect(stand.calls(CHANGE)).toBe(0)
@@ -139,7 +140,7 @@ describe('another person in the tab', () => {
     const reads = stand.calls(READ)
     await comesBack()
     expect(stand.entered().name).toBe('Черновик')
-    expect(stand.calls(READ)).toBe(reads)
+    expect(stand.calls(READ)).toBe(reads + 1) // changed by MX-26: its state is asked for
     expect(Sent.all[0]?.aborted).toBe(false)
   })
 
