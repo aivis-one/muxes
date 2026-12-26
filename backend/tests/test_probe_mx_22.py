@@ -454,12 +454,15 @@ def test_the_step_of_the_order_keeps_a_party_that_goes_on(clean_db: str) -> None
     """The server is updated in the middle of an evening: what sounds, what is next and
     the whole order are the same, and those heard come back in their time. Changed by
     MX-15: of the party what the schema before had, for a later step has columns of its
-    own, and takes them away as it goes down."""
+    own, and takes them away as it goes down. Changed by MX-17: of what sounds, too."""
     command.upgrade(alembic_config(), "0010")
-    columns = query_scalar(
-        clean_db,
-        "SELECT string_agg(column_name, ', ' ORDER BY ordinal_position) "
-        "FROM information_schema.columns WHERE table_name = 'parties'",
+    party_had, playing_had = (
+        query_scalar(
+            clean_db,
+            "SELECT string_agg(column_name, ', ' ORDER BY ordinal_position) "  # noqa: S608
+            f"FROM information_schema.columns WHERE table_name = '{table}'",
+        )
+        for table in ("parties", "playing")
     )
     command.upgrade(alembic_config(), "head")
     mine = party(clean_db)
@@ -474,8 +477,8 @@ def test_the_step_of_the_order_keeps_a_party_that_goes_on(clean_db: str) -> None
         "SELECT string_agg(concat(track_id, play, heard, place), ';' ORDER BY place) "
         "FROM turns"
     )
-    sounds = "SELECT playing::text FROM playing"
-    whole = f"SELECT ROW({columns})::text FROM parties"  # noqa: S608
+    sounds = f"SELECT ROW({playing_had})::text FROM playing"  # noqa: S608
+    whole = f"SELECT ROW({party_had})::text FROM parties"  # noqa: S608
     was = [query_scalar(clean_db, each) for each in (shown, sounds, whole)]
     nths = "SELECT string_agg(coalesce(nth::text, '-'), ' ' ORDER BY place) FROM turns"
     assert query_scalar(clean_db, nths) == "- - - - - 1 2 3 4"

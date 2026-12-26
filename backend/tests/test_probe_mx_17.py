@@ -153,83 +153,63 @@ def test_probe_MX_17_a_model_that_never_answers(migrated_db: str, bot: Bot) -> N
 # -- probe 3 ---------------------------------------------------------------------------
 
 
-def test_probe_MX_17_an_evening_of_four_hours(migrated_db: str, bot: Bot) -> None:
-    """Three parties, one of each edge, four hours of tracks of 100 s, ten seconds a
-    step; the model answers within one. The screens say a line when it is time."""
-    edges = ("mild", "usual", "harsh")
-    parties = {edge: live(migrated_db, "-1 minute", "5 hours") for edge in edges}
-    for edge, each in parties.items():
-        tracks(migrated_db, each, 12)
-        execute(
-            migrated_db,
-            f"UPDATE parties SET edge = '{edge}' WHERE id = '{each}'",  # noqa: S608
-            f"UPDATE tracks SET sound_from = 0, sound_to = 100 "  # noqa: S608
-            f"WHERE party_id = '{each}'",
-        )
-    steps = 4 * 360
-    said: dict[str, list[tuple[str, bool]]] = {edge: [] for edge in edges}
-    last = dict.fromkeys(edges, 0)
+@pytest.mark.parametrize("edge", ["mild", "usual", "harsh"])
+def test_probe_MX_17_an_evening_of_four_hours(
+    migrated_db: str, bot: Bot, edge: str
+) -> None:
+    """Four hours of tracks of 100 s. Each is announced as it begins and joked over at
+    its fortieth and eightieth second, as often as the usual pace lets; the model
+    answers within twenty seconds. Only those moments are lived at which something is
+    said, asked or answered.
 
-    async def speak(fly: Fly, edge: str, step: int, play: UUID) -> None:
-        """What the screen does (``host.ts``), in short."""
-        news = step % 10 == 0
-        if not news and step - last[edge] < 4:
-            return
-        last[edge] = step
-        for line in await fly.ready(parties[edge]):
-            mine = line["play"] == str(play)
-            if mine and (line["section"] == "track") == news:
-                await fly.said(parties[edge], line["id"])
-                said[edge].append((str(line["text"]), line["bold"] is True))
-                return
+    Changed after its first day in CI: the three edges were one test, by steps of ten
+    seconds, and it did not end in the minute a test has. What is said and what is asked
+    are as they were."""
+    party = live(migrated_db, "-1 minute", "5 hours")
+    tracks(migrated_db, party, 12)
+    execute(
+        migrated_db,
+        f"UPDATE parties SET edge = '{edge}'",  # noqa: S608
+        "UPDATE tracks SET sound_from = 0, sound_to = 100",
+    )
+    said: list[tuple[str, bool]] = []
 
-    async def drop(fly: Fly, edge: str, play: UUID) -> None:
-        for line in await fly.ready(parties[edge]):
-            old = line["section"] != "track" and line["play"] != str(play)
-            stale = line["section"] == "track" and line["play"] == str(play)
-            if old or stale:
-                await fly.said(parties[edge], line["id"], shown=False)
+    async def speak(fly: Fly, play: UUID, *, news: bool) -> None:
+        """What the screen does (``host.ts``), in short: a line of the moment is said,
+        and one of no use any more is given back."""
+        for line in await fly.ready(party):
+            mine, is_track = line["play"] == str(play), line["section"] == "track"
+            if mine and is_track == news:
+                await fly.said(party, line["id"])
+                said.append((str(line["text"]), line["bold"] is True))
+            elif mine == is_track:
+                await fly.said(party, line["id"], shown=False)
 
-    async def run(fly: Fly) -> None:
-        plays: dict[str, UUID] = {}
-        for step in range(steps):
-            for edge, each in parties.items():
-                if step % 10 == 0:
-                    plays[edge] = await fly.sound(each)
-                else:
-                    await fly.at(each, 10 * (step % 10))
-                await speak(fly, edge, step, plays[edge])
-                if step % 10:
-                    await drop(fly, edge, plays[edge])
-            await fly.turn()
-            await fly.answer()
-            await fly.later(10)
+    async def run(fly: Fly) -> tuple[int, int]:
+        for _ in range(4 * 36):
+            play = await fly.sound(party)
+            await speak(fly, play, news=True)
+            for second in (20, 60):
+                await fly.later(20)
+                await fly.at(party, second)
+                await fly.write()
+                await fly.answer()
+                await fly.later(20)
+                await fly.turn()
+                await speak(fly, play, news=False)
+            await fly.later(20)
+        return await fly.journal(), number(await fly.value(ASKED))
 
-    begun = time.monotonic()
-    flying(migrated_db, bot, run)
-    for edge, each in parties.items():
-        mine = f"WHERE party_id = '{each}'"
-        written = number(
-            query_scalar(migrated_db, f"SELECT count(*) FROM interactives {mine}")  # noqa: S608
-        )
-        asked = number(
-            query_scalar(
-                migrated_db,
-                f"SELECT asked FROM parties WHERE id = '{each}'",  # noqa: S608
-            )
-        )
-        texts = [text for text, _ in said[edge]]
-        bold = sum(tone for _, tone in said[edge]) / len(texts)
-        print(
-            f"{edge}: asked {asked}, shown {written}, bold {bold:.3f}, "
-            f"said twice {len(texts) - len(set(texts))}"
-        )
-        share = MC.edges[edge]
-        assert abs(bold - share.bold / share.of) < 0.06 * (share.bold > 0) + 1e-9
-        assert written == len(texts) == len(set(texts))
-        assert 300 < written <= asked < MC.asked_most
-        assert written > 0.85 * asked
-    print(f"{time.monotonic() - begun:.0f} s")
+    written, asked = flying(migrated_db, bot, run)
+    texts = [text for text, _ in said]
+    bold = sum(tone for _, tone in said) / len(texts)
+    twice = len(texts) - len(set(texts))
+    print(f"{edge}: asked {asked}, shown {written}, bold {bold:.3f}, twice {twice}")
+    share = MC.edges[edge]
+    assert abs(bold - share.bold / share.of) < 0.06 * (share.bold > 0) + 1e-9
+    assert (len(texts), twice) == (written, 0)
+    assert 400 < written <= asked < MC.asked_most
+    assert written > 0.95 * asked
 
 
 # -- probe 4 ---------------------------------------------------------------------------

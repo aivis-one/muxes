@@ -144,7 +144,8 @@ def test_probe_MX_20_the_brand_has_every_text(
     frontend_runtime: str, texts: Path
 ) -> None:
     """Changed by MX-20: the brand gave its name alone. The image carries no word of the
-    brand, and with no brand it has none to give."""
+    brand, and with no brand it has none to give. Changed by MX-17: the brand has the
+    section ``order``, of a track a guest has sent."""
     names = json.loads((ROOT / "frontend/src/texts.json").read_text(encoding="utf-8"))
     branded = run_detached(frontend_runtime, API, (_bind(texts, "/srv/texts"),))
     wait_http(branded, "/config.json")
@@ -156,7 +157,8 @@ def test_probe_MX_20_the_brand_has_every_text(
     status, body, _ = _get(branded, "/phrases.json")
     phrases = json.loads(body)["ru"]
     sections = {each["section"] for each in phrases["all"]}
-    assert (status, sections) == (200, {"track", "between", "near", "after"})
+    known = {"track", "order", "between", "near", "after"}
+    assert (status, sections) == (200, known)
     assert len(phrases["all"]) > 200 and phrases["untitled"]
 
     neutral = run_detached(frontend_runtime, API)

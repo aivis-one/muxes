@@ -133,13 +133,14 @@ class Fly:
 
     async def later(self, seconds: float) -> None:
         back = f"- interval '{seconds} seconds'"
-        for table, columns in (
-            ("parties", ("starts_at", "ends_at", "asked_at")),
-            ("playing", ("heard_at",)),
-            ("lines", ("asked_at", "shown_at")),
-        ):
-            sets = ", ".join(f"{each} = {each} {back}" for each in columns)
-            await self.sql(f"UPDATE {table} SET {sets}")  # noqa: S608 -- our own
+        async with self.own.sessions.begin() as session:
+            for table, columns in (
+                ("parties", ("starts_at", "ends_at", "asked_at")),
+                ("playing", ("heard_at",)),
+                ("lines", ("asked_at", "shown_at")),
+            ):
+                sets = ", ".join(f"{each} = {each} {back}" for each in columns)
+                await session.execute(text(f"UPDATE {table} SET {sets}"))  # noqa: S608
 
     # -- the screen
 

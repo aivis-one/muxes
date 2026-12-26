@@ -41,10 +41,11 @@ def test_the_first_route_to_the_frontend_is_the_page() -> None:
 def test_the_sign_in_and_the_guests_are_always_on_and_comms_is_beside() -> None:
     """Without the options comms has no sign-in, and nobody would come in, or the code
     on a screen would lead to a bot that hears nothing; the passport of a server may
-    switch off what is not required. Changed by MX-15: the guests."""
+    switch off what is not required. Changed by MX-15: the guests. Changed by MX-17: a
+    language model may be there and may not, and the fly speaks all the same."""
     primer = _primer()
     needed = ["telegram", "login", "telegram_inbound"]
-    assert _entry(primer, "options") == needed
+    assert _entry(primer, "options") == [*needed, "llm"]
     assert _entry(primer, "options_required") == needed
     point = {"stack": "muxes-storage", "endpoint": "files"}
     assert _entry(primer, "provides") == {
@@ -60,18 +61,25 @@ def test_the_sign_in_and_the_guests_are_always_on_and_comms_is_beside() -> None:
 def test_the_letters_of_the_bot_are_the_same_everywhere() -> None:
     """What the code says, what comms knows, and what the brand must have words for: a
     type of one alone would be refused by comms in the middle of an evening, or sent
-    with its braces bare."""
+    with its braces bare. A question to a model has no words, and is no letter.
+
+    Changed by MX-17: the brand ``v0.5.0`` has the letters of MX-16, which are not in
+    the code yet, so each letter of the code has its words there, and there may be more.
+    MX-16 brings back the full equality: ``of_brand == code``."""
     say = (ROOT / "backend/app/guests/say.py").read_text(encoding="utf-8")
     named = dict(re.findall(r'(?m)^    ([A-Z_]+) = "([a-z_.]+)"$', say))
     about = re.findall(r"(?m)^    Say\.([A-Z_]+): \(([^)]*)\),$", say)
     code = {named[name]: sorted(re.findall(r'"(\w+)"', of)) for name, of in about}
     assert len(code) == len(named) > 0
     texts = json.loads((ROOT / "frontend/src/texts.json").read_text(encoding="utf-8"))
-    assert {name: sorted(of) for name, of in texts["letters"].items()} == code
+    of_brand = {name: sorted(of) for name, of in texts["letters"].items()}
+    assert {name: of_brand.get(name) for name in code} == code
     profile = (ROOT / "comms-profile/types.yaml").read_text(encoding="utf-8")
     types = _entry(yaml.safe_load(profile), "types")
     assert isinstance(types, dict)
-    ours = {name: of for name, of in types.items() if not name.startswith("msg.")}
+    ours = {
+        name: of for name, of in types.items() if not name.startswith(("msg.", "mc."))
+    }
     assert set(ours) == set(code)
     for each in ours.values():
         assert each["channels"] == ["telegram"]
@@ -115,7 +123,8 @@ def test_the_starter_set_is_mounted_where_the_worker_looks() -> None:
 
 def test_the_worker_is_the_image_of_app_with_another_command() -> None:
     """What it asks of its environment is all it is given, and the machine stops it
-    before the schema is changed under it. Changed by MX-15: it has comms."""
+    before the schema is changed under it. Changed by MX-15: it has comms. Changed by
+    MX-17: it is told whether there is a model to ask."""
     text = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
     compose: object = yaml.safe_load(text)
     app = _entry(compose, "services", "app")
@@ -125,7 +134,7 @@ def test_the_worker_is_the_image_of_app_with_another_command() -> None:
     assert worker["build"] == app["build"]
     assert worker["command"] == ["python", "-m", "app.worker"]
     assert worker["healthcheck"]["test"][1:] == ["python", "-m", "app.worker.pulse"]
-    names = ("COMMS_API_URL", "COMMS_SERVICE_TOKEN", *STORES)
+    names = ("COMMS_API_URL", "COMMS_SERVICE_TOKEN", "LLM_ENABLED", *STORES)
     events = "redis://:${COMMS_EVENTS_PASSWORD:?}@${COMMS_EVENTS_ADDRESS:?}/0"
     assert worker["environment"] == {
         **{name: app["environment"][name] for name in names},

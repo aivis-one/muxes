@@ -2,16 +2,39 @@
 screen of the party and into the journal, by comms itself, with a stand-in of the model
 behind it (``probes/telegram.py``)."""
 
+from collections.abc import Iterator
+
+import pytest
+
 from probes.chain import Chain
 from probes.comms import Bot
 from probes.laptop import Chrome, Laptop
 from probes.test_mc import WORDS, speaks
+from probes.test_music import PARTIES
 from probes.test_remote import evening
-from probes.test_screen import begins, link, owner, running
+from probes.test_screen import begins, link, running
 from probes.test_signin import Browser
 from probes.test_worker import until
 
-__all__ = ["owner", "running"]
+__all__ = ["running"]
+
+
+@pytest.fixture
+def owner(chain: Chain) -> Iterator[Browser]:
+    """After the probe the party goes, and its files with it. Only its own are waited
+    for: those a guest was promised a place for (``probes/test_guests.py``) lie an hour
+    and more."""
+    browser = Browser(chain)
+    browser.sign_in("7000000017.Invented-Lika")
+    yield browser
+    of_owner = (
+        "FROM parties WHERE owner_id = (SELECT id FROM users WHERE telegram_id = "
+    )
+    found = chain.sql(f"SELECT string_agg(id::text, ' ') {of_owner}7000000017)")
+    for party in found.split():
+        assert browser.ask("DELETE", f"{PARTIES}/{party}").status == 204
+        left = f"SELECT count(*) FROM leftovers WHERE party_id = '{party}'"  # noqa: S608
+        until(lambda left=left: chain.sql(left) == "0", 90)  # type: ignore[misc]
 
 
 def test_probe_MX_17_the_whole_way(
