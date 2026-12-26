@@ -91,6 +91,63 @@ def left(chain: Chain) -> str:
     return chain.sql("SELECT count(*) FROM leftovers")
 
 
+FFMPEG = """
+import os, pathlib, signal, time
+def running():
+    found = set()
+    for each in pathlib.Path("/proc").glob("[0-9]*/cmdline"):
+        try:
+            if b"/ffmpeg-" in each.read_bytes().split(b"\\0")[0]:
+                found.add(int(each.parent.name))
+        except OSError:  # it is over
+            pass
+    return found
+"""
+CATCH = """
+import asyncio, asyncpg
+async def give():
+    database = os.environ["DATABASE_URL"].replace("+asyncpg", "")
+    connection = await asyncpg.connect(database)
+    now = "UPDATE tracks SET again_at = NULL WHERE party_id = $1"
+    await connection.execute(now, party)
+    await connection.close()
+asyncio.run(give())
+caught, deadline = set(), time.monotonic() + 60
+while len(caught) < many and time.monotonic() < deadline:
+    for each in running() - caught:
+        os.kill(each, signal.SIGSTOP)
+        caught.add(each)
+    time.sleep(0.005)
+print(len(caught))
+"""
+"""It gives the tracks of a party, and stops each ``ffmpeg`` as soon as it is there."""
+LET_GO = """
+for each in running():
+    os.kill(each, signal.SIGCONT)
+"""
+
+
+def in_the_middle(
+    chain: Chain, owner: Browser, party: str, lengths: list[int], many: int
+) -> list[str]:
+    """Tracks of a party, ``many`` of them being measured now, for as long as a probe
+    needs: ``ffmpeg`` stands still in the middle of a file.
+
+    Whoever starts the worker hears of it some six seconds later (``--wait``), and three
+    tracks may be done by then. So it is given nothing before it is up and somebody
+    beside it looks for ``ffmpeg``, two hundred times a second."""
+    chain.kill_worker()
+    made = [send(chain, owner, party, sound(each)) for each in lengths]
+    chain.sql(
+        "UPDATE tracks SET again_at = now() + interval '1 hour' "  # noqa: S608
+        f"WHERE party_id = '{party}'"
+    )
+    chain.start_worker()
+    given = f"party, many = {party!r}, {many}\n"
+    assert chain.in_worker(FFMPEG + given + CATCH) == str(many)
+    return made
+
+
 def test_probe_MX_8_a_track_is_measured(chain: Chain, owner: Browser) -> None:
     """The list says so; the database has all of it. The first word to say here is
     whether docker lets the worker shut ``ffmpeg`` in: it says so itself."""
@@ -115,23 +172,21 @@ def test_probe_MX_8_a_track_is_measured(chain: Chain, owner: Browser) -> None:
 
 def test_probe_MX_8_killed_in_the_middle(chain: Chain, owner: Browser) -> None:
     """Killed outright while it measures: after the start every track is measured, once,
-    and the one that was in its hands too, when its lease is out."""
+    and the two that were in its hands too, when their lease is out."""
     party = new_party(owner)
+    lengths = [LONG_S - number for number in range(3)]
+    made = in_the_middle(chain, owner, party, lengths, 2)
     chain.kill_worker()
-    made = [send(chain, owner, party, sound(LONG_S - number)) for number in range(3)]
     mine = f"party_id = '{party}'"
     taken = f"SELECT count(*) FROM tracks WHERE {mine} AND again_at IS NOT NULL"  # noqa: S608
+    assert chain.sql(taken) == "2"
+    assert verdicts(owner, party) == dict.fromkeys(made)
     chain.start_worker()
-    until(lambda: chain.sql(taken) != "0")
-    chain.kill_worker()
-    held = int(chain.sql(taken))
-    assert held in (1, 2)
-    chain.start_worker()
-    until(lambda: list(verdicts(owner, party).values()).count("ok") == 3 - held)
+    until(lambda: list(verdicts(owner, party).values()).count("ok") == 1)
     chain.sql(f"UPDATE tracks SET again_at = now() WHERE {mine}")  # noqa: S608
     assert measured(owner, party) == dict.fromkeys(made, "ok")
     tries = chain.sql(f"SELECT sum(tries) FROM tracks WHERE {mine}")  # noqa: S608
-    assert int(tries) == 3 + held
+    assert int(tries) == 3 + 2
     log = chain.log("worker")
     for track in made:
         told = [line for line in log.splitlines() if track in line]
@@ -191,12 +246,14 @@ def test_probe_MX_8_a_track_goes_while_it_is_measured(
     """Removed by the owner in the middle: it is answered at once, stays removed,
     and the next one is measured."""
     party = new_party(owner)
-    long = send(chain, owner, party, sound(LONG_S))
-    taken = f"SELECT count(*) FROM tracks WHERE id = '{long}' AND tries > 0"  # noqa: S608
-    until(lambda: chain.sql(taken) == "1")
+    (long,) = in_the_middle(chain, owner, party, [LONG_S], 1)
     assert owner.ask("DELETE", f"{PARTIES}/{party}/tracks/{long}").status == 204
     after = send(chain, owner, party, sound(8))
     assert measured(owner, party) == {after: "ok"}
+    chain.in_worker(FFMPEG + LET_GO)
+    until(lambda: long in chain.log("worker"))
+    (told,) = [line for line in chain.log("worker").splitlines() if long in line]
+    assert "gone meanwhile" in told  # it was measured to its end, and for nothing
     until(lambda: there(chain, party, long) == 404)
     until(lambda: left(chain) == "0")
 
