@@ -35,8 +35,8 @@ BEHIND = (
     "WHERE a.heard AND NOT b.heard AND a.place < b.place"
 )
 SOON = (
-    "UPDATE parties SET ends_at = now() - interval '7 days' + interval '{1} ms', "
-    "starts_at = now() - interval '7 days 2 hours' WHERE id = '{0}'"
+    "UPDATE parties SET ends_at = now() - interval '30 days' + interval '{1} ms', "
+    "starts_at = now() - interval '30 days 2 hours' WHERE id = '{0}'"
 )
 
 

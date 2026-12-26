@@ -260,8 +260,8 @@ def test_probe_MX_18_a_removal_leaves_the_file(
     assert owner.ask("DELETE", gone).status_code == 204
     execute(
         migrated_db,
-        "UPDATE parties SET ends_at = now() - interval '7 days', "  # noqa: S608
-        "starts_at = now() - interval '7 days 2 hours' "
+        "UPDATE parties SET ends_at = now() - interval '30 days', "  # noqa: S608
+        "starts_at = now() - interval '30 days 2 hours' "
         f"WHERE id = '{old.rpartition('/')[2]}'",
     )
     assert by_worker(migrated_db, s3.url, tidy) is True
@@ -370,8 +370,8 @@ def test_what_goes_leaves_the_queue_and_not_the_storage(
     assert query_scalar(migrated_db, ASTRAY) == 0
     execute(
         migrated_db,
-        "UPDATE parties SET ends_at = now() - interval '7 days', "
-        "starts_at = now() - interval '7 days 2 hours'",
+        "UPDATE parties SET ends_at = now() - interval '30 days', "
+        "starts_at = now() - interval '30 days 2 hours'",
     )
     assert by_worker(migrated_db, s3.url, tidy) is True
     assert query_scalar(migrated_db, TRACKS) == query_scalar(migrated_db, QUEUED) == 0

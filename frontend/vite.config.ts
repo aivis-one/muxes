@@ -41,6 +41,7 @@ export default defineConfig({
   build: {
     target: 'es2022',
     sourcemap: false,
+    assetsInlineLimit: 0, // `data:` is no address of ours: the policy of the page refuses it
     chunkSizeWarningLimit: 800, // kB: three.js, in the piece of the screen alone
     rollupOptions: {
       input: { index: 'index.html', screen: 'src/screen/screen.ts' },

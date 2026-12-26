@@ -13,7 +13,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from app.mc import answer, book, plan, titles
+from app.mc import answer, book, titles
 from app.mc.answer import Why, judge, read
 from app.mc.host import FAILURES, Breath, facts, messages
 from app.mc.plan import LASTS_S, Coming, Heard, Kept, Sight, Want, is_bold, want
@@ -185,6 +185,7 @@ def sight(at: float = 20, **more: object) -> Sight:
         edge="usual",
         pace="usual",
         asked=0,
+        midnight=True,
     )
     now = Heard(play=uuid4(), name="Раз", begins=5, at=5 + at, ends=105)
     whole = Sight(
@@ -294,15 +295,15 @@ def test_midnight_has_its_own_sections() -> None:
     assert section(-0.1) == "after"
 
 
-def test_midnight_is_only_what_the_party_says(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Whoever switches it off does so in ``midnight_of``: the model hears nothing of it
-    then, on the very night."""
+def test_midnight_is_only_what_the_party_says() -> None:
+    """Its owner has switched it off: the model hears nothing of it then, on the very
+    night."""
     at = datetime(2026, 12, 31, 21, 0, tzinfo=UTC)
-    monkeypatch.setattr(plan, "midnight_of", lambda _: None)
     for minutes in (-10, 0, 10, 300):
         one = sight(20, coming=None, now=at + timedelta(minutes=minutes))
         one.party.starts_at = at - timedelta(hours=3)
         one.party.ends_at = at + timedelta(hours=9)
+        one.party.midnight = False
         found = want(one)
         assert found is not None
         assert found.section == "between"
@@ -598,8 +599,8 @@ def test_a_closed_party_keeps_no_words(migrated_db: str, bot: Bot) -> None:
             (line, *_) = await fly.ready(each)
             await fly.said(each, line["id"])
         await fly.sql(
-            "UPDATE parties SET starts_at = now() - interval '8 days', "  # noqa: S608
-            f"ends_at = now() - interval '7 days 1 hour' WHERE id = '{party}'"
+            "UPDATE parties SET starts_at = now() - interval '31 days', "  # noqa: S608
+            f"ends_at = now() - interval '30 days 1 hour' WHERE id = '{party}'"
         )
         await fly.sql(
             "INSERT INTO outcomes VALUES (current_date - 31, 'good', 5), "

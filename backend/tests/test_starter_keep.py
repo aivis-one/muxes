@@ -215,7 +215,7 @@ def test_the_last_party_that_has_it_lets_it_go(
     migrated_db: str, s3: Double, tmp_path: Path
 ) -> None:
     keep(migrated_db, s3.url, package(tmp_path / "one", "a"))
-    both = [party(migrated_db, "-8 days", "-7 days"), party(migrated_db)]
+    both = [party(migrated_db, "-31 days", "-30 days"), party(migrated_db)]
     execute(migrated_db, *(TAKE.format(each) for each in both))
     two = package(tmp_path / "two", "b")
     keep(migrated_db, s3.url, two)

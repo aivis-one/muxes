@@ -24,6 +24,26 @@
 # both has the path without the query, and no Referer: a link may stand there too.
 log_format no_query '$remote_addr [$time_local] $host "$request_method $uri" $status $body_bytes_sent upstream=$upstream_status';
 
+# THE POLICY of the page: what a browser may run, load and ask here. Its own scripts and
+# styles, none of them written in the page; the images of the brand; the tracks it holds in
+# its memory (blob:); and two addresses to ask, the API and the files. A script of a
+# stranger that got into the page does not run, and has nobody to talk to.
+#
+# `add_header` in a location hides that of the server, so every location has the line of
+# its own; what a location answers with no line (a request nginx refuses) has the server's.
+# The images of the skin have a policy of their own. The machine in front adds none while
+# primer.yaml has no `headers: csp`: of two a browser keeps both.
+# frontend/probes/bench.ts reads the policy from here, and every probe in Chrome is red of
+# anything that breaks it.
+#
+# Who may hold the page in a frame: nobody. This one line is to be changed for somebody.
+map "" $framed_by {
+    default "'none'";
+}
+map "" $page_policy {
+    default "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; media-src blob:; connect-src 'self' https://${API_BASE_URL} https://${DOMAIN_FILES}; base-uri 'none'; form-action 'none'; frame-ancestors $framed_by";
+}
+
 # Three answers, some tens of kilobytes each; the zone lives as long as the container.
 js_shared_dict_zone zone=primer:1m;
 
@@ -32,27 +52,32 @@ server {
     server_name _;
     root /usr/share/nginx/html;
     access_log /var/log/nginx/access.log no_query;
+    add_header Content-Security-Policy $page_policy always;
 
     js_import primer from /usr/local/lib/primer/package.js;
 
     location = /config.json {
         default_type application/json;
         add_header Cache-Control "no-store" always;
+        add_header Content-Security-Policy $page_policy always;
         return 200 '{"apiBaseUrl":"https://${API_BASE_URL}","languages":"${LANGUAGES}","defaultLanguage":"${DEFAULT_LANGUAGE}"}';
     }
 
     location = /skin.css {
         add_header Cache-Control "no-cache" always;
+        add_header Content-Security-Policy $page_policy always;
         js_content primer.skinCss;
     }
 
     location = /texts.json {
         add_header Cache-Control "no-store" always;
+        add_header Content-Security-Policy $page_policy always;
         js_content primer.textsJson;
     }
 
     location = /phrases.json {
         add_header Cache-Control "no-store" always;
+        add_header Content-Security-Policy $page_policy always;
         js_content primer.phrasesJson;
     }
 
@@ -70,6 +95,7 @@ server {
     # Hashed build output: a missing file is a 404, never the page.
     location /assets/ {
         add_header Cache-Control "public, max-age=31536000, immutable" always;
+        add_header Content-Security-Policy $page_policy always;
         try_files $uri =404;
     }
 
@@ -78,6 +104,7 @@ server {
     # would go into the Referer of every request after it.
     location / {
         add_header Cache-Control "no-cache" always;
+        add_header Content-Security-Policy $page_policy always;
         add_header Referrer-Policy "strict-origin" always;
         try_files $uri /index.html;
     }

@@ -1,10 +1,14 @@
-"""How long the music of a party is kept: seven days after its end.
+"""How long what is of a party is kept: its music, and its guests with their offers.
 
-One rule for both who ask it, each with the party under its lock: a change of the
-party (``app/parties/router.py``) and the worker that removes the music
-(``app/worker/tidy.py``). At that very moment the party is closed: it is read and
-deleted, and not changed, and its hours stay as they are, so it is never open again.
-The rule is of the time alone: a party with no music closes as any other.
+THE MUSIC is kept ``MUSIC_KEPT`` after the end of the party. One rule for all who ask
+it, each with the party under its lock: a change of the party
+(``app/parties/router.py``), the worker that removes the music (``app/worker/tidy.py``)
+and the others. At that very moment the party is closed: it is read and deleted, and not
+changed, and its hours stay as they are, so it is never open again. The rule is of the
+time alone: a party with no music closes as any other.
+
+THE GUESTS are strangers, and what they told us goes sooner: ``GUESTS_KEPT``. The party
+is not closed by that. Held once more after it, it has the same code and new guests.
 """
 
 from datetime import datetime, timedelta
@@ -12,15 +16,20 @@ from enum import StrEnum
 
 from app.parties.models import Party
 
-KEPT = timedelta(days=7)
+MUSIC_KEPT = timedelta(days=30)
+GUESTS_KEPT = timedelta(days=7)
 
 
 def kept_until(party: Party) -> datetime:
-    return party.ends_at + KEPT
+    return party.ends_at + MUSIC_KEPT
 
 
 def is_closed(party: Party, now: datetime) -> bool:
     return kept_until(party) <= now
+
+
+def guests_are_over(party: Party, now: datetime) -> bool:
+    return party.ends_at + GUESTS_KEPT <= now
 
 
 class State(StrEnum):

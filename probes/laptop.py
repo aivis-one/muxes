@@ -35,6 +35,13 @@ class Chrome:
         assert "error" not in answer, answer["error"]
         return answer["value"]
 
+    def broken(self) -> list[str]:
+        """What broke the policy of the page since the last time, on any page of any
+        laptop. Whatever the probes are of, at their end there must be nothing."""
+        found = self.ask("broken")
+        assert isinstance(found, list)
+        return [str(each) for each in found]
+
     def __enter__(self) -> "Chrome":
         return self
 
@@ -44,7 +51,9 @@ class Chrome:
         error: BaseException | None,
         trace: TracebackType | None,
     ) -> None:
+        broken = self.broken() if kind is None else []
         self._process.communicate(timeout=30)
+        assert broken == [], "\n".join(broken)
 
 
 class Laptop:

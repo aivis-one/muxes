@@ -43,6 +43,7 @@ export interface Remote {
   rehearsal: Stage | null
   midnight: boolean // the true one is near
   mc: Fly
+  midnight_on: boolean | null // whether the owner wants its scene; null: its hours have none
 }
 
 export type Word = 'done' | 'passed' | 'nothing_next' | 'nothing_to_mix' | 'no_screen' | 'midnight'
@@ -114,6 +115,7 @@ export function isRemote(raw: unknown): raw is Remote {
     Array.isArray(raw.next) &&
     raw.next.every(isTurn) &&
     [raw.skipping, raw.scene, raw.midnight].every((each) => typeof each === 'boolean') &&
+    (raw.midnight_on === null || typeof raw.midnight_on === 'boolean') &&
     isNumber(raw.mix) &&
     [raw.look, raw.light].every(isText) &&
     (raw.rehearsal === null || STAGES.includes(raw.rehearsal)) &&
@@ -175,6 +177,24 @@ export function tell(origin: string, party: string, command: Command): Promise<S
   return call(origin, method, `${pathOf(party)}/${name}`, body, (raw) =>
     isFields(raw) && WORDS.includes(raw.word) && isRemote(raw.remote)
       ? { word: raw.word as Word, remote: raw.remote }
+      : null,
+  )
+}
+
+// The switch of midnight. `scene` -- it is on the screen now, and is played out.
+export interface Switched {
+  came: 'done' | 'scene'
+  on: boolean
+}
+
+export function switchMidnight(
+  origin: string,
+  party: string,
+  on: boolean,
+): Promise<Said<Switched>> {
+  return call(origin, 'PUT', `/api/v1/parties/${party}/midnight`, { on }, (raw) =>
+    isFields(raw) && (raw.came === 'done' || raw.came === 'scene') && typeof raw.on === 'boolean'
+      ? { came: raw.came, on: raw.on }
       : null,
   )
 }

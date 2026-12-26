@@ -47,6 +47,7 @@ from app.music.arriving import Arriving
 from app.music.models import GridWords, Starter
 from app.music.router import router as music_router
 from app.parties.router import router as parties_router
+from app.remote.midnight import router as midnight_router
 from app.remote.rehearsal import Rehearsals
 from app.remote.router import router as remote_router
 from app.screens.crowd import Crowd
@@ -157,6 +158,7 @@ def create_app(settings: Settings | None = None) -> ASGIApp:
     app.include_router(music_router)
     app.include_router(guests_router)
     app.include_router(remote_router)
+    app.include_router(midnight_router)
     app.include_router(screens_router)
     report = PrimerReport(
         service=SERVICE,

@@ -39,8 +39,8 @@ SCREENS = "/api/v1/screens"
 ENTER = f"{SCREENS}/enter"
 SECOND = "SELECT second FROM playing"
 CLOSED = (
-    "UPDATE parties SET starts_at = now() - interval '7 days 3 hours', "
-    "ends_at = now() - interval '7 days' WHERE id = '{}'"
+    "UPDATE parties SET starts_at = now() - interval '30 days 3 hours', "
+    "ends_at = now() - interval '30 days' WHERE id = '{}'"
 )
 # A track of the starter set, taken by a party.
 TAKEN = (
@@ -915,9 +915,12 @@ def test_the_midnight(starts: str, ends: str, zone: str, at: str | None) -> None
     def when(clock: str) -> datetime:
         return datetime.fromisoformat(clock).replace(tzinfo=UTC)
 
-    party = Party(zone=zone, starts_at=when(starts), ends_at=when(ends))
-    found = stream.midnight_of(party)
-    assert found == (None if at is None else stream.Midnight(when(at), 2027))
+    party = Party(zone=zone, starts_at=when(starts), ends_at=when(ends), midnight=True)
+    there = None if at is None else stream.Midnight(when(at), 2027)
+    assert stream.midnight_of(party) == there
+    # switched off, there is none, though the moment is what it was
+    party.midnight = False
+    assert (stream.midnight_of(party), stream.moment_of(party)) == (None, there)
 
 
 @pytest.mark.parametrize(

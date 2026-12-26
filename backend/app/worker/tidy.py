@@ -19,7 +19,7 @@ from app.music import places
 from app.music.models import Track
 from app.parties.locks import Held, hold_party
 from app.parties.models import Party
-from app.parties.term import KEPT, is_closed
+from app.parties.term import MUSIC_KEPT, is_closed
 
 logger = logging.getLogger(__name__)
 
@@ -62,7 +62,7 @@ async def tidy(stores: Stores) -> bool:
     old = (
         select(Track.party_id)
         .join(Party, Party.id == Track.party_id)
-        .where(Party.ends_at <= func.now() - KEPT)
+        .where(Party.ends_at <= func.now() - MUSIC_KEPT)
     )
     if files := await _of_parties(stores, old, _close):
         logger.info(
@@ -76,7 +76,7 @@ async def tidy(stores: Stores) -> bool:
     said = (
         select(Line.party_id)
         .join(Party, Party.id == Line.party_id)
-        .where(Party.ends_at <= func.now() - KEPT)
+        .where(Party.ends_at <= func.now() - MUSIC_KEPT)
     )
     await _of_parties(stores, said, lines.forget)
     async with stores.sessions.begin() as session:

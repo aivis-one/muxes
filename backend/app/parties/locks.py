@@ -27,8 +27,9 @@ are left. Whoever holds a party takes no person after it; whoever holds the set 
 nothing. Whoever has the feed takes no person: it is not for the host's room.
 
 WHO WRITES A PARTY today: ``POST`` (under the lock of its owner, for there is no
-row yet), ``PUT`` (under both: a party that was over counts again), ``DELETE`` (under
-its own). WHO WRITES ITS MUSIC (``app/music/places.py``): a place for a file is
+row yet), ``PUT`` (under both: a party that was over counts again), ``DELETE`` and the
+switch of its midnight, ``app/remote/midnight.py`` (each under its own). WHO WRITES ITS
+MUSIC (``app/music/places.py``): a place for a file is
 taken under both, for the room and the files on their way are of all the parties of a
 person; everything else --
 the beginning and the end of an upload, a removal, the starter set taken (under the
@@ -49,7 +50,7 @@ verdict of a track the screen could not play.
 WHO WRITES ITS GUESTS (``app/guests``): an event of comms -- under the feed's, the
 party's and the guest's; the host's word on an offer, and the file that came by it --
 under the person's and the party's, for the room is theirs; the owner, who changes the
-code -- under the party's; ``worker``, when the party is closed -- under the party's,
+code -- under the party's; ``worker``, when their term is over -- under the party's,
 and when a guest has nothing left -- under the guest's.
 
 WHO WRITES WHAT THE FLY SAYS (``app/mc``), under the party's own: ``worker``, which asks

@@ -5,7 +5,7 @@ two changes at once the last one stands. A party that is over is changed as any
 other, and with new hours it is to come again, its music with it: then it counts
 among those that are not over, and its queue begins anew. With the same beginning and
 a later end it is the same evening made longer: the queue goes on. Its name alone is
-changed without new hours. Seven days after its end its music goes and it is closed
+changed without new hours. Thirty days after its end its music goes and it is closed
 (``app/parties/term.py``): it is read and deleted, and nothing of it is changed.
 
 KNOWN CEILING: the list is given whole.

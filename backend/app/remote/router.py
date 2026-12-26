@@ -34,7 +34,7 @@ from app.queue.order import Answer, Shuffle, Skip
 from app.queue.store import Item, View
 from app.remote.rehearsal import AFTER_S, LEAD_S, Stage
 from app.remote.screen import Screen, screen_of
-from app.screens.stream import midnight_of
+from app.screens.stream import midnight_of, moment_of
 
 BEFORE = timedelta(minutes=5)
 AFTER = timedelta(minutes=2)
@@ -87,7 +87,8 @@ class Remote(BaseModel):
     """``skipping`` -- the screen is asked to leave what sounds and has not yet.
     ``scene`` -- midnight is on it, the true one or a rehearsal, and what is asked waits
     for its end. ``mix`` -- what a shuffle must bring. ``rehearsal`` -- how the last
-    press fares, if there was one; ``midnight`` -- the true one is near."""
+    press fares, if there was one; ``midnight`` -- the true one is near;
+    ``midnight_on`` -- the switch of it, none when the hours have no midnight."""
 
     screen: Screen
     playing: Sounding | None
@@ -100,6 +101,7 @@ class Remote(BaseModel):
     rehearsal: Stage | None
     midnight: bool
     mc: Fly
+    midnight_on: bool | None
 
 
 class Told(BaseModel):
@@ -195,6 +197,7 @@ async def _remote(core: Core, session: AsyncSession, seen: Seen | Held) -> Remot
             shown=await lines.shown_of(session, party.id),
             most=MC.shown_most,
         ),
+        midnight_on=None if moment_of(party) is None else party.midnight,
     )
 
 

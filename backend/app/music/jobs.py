@@ -33,7 +33,7 @@ from app.music.measure import Sound, Verdict
 from app.music.models import Track
 from app.parties.locks import Held
 from app.parties.models import Party
-from app.parties.term import KEPT, is_closed
+from app.parties.term import MUSIC_KEPT, is_closed
 from app.queue import store as queue
 
 DOWNLOAD = timedelta(minutes=2)
@@ -65,7 +65,7 @@ async def find(session: AsyncSession) -> tuple[uuid.UUID, uuid.UUID] | None:
             Track.verdict.is_(None),
             Track.until.is_(None),
             or_(Track.again_at.is_(None), Track.again_at <= now),
-            Party.ends_at > now - KEPT,
+            Party.ends_at > now - MUSIC_KEPT,
         )
         .order_by(
             Track.again_at.asc().nulls_first(),

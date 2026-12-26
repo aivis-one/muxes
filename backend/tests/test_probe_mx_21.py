@@ -110,7 +110,7 @@ def test_the_order(migrated_db: str, s3: Double, tmp_path: Path) -> None:
     on = party(migrated_db, "-1 hour", "3 hours")
     second, first, rested = (good(migrated_db, None, on) for _ in range(3))
     queued(migrated_db, on, [first, second, rested])
-    good(migrated_db, None, party(migrated_db, "-8 days", "-7 days"))
+    good(migrated_db, None, party(migrated_db, "-31 days", "-30 days"))
     execute(
         migrated_db,
         f"UPDATE tracks SET grid_again_at = now() WHERE id = '{rested}'",  # noqa: S608
@@ -519,8 +519,8 @@ async def _closed(own: Own, mine: str, number: str) -> None:
     async with own.sessions.begin() as session:
         await session.execute(
             text(
-                "UPDATE parties SET starts_at = now() - interval '9 days', "  # noqa: S608
-                f"ends_at = now() - interval '8 days' WHERE id = '{mine}'"
+                "UPDATE parties SET starts_at = now() - interval '32 days', "  # noqa: S608
+                f"ends_at = now() - interval '31 days' WHERE id = '{mine}'"
             )
         )
     await tidy(own)

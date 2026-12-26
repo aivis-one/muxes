@@ -26,13 +26,13 @@ from tests.working import by_worker, party, stores, track
 __all__ = ["comms"]
 
 CLOSE = (
-    "UPDATE parties SET ends_at = now() - interval '7 days', "
-    "starts_at = now() - interval '7 days 2 hours' WHERE id = '{}'"
+    "UPDATE parties SET ends_at = now() - interval '30 days', "
+    "starts_at = now() - interval '30 days 2 hours' WHERE id = '{}'"
 )
 
 SOON = (
-    "UPDATE parties SET ends_at = now() - interval '7 days' + interval '{1} ms', "
-    "starts_at = now() - interval '7 days 2 hours' WHERE id = '{0}'"
+    "UPDATE parties SET ends_at = now() - interval '30 days' + interval '{1} ms', "
+    "starts_at = now() - interval '30 days 2 hours' WHERE id = '{0}'"
 )
 ENDS = {(200, "upcoming", 1), (409, "closed", 0)}
 
@@ -45,8 +45,8 @@ def s3() -> Iterator[Double]:
 
 def test_music_out_of_its_term_goes(migrated_db: str, s3: Double) -> None:
     """At seven days, and not a minute before; the parties stay."""
-    old = party(migrated_db, "-8 days", "-7 days")
-    young = party(migrated_db, "-7 days -1 hour", "-6 days -23 hours -59 minutes")
+    old = party(migrated_db, "-31 days", "-30 days")
+    young = party(migrated_db, "-30 days -1 hour", "-29 days -23 hours -59 minutes")
     ahead = party(migrated_db)
     for each in (old, young, ahead):
         for _ in range(2):
@@ -82,7 +82,7 @@ def test_uploads_that_never_came_go(migrated_db: str, s3: Double) -> None:
 def test_more_than_a_hundred_of_a_kind(migrated_db: str, s3: Double) -> None:
     """One pass does all there is."""
     for _ in range(3):
-        mine = party(migrated_db, "-8 days", "-7 days")
+        mine = party(migrated_db, "-31 days", "-30 days")
         execute(migrated_db, rows(f"/{mine}", 100))
     for _ in range(passes.AT_ONCE + 5):
         execute(
@@ -101,7 +101,7 @@ def test_more_parties_than_a_hundred(
 ) -> None:
     monkeypatch.setattr(passes, "AT_ONCE", 2)
     for _ in range(5):
-        track(migrated_db, s3, party(migrated_db, "-8 days", "-7 days"), b"x")
+        track(migrated_db, s3, party(migrated_db, "-31 days", "-30 days"), b"x")
     assert by_worker(migrated_db, s3.url, tidy) is True
     assert known(migrated_db, s3) == (0, 0, 0)
 
@@ -111,7 +111,7 @@ def test_what_the_storage_did_not_delete_goes_later(
 ) -> None:
     """The person is told at once that the music is gone; its files are written down,
     and go when the storage is back, a file an upload may be writing the last."""
-    track(migrated_db, s3, party(migrated_db, "-8 days", "-7 days"), b"x")
+    track(migrated_db, s3, party(migrated_db, "-31 days", "-30 days"), b"x")
     s3.answers = [(503, "SlowDown")]
     for _ in range(3):
         assert by_worker(migrated_db, s3.url, tidy) is True
@@ -128,7 +128,7 @@ def test_what_the_storage_did_not_delete_goes_later(
 
 def test_two_workers_tidy_at_once(migrated_db: str, s3: Double) -> None:
     for _ in range(6):
-        mine = party(migrated_db, "-8 days", "-7 days")
+        mine = party(migrated_db, "-31 days", "-30 days")
         for _ in range(3):
             track(migrated_db, s3, mine, b"x")
 
@@ -230,7 +230,7 @@ def test_a_removal_meanwhile_is_no_failure(
     migrated_db: str, s3: Double, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The party found is gone by the time its lock is asked for."""
-    track(migrated_db, s3, party(migrated_db, "-8 days", "-7 days"))
+    track(migrated_db, s3, party(migrated_db, "-31 days", "-30 days"))
     true = hold_party
 
     async def run(own: Own) -> bool:

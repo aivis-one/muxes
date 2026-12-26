@@ -22,11 +22,28 @@ export const CHROME = process.env.SCREEN_CHROME ?? '/usr/bin/google-chrome'
 // for a quarter of a minute before the page is there.
 const OPENS_MS = 120_000
 
+// The policy of the page, as nginx gives it. The storage of the bench stands for the API and the
+// files; the one script of its own is let in by its nonce, and the recorder of the sound, a
+// module the probe makes, by `blob:`.
+const NONCE = 'the-bench'
+export function policyFor(storage: string, tap = false): string {
+  const template = readFileSync('nginx/default.conf.template', 'utf-8')
+  const of = (name: string): string =>
+    new RegExp(`map "" \\$${name} \\{\\s*default "(.*)";\\s*\\}`).exec(template)?.[1] ?? ''
+  const policy = of('page_policy')
+  if (!policy.includes("script-src 'self';")) throw new Error('no policy in the template')
+  return policy
+    .replace('$framed_by', of('framed_by'))
+    .replace("script-src 'self'", `script-src 'self' 'nonce-${NONCE}'${tap ? ' blob:' : ''}`)
+    .replace(/https:\/\/\$\{\w+\}/, storage)
+    .replace(/ https:\/\/\$\{\w+\}/, '')
+}
+
 const PAGE = (
   script: string,
   phrases: PackagePhrases,
 ): string => `<!doctype html><meta charset="utf-8"><body><div id="here"></div>
-<script type="module">
+<script type="module" nonce="${NONCE}">
 import { mountScreen } from '/assets/${script}'
 const bench = (window.bench = { events: [], to: null, refreshed: 0 })
 bench.screen = mountScreen(document.getElementById('here'), {
@@ -111,10 +128,12 @@ export class Bench {
     const { dist = 'dist', webgl = true, size = { width: 640, height: 360 } } = options
     const script = readdirSync(`${dist}/assets`).filter((name) => /^screen-.*\.js$/.test(name))
     if (script.length !== 1) throw new Error(`one screen in ${dist}, not ${script.length}`)
+    let files = ''
     const pages = createServer((request, response) => {
       if (request.url === '/') {
         response
           .setHeader('Content-Type', 'text/html')
+          .setHeader('Content-Security-Policy', policyFor(files, options.tap))
           .end(PAGE(script[0] as string, options.silent ? NOTHING : phrases))
       } else if (request.url === `/assets/${script[0]}`) {
         response.setHeader('Content-Type', 'text/javascript')
@@ -126,8 +145,8 @@ export class Bench {
       state.bench?.answer((request.url ?? '').split('?')[0]?.slice(1) ?? '', response)
     })
     const servers = [pages, storage]
+    files = await listening(storage)
     const at = await listening(pages)
-    const files = await listening(storage)
     const browser = await chromium.launch({
       executablePath: CHROME,
       // SwiftShader for the stage alone: what is flat is drawn faster by the plain way
@@ -307,9 +326,12 @@ export class Bench {
       .join('\n')
   }
 
+  // Whatever the probe is of, nothing on the page broke the policy.
   async close(): Promise<void> {
     await this.browser.close()
     for (const server of this.servers) server.close()
+    const broken = this.console.filter((line) => line.includes('Content Security Policy'))
+    if (broken.length > 0) throw new Error(`the policy of the page: ${[...new Set(broken)].join()}`)
   }
 }
 

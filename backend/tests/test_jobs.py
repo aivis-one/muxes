@@ -93,7 +93,7 @@ def test_a_track_not_there_yet_is_not_taken(migrated_db: str, s3: Double) -> Non
 
 def test_a_party_closed_meanwhile_is_not_measured(migrated_db: str, s3: Double) -> None:
     """It was found, and its term ran out before its lock was had."""
-    mine = party(migrated_db, "-8 days", "-7 days")
+    mine = party(migrated_db, "-31 days", "-30 days")
     old = track(migrated_db, s3, mine, GOOD)
 
     async def run(own: Own) -> object:
@@ -142,7 +142,7 @@ def test_the_party_that_begins_first_goes_first(migrated_db: str, s3: Double) ->
         "far": ("9 days", "10 days"),
         "near": ("1 hour", "3 hours"),
         "goes on": ("-1 hour", "1 hour"),
-        "closed": ("-8 days", "-7 days"),
+        "closed": ("-31 days", "-30 days"),
     }
     named = {}
     for name, span in spans.items():

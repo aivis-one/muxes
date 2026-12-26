@@ -51,7 +51,7 @@ from app.music.places import Place
 from app.music.upload import NoMusicError, judged
 from app.parties.locks import Held, hold_party, hold_person
 from app.parties.models import Party
-from app.parties.term import KEPT, is_closed
+from app.parties.term import GUESTS_KEPT, guests_are_over
 
 logger = logging.getLogger(__name__)
 
@@ -335,7 +335,7 @@ async def _placed(stores: Stores, step: Step, sha256: str, size: int) -> Place |
         offer = None if held is None else await _same(held, step)
         if held is None or offer is None:
             return None
-        if is_closed(held.party, held.now):
+        if guests_are_over(held.party, held.now):
             _fail(offer, Why.CLOSED)
             return None
         if await places.has(held, sha256):
@@ -416,11 +416,11 @@ async def go_on(stores: Stores, comms: Inbound) -> bool:
 
 
 async def tidy(stores: Stores) -> None:
-    """The offers of the parties that are closed."""
+    """The offers of the parties so long over that their guests are not kept."""
     query = (
         select(Offer.party_id)
         .join(Party, Party.id == Offer.party_id)
-        .where(Party.ends_at <= func.now() - KEPT)
+        .where(Party.ends_at <= func.now() - GUESTS_KEPT)
         .distinct()
     )
     async with stores.sessions() as session:
@@ -428,5 +428,5 @@ async def tidy(stores: Stores) -> None:
     for party_id in found:
         async with stores.sessions.begin() as session:
             held = await hold_party(session, party_id, owner_id=None)
-            if held is not None and is_closed(held.party, held.now):
+            if held is not None and guests_are_over(held.party, held.now):
                 await drop(held)

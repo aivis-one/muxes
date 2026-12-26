@@ -56,7 +56,7 @@ export const PARTY: Party = {
   zone: 'Asia/Omsk',
   starts: '2026-12-31T22:00',
   ends: '2027-01-01T04:00',
-  kept: '2027-01-08T04:00',
+  kept: '2027-01-31T04:00',
   state: 'upcoming',
 }
 
@@ -98,6 +98,7 @@ export const remote = (given: Partial<Remote> = {}): Remote => ({
   rehearsal: null,
   midnight: false,
   mc: { edge: 'usual', pace: 'usual', model: true, shown: 0, most: 600 },
+  midnight_on: null,
   ...given,
 })
 

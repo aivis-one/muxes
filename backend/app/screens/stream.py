@@ -97,7 +97,7 @@ class Midnight:
     year: int
 
 
-def midnight_of(party: Party) -> Midnight | None:
+def moment_of(party: Party) -> Midnight | None:
     """The one by the clock of the party's place within its hours, both ends of them
     included; no party is so long as to have two."""
     zone = ZoneInfo(party.zone)
@@ -106,6 +106,13 @@ def midnight_of(party: Party) -> Midnight | None:
     if party.starts_at <= at <= party.ends_at:
         return Midnight(at, year)
     return None
+
+
+def midnight_of(party: Party) -> Midnight | None:
+    """The one this party keeps: none when the owner has switched it off. The one place
+    that looks at the switch: the screen, the remote and the words of the fly go by
+    this."""
+    return moment_of(party) if party.midnight else None
 
 
 WINTER = (12, 15)

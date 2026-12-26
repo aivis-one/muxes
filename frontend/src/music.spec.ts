@@ -634,7 +634,7 @@ describe('the measure of a track', () => {
     vi.setSystemTime(new Date('2027-01-02T00:00:00Z'))
     await stand.open(AT)
     expect(stand.sees('kept').replace(/\s/g, ' ')).toMatch(
-      /^music_kept 8 января( 2027 г\.)?, 04:00$/,
+      /^music_kept 31 января( 2027 г\.)?, 04:00$/,
     )
   })
 

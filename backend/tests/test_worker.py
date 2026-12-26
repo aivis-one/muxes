@@ -101,7 +101,7 @@ def test_it_measures_tidies_and_stops(
     log = tmp_path / "log"
     mine = party(migrated_db)
     made = [track(migrated_db, s3, mine, GOOD) for _ in range(3)]
-    track(migrated_db, s3, party(migrated_db, "-8 days", "-7 days"), b"old")
+    track(migrated_db, s3, party(migrated_db, "-31 days", "-30 days"), b"old")
     with worker(log, migrated_db, s3.url) as running:
         until(lambda: all(of(migrated_db, each) == "ok" for each in made))
         until(lambda: known(migrated_db, s3) == (3, 0, 3))
@@ -180,7 +180,7 @@ def test_without_the_cage_it_says_so_and_does_the_rest(
     """Nothing is measured, nothing is blamed on a file, and old music still goes."""
     log = tmp_path / "log"
     mine = track(migrated_db, s3, party(migrated_db), GOOD)
-    track(migrated_db, s3, party(migrated_db, "-8 days", "-7 days"), b"old")
+    track(migrated_db, s3, party(migrated_db, "-31 days", "-30 days"), b"old")
     broken = tmp_path / "cage.py"
     broken.write_text("raise SystemExit(97)")
     plant = f"from app.music import cage; cage.__file__ = {str(broken)!r}"
@@ -262,7 +262,7 @@ def test_a_silent_storage_is_a_pause(
 ) -> None:
     """A minute of rest after a pass, though a file of it did not go; a failure after
     one that was cut short."""
-    mine = party(migrated_db, "-8 days", "-7 days")
+    mine = party(migrated_db, "-31 days", "-30 days")
     s3.bad.add(f"/music/{mine}/{track(migrated_db, s3, mine, b'old')}")
     assert by_worker(migrated_db, s3.url, lambda own: work.tidying(own)()) == 60
     execute(migrated_db, "UPDATE leftovers SET not_before = now()")

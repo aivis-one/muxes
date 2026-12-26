@@ -208,6 +208,41 @@ describe('midnight on the screen', () => {
     expect(at(2)).toBeUndefined() // it is over: as ever
   })
 
+  // the owner switches it: a snapshot comes with a moment, or with none
+  it.each([
+    ['an hour', 3600],
+    ['a minute', 60],
+    ['eighteen seconds', 18],
+  ])('switched off %s before, leaves the music alone, and nothing on the screen', (_, before) => {
+    scene.told(MIDNIGHT - before * 1000)
+    scene.set({ at: MIDNIGHT, year: 2027 })
+    pass(1)
+    expect(screen.textContent.startsWith('soon')).toBe(before < 300)
+    scene.set(null)
+    pass(0.2)
+    expect(screen.textContent).toBe('')
+    pass(before + 100)
+    expect([scene.running, over, levels]).toEqual([false, 0, []])
+    // the words of the fly go by the same moment
+    expect(scene.hour.midnight).toBeNull()
+  })
+
+  it('switched off and on again comes in its time; on again after it, does not come', () => {
+    scene.told(MIDNIGHT - 60_000)
+    scene.set(null)
+    pass(20)
+    scene.set({ at: MIDNIGHT, year: 2027 })
+    pass(35.05)
+    expect(digit()).toBe('5')
+    pass(100)
+    expect(over).toBe(1)
+    scene.set(null)
+    pass(1)
+    scene.set({ at: MIDNIGHT, year: 2027 })
+    pass(100)
+    expect([scene.running, over]).toEqual([false, 1])
+  })
+
   it('has none without a moment, or before the time is known', () => {
     scene.set({ at: Date.now() + 5_000, year: 2027 })
     pass(10)

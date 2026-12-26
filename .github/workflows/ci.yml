@@ -24,8 +24,8 @@ env:
   # PACKAGES_OWNER, cloned over https by its tag, its checkout checked against
   # the commit pinned beside the tag (ci/clone_packages.py).
   PACKAGES_OWNER: aivis-one
-  BRAND_TAG: v0.5.0
-  BRAND_COMMIT: 593d875d8005af9df3407e1a71b3e13eb5edf3ae
+  BRAND_TAG: v0.6.0
+  BRAND_COMMIT: 1877ee300444abe3944466e017a4d5bd309bbb31
 
 jobs:
   backend:
@@ -185,7 +185,7 @@ jobs:
           .venv/bin/pip install --no-deps -e .
           echo "PRIDEM_PYTHON=$RUNNER_TEMP/pridem/.venv/bin/python" >> "$GITHUB_ENV"
       - name: Probes of the built images and of the way of a track
-        run: .venv/bin/python -m pytest probes -v --ignore probes/test_screen.py --ignore probes/test_remote.py --ignore probes/test_mc.py --ignore probes/test_words.py --ignore probes/test_grid.py --ignore probes/test_guests.py --ignore probes/test_lines.py -p no:cacheprovider
+        run: .venv/bin/python -m pytest probes -v --ignore probes/test_screen.py --ignore probes/test_remote.py --ignore probes/test_mc.py --ignore probes/test_words.py --ignore probes/test_grid.py --ignore probes/test_guests.py --ignore probes/test_lines.py --ignore probes/test_policy.py -p no:cacheprovider
 
   show:
     # The same images as in `image`, beside it: together they are too long for one job.
@@ -195,7 +195,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: the screen, files: probes/test_screen.py }
+          - { part: the screen and the policy, files: probes/test_screen.py probes/test_policy.py }
           - { part: the remote and the fly, files: probes/test_remote.py probes/test_mc.py probes/test_words.py }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1

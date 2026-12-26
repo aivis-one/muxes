@@ -61,8 +61,8 @@ ENDED = (
     "ends_at = date_trunc('minute', now()) - interval '1 minute' WHERE id = '{}'"
 )
 CLOSED = (
-    "UPDATE parties SET starts_at = now() - interval '7 days 3 hours', "
-    "ends_at = now() - interval '7 days' WHERE id = '{}'"
+    "UPDATE parties SET starts_at = now() - interval '30 days 3 hours', "
+    "ends_at = now() - interval '30 days' WHERE id = '{}'"
 )
 ORDER = "SELECT string_agg(track_id::text, ' ' ORDER BY place) FROM turns"
 

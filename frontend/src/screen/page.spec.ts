@@ -20,6 +20,7 @@ vi.mock('./server', () => ({
   },
 }))
 vi.mock('./screen', () => ({
+  dress: () => () => {},
   mountScreen: (at: HTMLElement, source: Source) => {
     const mounted = { source, gone: false }
     stand.mounted.push(mounted)

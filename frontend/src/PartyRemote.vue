@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { lengthOf } from './music'
 import PartyFly from './PartyFly.vue'
+import PartyMidnight from './PartyMidnight.vue'
 import {
   LIGHTS,
   LOOKS,
@@ -301,6 +302,17 @@ onBeforeUnmount(() => {
         :busy="busy === 'mc'"
         @edge="(edge) => command('mc', { name: 'mc', edge })"
         @pace="(pace) => command('mc', { name: 'mc', pace })"
+      />
+      <PartyMidnight
+        v-if="remote.midnight_on !== null"
+        :api-origin="apiOrigin"
+        :texts="texts"
+        :party="party"
+        :on="remote.midnight_on"
+        @changed="look"
+        @over="ended('conflict')"
+        @missing="ended('missing')"
+        @out="ended('out')"
       />
 
       <div class="rehearsal" data-test="rehearsal">

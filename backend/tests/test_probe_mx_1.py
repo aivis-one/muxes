@@ -124,7 +124,7 @@ def test_probe_MX_1_migrations_go_up_down_and_up(clean_db: str) -> None:
     up, on an empty database and on one with people; a table that is not ours
     keeps its rows. Changed by MX-5: the first tables of the product."""
     script = ScriptDirectory.from_config(Config(str(ALEMBIC_INI)))
-    assert script.get_heads() == ["0013"]
+    assert script.get_heads() == ["0014"]
     command.upgrade(alembic_config(), "head")
     assert query_scalar(clean_db, TABLES) == (
         "alembic_version,events_seen,feed,grid_words,guests,interactives,leftovers,"
@@ -143,7 +143,7 @@ def test_probe_MX_1_migrations_go_up_down_and_up(clean_db: str) -> None:
         assert query_scalar(clean_db, version) == "0001"
         assert query_scalar(clean_db, TABLES) == "alembic_version,of_another"
         command.upgrade(alembic_config(), "head")
-        assert query_scalar(clean_db, version) == "0013"
+        assert query_scalar(clean_db, version) == "0014"
         assert query_scalar(clean_db, "SELECT count(*) FROM users") == 0
     assert query_scalar(clean_db, "SELECT count(*) FROM of_another") == 2
 

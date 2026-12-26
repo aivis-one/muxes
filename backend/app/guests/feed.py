@@ -54,7 +54,7 @@ from app.music.about import by_words
 from app.music.places import RESERVED
 from app.parties.locks import Held, hold_feed, hold_guest, hold_party
 from app.parties.models import Party
-from app.parties.term import KEPT
+from app.parties.term import GUESTS_KEPT
 
 logger = logging.getLogger(__name__)
 
@@ -347,12 +347,12 @@ class Reader:
 
 
 async def tidy(stores: Stores) -> None:
-    """The offers of closed parties, the guests with nothing left, the old numbers."""
+    """The offers out of term, the guests with nothing left, the old numbers."""
     await offers.tidy(stores)
     here = exists().where(
         Party.id == Guest.party_id,
         Party.guest_code == Guest.code,
-        Party.ends_at > func.now() - KEPT,
+        Party.ends_at > func.now() - GUESTS_KEPT,
     )
     nothing = (
         Guest.seen_at < func.now() - IDLE,

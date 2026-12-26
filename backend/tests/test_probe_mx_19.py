@@ -151,7 +151,7 @@ def test_probe_MX_19_the_storage_was_down(
             while await value(migrated_db, WELL) == 0:  # noqa: ASYNC110
                 await asyncio.sleep(0.01)
             s3.answers = [(503, "SlowDown")]
-            old = await asyncio.to_thread(party, migrated_db, "-8 days", "-7 days")
+            old = await asyncio.to_thread(party, migrated_db, "-31 days", "-30 days")
             for _ in range(5):
                 await asyncio.to_thread(track, migrated_db, s3, old, b"x")
             await until(migrated_db, LEFT, 5, 5)
@@ -264,13 +264,13 @@ def test_a_track_that_waits_too_long_is_late(
 def test_probe_MX_19_a_hundred_that_stay(migrated_db: str, s3: Double) -> None:
     """They are before the ordinary one, a whole portion of a pass: it goes in the very
     first, they are written down and not asked again before a minute is out."""
-    old = party(migrated_db, "-9 days", "-8 days")
+    old = party(migrated_db, "-32 days", "-31 days")
     stay = [track(migrated_db, s3, old, b"x") for _ in range(100)]
     bad(s3, old, *stay)
     assert by_worker(migrated_db, s3.url, tidy) is True
     assert known(migrated_db, s3) == (0, 100, 100)
     execute(migrated_db, "UPDATE leftovers SET not_before = now() - interval '1 hour'")
-    track(migrated_db, s3, party(migrated_db, "-8 days", "-7 days"), b"x")
+    track(migrated_db, s3, party(migrated_db, "-31 days", "-30 days"), b"x")
     for _ in range(2):
         assert by_worker(migrated_db, s3.url, tidy) is True
         assert known(migrated_db, s3) == (0, 100, 100)

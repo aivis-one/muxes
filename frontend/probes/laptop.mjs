@@ -18,6 +18,8 @@ const chrome = await chromium.launch({
   ],
 })
 const laptops = new Map() // name -> { context, page, said }
+// What broke the policy of the page (nginx/default.conf.template), of every page there was.
+const broken = []
 
 function noPicture() {
   const { getContext } = HTMLCanvasElement.prototype
@@ -28,9 +30,16 @@ function noPicture() {
 
 function watch(laptop, page) {
   laptop.page = page
-  page.on('console', (message) => laptop.said.push(message.text()))
+  page.on('console', (message) => {
+    laptop.said.push(message.text())
+    if (message.text().includes('Content Security Policy')) {
+      broken.push(`${page.url()}: ${message.text()}`)
+    }
+  })
   page.on('pageerror', (error) => laptop.said.push(`uncaught: ${error.message}`))
 }
+
+let counting = null
 
 const COMMANDS = {
   async open({ name, cookies, picture }) {
@@ -75,10 +84,12 @@ const COMMANDS = {
   sees: ({ name, selector }) => laptops.get(name).page.locator(selector).first().isVisible(),
   // The mean colour of what is seen: red, green and blue, 0..255. Every point is counted here:
   // a picture drawn into one point may be, by the Chrome, the mean of it or its very middle.
+  // They are counted on a page of nobody: the policy of ours lets in no `data:`.
   async colour({ name }) {
     const { page } = laptops.get(name)
     const shot = (await page.screenshot({ timeout: 60_000 })).toString('base64')
-    return page.evaluate(async (shot) => {
+    counting ??= await chrome.newPage()
+    return counting.evaluate(async (shot) => {
       const image = new Image()
       image.src = `data:image/png;base64,${shot}`
       await image.decode()
@@ -95,6 +106,25 @@ const COMMANDS = {
     }, shot)
   },
   run: ({ name, code }) => laptops.get(name).page.evaluate(code),
+  // Files a person chooses, though the field itself is hidden behind its button.
+  choose: ({ name, selector, files }) =>
+    laptops
+      .get(name)
+      .page.setInputFiles(selector, files)
+      .then(() => null),
+  // The page of ours in a frame of the page at `from`: whether anything of it is there.
+  async framed({ name, from, url }) {
+    const { page } = laptops.get(name)
+    await page.goto(from)
+    await page.evaluate((url) => {
+      document.body.append(Object.assign(document.createElement('iframe'), { src: url }))
+    }, url)
+    const frame = await (await page.waitForSelector('iframe')).contentFrame()
+    await frame.waitForURL((at) => at.protocol !== 'about:')
+    return frame.evaluate(() => document.querySelector('#app') !== null)
+  },
+  // All that broke it since the last time, and it is forgotten.
+  broken: () => broken.splice(0),
   offline: ({ name, yes }) => laptops.get(name).context.setOffline(yes),
   said: ({ name }) => laptops.get(name).said,
   close: ({ name }) => laptops.get(name).context.close(),

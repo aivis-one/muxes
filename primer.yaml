@@ -83,7 +83,7 @@ packages:
   # and `worker` reads the book of the role there, mc/<language>.md, since 2.3: what a
   # language model is told of the fly.
   texts:
-    contract: ">=2.3,<3"
+    contract: ">=2.4,<3"
     apply: runtime
     validate: validate-texts <dir>
     mount:

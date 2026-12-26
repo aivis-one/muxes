@@ -9,6 +9,7 @@ import { createCode } from './code'
 import { Evening, type Trouble, type View } from './evening'
 import type { Entry, Look, Source } from './form'
 import { MidnightScene } from './midnight'
+import { dress } from './dress'
 import css from './screen.css?inline'
 import { createMc } from './mc/mc'
 import type { Phrases } from './mc/phrases'
@@ -21,6 +22,7 @@ import type { Texts } from '../texts'
 // piece of the build. What it takes from this one is to be exported here by its name: else
 // the build cuts the screen in two files, and the probes play one (vite.config.ts).
 export { ServerClock } from './clock'
+export { dress } from './dress'
 export type { Entry, Listener, Look, Midnight, ScreenEvent, Snapshot, Source, Why } from './form'
 
 export type ScreenTexts = Pick<
@@ -83,7 +85,8 @@ export function mountScreen(
   const start = part('button', 'screen-start', texts.screen_start)
   start.type = 'button'
   const warning = part('p', 'screen-warning', texts.screen_warning)
-  root.append(part('style', '', css), now, time, status, noPicture, full, warning, start)
+  const undress = dress(css)
+  root.append(now, time, status, noPicture, full, warning, start)
   element.append(root)
 
   // Without WebGL there is no picture, but the music and the words go on.
@@ -260,6 +263,7 @@ export function mountScreen(
       stage?.close()
       void awake?.release()
       root.remove()
+      undress()
     },
   }
 }

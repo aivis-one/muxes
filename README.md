@@ -98,9 +98,10 @@ anybody else it does not exist -- `404`, the same as for one that never was. The
 of the party is its lock: whoever changes anything of it takes that row first, by
 `hold_party` (`backend/app/parties/locks.py`), and there is no other way to take it.
 
-A party that is over keeps its music for seven days, and comes again with it: its
-owner gives it new hours, and its queue begins with nothing heard. A person has twenty
-parties that are not over, and no more.
+A party that is over keeps its music for thirty days, and comes again with it: its
+owner gives it new hours, and its queue begins with nothing heard. What its guests offered
+and their names go sooner, in seven days (`backend/app/parties/term.py` has both terms). A
+person has twenty parties that are not over, and no more.
 
 Its hours are those of its place. The page sends and shows them as the clock there
 has them; the API makes moments of them (`backend/app/parties/plan.py`). The zones
@@ -301,7 +302,8 @@ is a track as any other. Meanwhile it holds a place of the party and 20 MB of th
 
 What is kept of a guest is a number of Telegram, one clean name and where they are
 (`models.py`). What they write is not kept, a caption neither, and is in no log. A guest with
-nothing left at a party that is not closed is forgotten in a day. `comms` is told then that they
+nothing left at a party that is not over for seven days is forgotten in a day. The name of a
+guest is read from there and copied nowhere: it goes with them. `comms` is told then that they
 have no chat, and never to delete them: it forgets by the number of Telegram, and the same person
 may be a host.
 
@@ -518,11 +520,12 @@ Tab; порядок в списке -- это порядок треков на �
 
 ## How long the music is kept
 
-Seven days after the end of its party (`backend/app/parties/term.py`): the page says till
-when. Until then the owner may give the party new hours, and its music stays. After that
-the party is closed: it is read and deleted, and not changed. `worker` removes the music
-every minute, and with it the uploads that never came and the files that are left in the
-storage; after a storage that was down it goes on by itself.
+Thirty days after the end of its party (`backend/app/parties/term.py`): the page says till
+when. Meanwhile it takes of the ten gigabytes its owner has for all their parties. Until
+then the owner may give the party new hours, and its music stays. After that the party is
+closed: it is read and deleted, and not changed. `worker` removes the music every minute,
+and with it the uploads that never came and the files that are left in the storage; after
+a storage that was down it goes on by itself.
 
 ## How a track is read
 
@@ -574,8 +577,11 @@ clock of the laptop nor a lost network moves it (`clock.ts` says how, and what a
 laptop does). The scene is from 23:59:45 to 00:01:15, with a small countdown for five minutes
 before; the music goes away and comes back to the same second. Where it is follows from the
 time: a page loaded again goes on, and after it has nothing to play. Meanwhile neither the look
-nor the track changes, what was asked waits. `rehearse` plays it any day. A rocket of the
-fireworks bursts in its turn, one turn for it and the light of the club.
+nor the track changes, what was asked waits. `rehearse` plays it any day. The owner may switch
+it off on the remote (`backend/app/remote/midnight.py`): then a snapshot has no moment, so there
+is no countdown, no scene and no word of the fly about it, and the music goes on. It is switched
+at any time but in the scene, which is played out. A screen with no network goes by what it was
+told last. A rocket of the fireworks bursts in its turn, one turn for it and the light of the club.
 
 The probes (`frontend/probes/`) need Chrome and the built files: `npm run build`, then
 `npm run test:screen`. CI looks at every look and at every light programme, not at each
@@ -585,6 +591,16 @@ beat that is heard and by the grid of a track. Of midnight it takes parts, and
 more. `SCREEN_KEEP=<directory>` keeps the pictures and the sound.
 
 The licenses of what is not ours lie by the code and go out with it, as `/licenses.txt`.
+
+## What the page lets in
+
+Every answer of the page has a Content-Security-Policy (`frontend/nginx/default.conf.template`):
+it runs its own scripts, asks the API and the files of this server, and stands in no frame. What
+follows for the code: no `<script>`, `<style>` or `style="..."` written in a page, no `data:`, no
+address of anybody else. A style that comes with a script is put on by `src/screen/dress.ts`; to
+set `element.style` is allowed. Every probe in Chrome is red of anything that breaks the policy;
+`probes/test_policy.py` has a stranger try. Who may hold the page in a frame is one line there,
+`$framed_by`.
 
 ## How a version is released
 

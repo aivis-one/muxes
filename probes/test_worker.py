@@ -165,7 +165,7 @@ def test_probe_MX_8_a_party_goes_on_or_its_music_goes(
     for each in made:
         assert set(measured(owner, each).values()) == {"ok"}
     chain.kill_worker()
-    for each, term in ((kept, "6 days 23 hours"), (closed, "7 days")):
+    for each, term in ((kept, "29 days 23 hours"), (closed, "30 days")):
         chain.sql(
             f"UPDATE parties SET ends_at = now() - interval '{term}', "  # noqa: S608
             f"starts_at = now() - interval '{term}' - interval '2 hours' "

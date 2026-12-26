@@ -66,7 +66,7 @@ def test_a_party_lives(owner: Browser, migrated_db: str) -> None:
         "zone": "Asia/Omsk",
         "starts": asked["starts"],
         "ends": asked["ends"],
-        "kept": later(asked["ends"], days=7),
+        "kept": later(asked["ends"], days=30),
         "state": view["state"],
     }
     path = f"{PARTIES}/{view['id']}"
@@ -79,7 +79,7 @@ def test_a_party_lives(owner: Browser, migrated_db: str) -> None:
     assert changed.json() == {
         **{key: new[key] for key in ("name", "zone", "starts", "ends")},
         "id": view["id"],
-        "kept": later(new["ends"], days=7),
+        "kept": later(new["ends"], days=30),
         "state": "upcoming",
     }
     assert owner.ask("GET", path).json() == changed.json()
@@ -111,7 +111,7 @@ def test_the_state_is_told_by_the_time(owner: Browser) -> None:
 
 
 def test_the_ended_are_below_the_last_first(owner: Browser, migrated_db: str) -> None:
-    for name, ended in (("old", "3 days"), ("older", "9 days"), ("just", "0")):
+    for name, ended in (("old", "3 days"), ("older", "32 days"), ("just", "0")):
         make(owner, name=name)
         execute(migrated_db, ENDED.format(ended, name))
     make(owner, name="next")
@@ -123,7 +123,7 @@ def test_the_ended_are_below_the_last_first(owner: Browser, migrated_db: str) ->
     ]
 
 
-def test_a_party_is_closed_seven_days_after_its_end(
+def test_a_party_is_closed_thirty_days_after_its_end(
     owner: Browser, migrated_db: str
 ) -> None:
     """A minute before it is changed, and its music with it; a minute after it is read
@@ -131,12 +131,12 @@ def test_a_party_is_closed_seven_days_after_its_end(
     early, late = make(owner, name="early"), make(owner, name="late")
     execute(
         migrated_db,
-        ENDED.format("7 days' + interval '1 minute", "early"),
-        ENDED.format("7 days", "late"),
+        ENDED.format("30 days' + interval '1 minute", "early"),
+        ENDED.format("30 days", "late"),
     )
     view = owner.ask("GET", late).json()
     assert view["state"] == "closed"
-    assert view["kept"] == later(view["ends"], days=7)
+    assert view["kept"] == later(view["ends"], days=30)
     row = query_scalar(migrated_db, ROW.format("late"))
     for new in ({"name": "x"}, {"starts": hours(5), "ends": hours(9)}, {"name": " "}):
         refused = owner.ask("PUT", late, json={**view, **new})

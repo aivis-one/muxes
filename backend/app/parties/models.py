@@ -11,6 +11,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
     text,
+    true,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -35,6 +36,9 @@ class Party(Base):
     list of an owner too.
 
     ``look`` and ``light`` are names of ``app/parties/looks.py``.
+
+    ``midnight`` -- the owner wants the scene of midnight, if there is one within the
+    hours: only ``midnight_of`` (``app/screens/stream.py``) asks for it.
 
     ``version`` is of what the screen is shown, and only grows; ``mix`` -- how many
     times the queue was shuffled (``app/queue``). ``stage`` -- the number of the screen
@@ -76,6 +80,7 @@ class Party(Base):
     pace: Mapped[str] = mapped_column(server_default="usual")
     asked: Mapped[int] = mapped_column(server_default="0")
     asked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    midnight: Mapped[bool] = mapped_column(server_default=true())
     guest_code: Mapped[str] = mapped_column(server_default=text(NEW_CODE))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()

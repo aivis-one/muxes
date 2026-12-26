@@ -41,7 +41,7 @@ from app.music.models import Gridded, Leftover, StarterFile, Track
 from app.music.places import HOLD, SET
 from app.parties.locks import Held, hold_party, hold_set
 from app.parties.models import Party
-from app.parties.term import KEPT, is_closed
+from app.parties.term import MUSIC_KEPT, is_closed
 from app.queue import store as queue
 from app.queue.models import TurnRow
 
@@ -113,7 +113,7 @@ async def find(session: AsyncSession) -> tuple[uuid.UUID | None, uuid.UUID] | No
         .where(
             Track.verdict == Verdict.OK,
             Track.starter_id.is_(None),
-            Party.ends_at > now - KEPT,
+            Party.ends_at > now - MUSIC_KEPT,
             *_waits(Track),  # type: ignore[arg-type]
         )
         .order_by(

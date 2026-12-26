@@ -7,7 +7,7 @@
 import type { Texts } from '../texts'
 import css from './page.css?inline'
 import { loadPhrases } from './mc/coming'
-import { mountScreen } from './screen'
+import { dress, mountScreen } from './screen'
 import { ServerSource, WAITS_MS, type Over } from './server'
 
 const PARTY = /^\/screen\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/
@@ -55,9 +55,7 @@ export async function openScreen(
   window.opener = null
   // Another link in the same tab is another page.
   addEventListener('hashchange', () => location.reload())
-  const style = document.createElement('style')
-  style.textContent = css
-  document.head.append(style)
+  dress(css)
 
   function say(text: string, again?: () => void): void {
     const place = document.createElement('div')
