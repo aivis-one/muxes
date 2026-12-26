@@ -2,7 +2,9 @@
 goes on, both in Chrome. What is pressed on the one is seen on the other."""
 
 import time
+from collections import deque
 from collections.abc import Callable
+from statistics import median
 
 from probes.brand import word
 from probes.chain import Chain
@@ -29,6 +31,9 @@ SEEN_S = 10
 this machine draws a picture without a graphics card meanwhile."""
 DRAWN_S = 40
 """The same for a picture without a graphics card, some frames a second."""
+DIMMER = 10
+"""With the light of the club off the golden hall loses fourteen at the least of the sum
+of its three colours; by itself that sum goes up and down by nine."""
 
 SKIP = """fetch('{url}', {{
     method: 'POST',
@@ -44,6 +49,12 @@ def at(name: str) -> str:
 
 def choice(group: str, name: str) -> str:
     return f"{at(group)} button:text-is('{name}')"
+
+
+def is_chosen(phone: Laptop, group: str, name: str) -> bool:
+    """As the server has it: a press that did not come there is not shown."""
+    chosen = f'{choice(group, name)}[aria-pressed="true"]'
+    return phone.ask("sees", selector=chosen) is True
 
 
 def evening(chain: Chain, owner: Browser, tracks: range) -> tuple[str, Queue]:
@@ -95,6 +106,29 @@ def is_golden(screen: Laptop) -> bool:
     return warmth(screen) > 30
 
 
+def level(screen: Laptop, name: str, true: Callable[[float], bool]) -> float:
+    """How light the screen is, the sum of its three colours, when it is ``true`` of it:
+    the middle one of the last five pictures, so that no flash and no dark moment
+    decides. A picture with the words of the fly is not counted: her white bubble adds
+    some forty for seven seconds. All that was seen is printed."""
+    begun = time.monotonic()
+    last: deque[int] = deque(maxlen=5)
+
+    def there() -> bool:
+        speaks = screen.ask("sees", selector=".screen-bubble")
+        seen = sum(colours(screen))
+        speaks = speaks or screen.ask("sees", selector=".screen-bubble")
+        if not speaks:
+            last.append(seen)
+        said = ", the fly speaks" if speaks else ""
+        print(f"{name}, {time.monotonic() - begun:.1f} s: {seen}{said}")
+        return len(last) == 5 and true(median(last))
+
+    until(there, 2 * DRAWN_S)
+    print(f"{name}: {median(last)}")
+    return median(last)
+
+
 def test_probe_MX_12_every_button_is_seen_on_the_screen(
     chain: Chain, running: Chrome, owner: Browser
 ) -> None:
@@ -138,11 +172,13 @@ def test_probe_MX_12_every_button_is_seen_on_the_screen(
     # the look and the light
     assert warmth(hall) < 15
     phone.press(choice("looks", word("look_golden")))
+    until(lambda: is_chosen(phone, "looks", word("look_golden")), SEEN_S)
     until(lambda: is_golden(hall), DRAWN_S)
     time.sleep(3)  # one look goes over into the other
-    lit = min(sum(colours(hall)) for _ in range(5))
+    lit = level(hall, "the club", lambda _: True)
     phone.press(choice("lights", word("light_off")))
-    until(lambda: max(sum(colours(hall)) for _ in range(5)) < lit - 5, DRAWN_S)
+    until(lambda: is_chosen(phone, "lights", word("light_off")), SEEN_S)
+    level(hall, "no club", lambda now: now < lit - DIMMER)
 
     # the rehearsal: asked about once more, and one for however many presses
     phone.press(at("rehearse"))

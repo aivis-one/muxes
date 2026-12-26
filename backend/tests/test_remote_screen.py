@@ -129,11 +129,19 @@ def test_probe_MX_12_every_command_is_seen_on_the_screen(
                 shown = await hears(heard, "snapshot")
                 names = ("flies", "scene", "light")
                 assert shown["look"] == dict(zip(names, seen, strict=True))
+            # The three that are shown may come out the same, and then there is nothing
+            # to tell the screen: so until they do not.
             before = [each["play"] for each in shown["next"]]  # type: ignore[attr-defined]
-            assert await owner.gives("shuffle", mix=0) == "done"
-            assert await owner.gives("shuffle", mix=0) == "passed"
+            for mix in range(12):
+                assert await owner.gives("shuffle", mix=mix) == "done"
+                assert await owner.gives("shuffle", mix=mix) == "passed"
+                now = (await see(own, mine)).next
+                order = [str(each.play) for each in now[: len(before)]]
+                if order != before:
+                    break
+            assert order != before
             shown = await hears(heard, "snapshot")
-            assert [each["play"] for each in shown["next"]] != before  # type: ignore[attr-defined]
+            assert [each["play"] for each in shown["next"]] == order  # type: ignore[attr-defined]
             assert await owner.gives("skip", play=sounds) == "done"
             assert await owner.gives("skip", play=sounds) == "passed"
             assert await hears(heard, "skip") == {"play": sounds}
