@@ -1,13 +1,16 @@
 """A party by its routes: made, listed, read, changed, deleted -- by its owner."""
 
 import json
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
 from redis import Redis
 
+from app.parties.plan import Fault, moment
 from tests.comms_double import Double
 from tests.conftest import FRONTEND, execute, query_scalar
 from tests.failing import NAME
@@ -271,6 +274,21 @@ def test_nobody_signed_in_has_no_party(owner: Browser, migrated_db: str) -> None
 
 # -- what cannot be taken ----------------------------------------------------------
 
+
+def spring(today: date) -> date:
+    """The next day after ``today`` when Berlin has no hour from two to three: the last
+    Sunday of March. It may be 371 days ahead, and that is no matter: whether there is
+    such an hour is asked before whether it is too far (``app/parties/plan.py``)."""
+    for year in (today.year, today.year + 1):
+        last = date(year, 3, 31)
+        day = last - timedelta(days=last.isoweekday() % 7)
+        if day > today:
+            return day
+    raise AssertionError(today)
+
+
+SPRING = spring(datetime.now(UTC).date())
+
 LIMITS: dict[str, tuple[dict[str, object], dict[str, str]]] = {
     "no name": ({"name": " "}, {"name": "empty"}),
     "a long name": ({"name": "a" * 81}, {"name": "too_long"}),
@@ -278,7 +296,11 @@ LIMITS: dict[str, tuple[dict[str, object], dict[str, str]]] = {
     "no start": ({"starts": ""}, {"starts": "not_a_time"}),
     "no end": ({"ends": ""}, {"ends": "not_a_time"}),
     "an hour that is skipped": (
-        {"zone": "Europe/Berlin", "starts": "2027-03-28T02:30"},
+        {
+            "zone": "Europe/Berlin",
+            "starts": f"{SPRING}T02:30",
+            "ends": f"{SPRING}T08:00",
+        },
         {"starts": "no_such_hour"},
     ),
     "too far": (
@@ -304,12 +326,28 @@ def test_probe_MX_6_every_limit_names_its_field(
     path = make(owner, name="kept")
     before = query_scalar(migrated_db, ROW.format("kept"))
     for name, (wrong, fields) in LIMITS.items():
-        if name == "an hour that is skipped":
-            wrong = {**wrong, "ends": "2027-03-28T08:00"}
         for method, where in (("POST", PARTIES), ("PUT", path)):
             assert faults(owner.ask(method, where, json=form(**wrong))) == fields, name
     assert query_scalar(migrated_db, COUNT) == 1
     assert query_scalar(migrated_db, ROW.format("kept")) == before
+
+
+def test_the_day_of_the_skipped_hour_is_always_ahead() -> None:
+    """Of any day: written out are the last of a year, the first, a leap day, the day
+    itself and the one before it, and the longest wait."""
+    known = {
+        "2026-12-31": "2027-03-28",
+        "2027-01-01": "2027-03-28",
+        "2027-03-27": "2027-03-28",
+        "2027-03-28": "2028-03-26",
+        "2028-02-29": "2028-03-26",
+        "2029-03-25": "2030-03-31",
+    }
+    found = {each: str(spring(date.fromisoformat(each))) for each in known}
+    assert found == known
+    berlin = ZoneInfo("Europe/Berlin")
+    for each in {*known.values(), str(SPRING)}:
+        assert moment(f"{each}T02:30", berlin) is Fault.NO_SUCH_HOUR
 
 
 def test_a_request_of_no_form_has_no_fields(owner: Browser, migrated_db: str) -> None:

@@ -495,10 +495,14 @@ def test_probe_MX_22_the_price(
     migrated_db: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Two hundred tracks and two hundred tempos, one after another; then every command
-    of a queue whose tempos are all known. The bound is of a slow machine."""
-    mine = party(migrated_db)
-    made = [str(uuid4()) for _ in range(200)]
-    execute(migrated_db, *(GOOD.format(each, mine) for each in made))
+    of a queue whose tempos are all known. The bound is of a slow machine, and is for a
+    median: two hundred come at once to a party one time, so there are five of them."""
+    parties = {party(migrated_db): [str(uuid4()) for _ in range(200)] for _ in range(5)}
+    execute(
+        migrated_db,
+        *(GOOD.format(each, one) for one, its in parties.items() for each in its),
+    )
+    mine, made = next(iter(parties.items()))
     spent: dict[str, list[float]] = {}
 
     async def run(own: Own) -> None:
@@ -508,10 +512,12 @@ def test_probe_MX_22_the_price(
             spent.setdefault(what, []).append((time.perf_counter() - begun) * 1000)
             return result
 
-        ids = [UUID(each) for each in made]
-        await timed(
-            "all enter", held_do(own, mine, lambda held: store.enter(held, ids))
-        )
+        for one, its in parties.items():
+            ids = [UUID(each) for each in its]
+            await timed(
+                "all enter",
+                held_do(own, one, lambda held, i=ids: store.enter(held, i)),  # type: ignore[misc]
+            )
         chance = Random(1)  # noqa: S311
         for number in range(100):
             await tell(own, mine, Started((await see(own, mine)).next[0].play))
@@ -529,6 +535,7 @@ def test_probe_MX_22_the_price(
             )
 
     evening(migrated_db, run)
+    assert len(spent["all enter"]) == 5
     medians = {what: statistics.median(each) for what, each in spent.items()}
     with capsys.disabled():
         print("\n200 tracks, ms:", {w: round(m, 1) for w, m in medians.items()})

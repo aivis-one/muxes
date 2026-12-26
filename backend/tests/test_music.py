@@ -537,22 +537,35 @@ def test_a_file_that_does_not_go_stops_no_other(
 def test_the_database_holds_the_limits_of_a_track(
     owner: Browser, migrated_db: str
 ) -> None:
+    """One row is changed, and it is said which limit is in the way: of two rows made
+    alike another one would answer first."""
     party = make(owner)
     execute(migrated_db, rows(party, 2))
-    for wrong_one in (
-        "size = 0",
-        "size = 62914561",
-        "sha256 = 'x'",
-        "sha256 = repeat('a', 64)",  # two alike in one party
-        "title = repeat('a', 201)",
-        "artist = repeat('a', 201)",
-        "seconds = 0",
-        "seconds = 86401",
-        "claimed = false",
-        "party_id = gen_random_uuid()",
+    one = query_scalar(migrated_db, "SELECT max(id::text) FROM tracks")
+    for wrong_one, code, limit in (
+        ("size = 0", 23514, "tracks_size"),
+        ("size = 62914561", 23514, "tracks_size"),
+        ("sha256 = 'x'", 23514, "tracks_sha256"),
+        ("sha256 = upper(sha256)", 23514, "tracks_sha256"),
+        ("title = repeat('a', 201)", 23514, "tracks_texts"),
+        ("artist = repeat('a', 201)", 23514, "tracks_texts"),
+        ("seconds = 0", 23514, "tracks_seconds"),
+        ("seconds = 86401", 23514, "tracks_seconds"),
+        ("claimed = false", 23514, "tracks_claimed"),
+        ("party_id = gen_random_uuid()", 23503, "tracks_party_id_fkey"),
+        # two alike in one party
+        (
+            f"sha256 = (SELECT sha256 FROM tracks WHERE id <> '{one}')",  # noqa: S608
+            23505,
+            "tracks_once",
+        ),
     ):
-        with pytest.raises(Exception, match=r"sqlstate 23(502|503|505|514)"):
-            execute(migrated_db, f"UPDATE tracks SET {wrong_one}")  # noqa: S608
+        said = rf"sqlstate {code};.* constraint_name {limit}\b"
+        with pytest.raises(Exception, match=said):
+            execute(
+                migrated_db,
+                f"UPDATE tracks SET {wrong_one} WHERE id = '{one}'",  # noqa: S608
+            )
     execute(
         migrated_db,
         "UPDATE tracks SET size = 52428800, title = repeat('ы', 200), seconds = 86400",

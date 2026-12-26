@@ -16,8 +16,12 @@ for good, and only then becomes ``ffmpeg``:
   own every ten seconds with every secret of the container. ``/proc`` is read as any
   file, and seccomp sees no names: it is Landlock that lets a process look into those
   alone that are as shut as it is. The worker hides itself besides (``hide``);
-- it can stop nobody: the calls that send a signal are refused, and those that take
-  another's memory by its number;
+- it can stop nobody: the calls that send a signal are refused, those that have the
+  kernel send one of its choice when a file is ready (``fcntl``), and those that take
+  another's memory by its number. Limits, processors and priority it changes for itself
+  alone; how the processor and the disk are shared, not at all. What is left: who goes
+  first when the server has no memory left. That is a file of ``/proc``, and it may
+  write the one of an ``ffmpeg`` beside and of the healthcheck, which are not hidden;
 - **no network**: the calls that make a socket, and ``io_uring``, which makes one
   without them, are refused by the kernel (seccomp). A number of a call means
   itself on one architecture alone: on any other nothing is run at all.
@@ -67,7 +71,22 @@ REFUSED = {
     "process_vm_readv": 310,
     "process_vm_writev": 311,
     "pidfd_getfd": 438,
+    "sched_setparam": 142,
+    "sched_setscheduler": 144,
+    "ioprio_set": 251,
+    "sched_setattr": 314,
 }
+OF_ITSELF = {
+    # which of the arguments have to be 0. The model gives its thread to processors.
+    "prlimit64": (302, (0,)),  # the process
+    "sched_setaffinity": (203, (0,)),  # the thread
+    # what is meant, PRIO_PROCESS; and whose. Of a group or of a person 0 means all of
+    # theirs, the parent among them.
+    "setpriority": (141, (0, 1)),
+}
+_FCNTL = 72
+OWNERS = {"F_SETOWN": 8, "F_SETSIG": 10, "F_SETOWN_EX": 15}
+"""Commands of ``fcntl``: who is told that a file is ready, and by which signal."""
 WRITES = "writes="
 
 _X32 = 0x40000000  # the same calls once more, for programs of 32-bit pointers
@@ -82,19 +101,48 @@ _LANDLOCK_CREATE_RULESET, _LANDLOCK_RESTRICT_SELF = 444, 446
 _LANDLOCK_MAKE_BLOCK = 1 << 11
 
 
+type _Line = tuple[int, int, int, int]
+
+_NO: _Line = (_RETURN, 0, 0, _REFUSE)
+_YES: _Line = (_RETURN, 0, 0, _ALLOW)
+
+
+def _argument(which: int) -> _Line:
+    """Its lower half, all that the kernel takes of a number of a process, of a thread
+    or of a command."""
+    return (_LOAD, 0, 0, 16 + 8 * which)
+
+
+def _when(call: int, *then: _Line) -> list[_Line]:
+    """``then`` is run for this call alone, and ends with an answer: past it the number
+    of the call would be there no more."""
+    return [(_EQUAL, 0, len(then), call), *then]
+
+
 def _filter() -> bytes:
-    """The program the kernel runs on every call: the architecture, then the
-    number. A jump counts the lines it passes, to the last one here."""
-    many = len(REFUSED)
-    lines = (
+    """The program the kernel runs on every call: the architecture, then the number,
+    then the arguments of some. A jump counts the lines it passes, and none leaves its
+    own block: a call more or less moves no other."""
+    lines = [
         (_LOAD, 0, 0, 4),
-        (_EQUAL, 0, many + 3, _ARCH_X86_64),
+        (_EQUAL, 1, 0, _ARCH_X86_64),
+        _NO,
         (_LOAD, 0, 0, 0),
-        (_AT_LEAST, many + 1, 0, _X32),
-        *((_EQUAL, many - at, 0, call) for at, call in enumerate(REFUSED.values())),
-        (_RETURN, 0, 0, _ALLOW),
-        (_RETURN, 0, 0, _REFUSE),
-    )
+        (_AT_LEAST, 0, 1, _X32),
+        _NO,
+    ]
+    for call in REFUSED.values():
+        lines += _when(call, _NO)
+    for call, zeros in OF_ITSELF.values():
+        asked = [
+            line
+            for which in zeros
+            for line in (_argument(which), (_EQUAL, 1, 0, 0), _NO)
+        ]
+        lines += _when(call, *asked, _YES)
+    asked = [line for each in OWNERS.values() for line in _when(each, _NO)]
+    lines += _when(_FCNTL, _argument(1), *asked, _YES)
+    lines.append(_YES)
     return b"".join(struct.pack("HBBI", *line) for line in lines)
 
 
@@ -141,8 +189,9 @@ def _known() -> None:
 
 
 def refuse() -> None:
-    """The calls of ``REFUSED`` end with an error from now on, for good: no network, and
-    nobody is stopped or looked into."""
+    """The calls of ``REFUSED``, those of ``OF_ITSELF`` about anybody else and the
+    commands of ``OWNERS`` end with an error from now on, for good: no network, and
+    nobody is stopped, held back or looked into."""
     _known()
     lines = _filter()
     held = ctypes.create_string_buffer(lines, len(lines))

@@ -179,7 +179,9 @@ def test_probe_MX_12_what_the_remote_says_of_the_screen(
         async with screen.listen(screen.stage) as heard:
             await hears(heard, "snapshot")
             assert (await owner.sees())["screen"] == "on"
-            assert await screen.say("started", (await see(own, mine)).next[0].play)
+            assert (
+                await screen.say("started", (await see(own, mine)).next[0].play) == 204
+            )
             assert await owner.gives("rehearse", id=str(uuid4())) == "done"
             await hears(heard, "rehearse")
             for _ in range(8):

@@ -59,7 +59,8 @@ def s3_double() -> Iterator[Double]:
         def _answer(self) -> None:
             # A signed link has its signature behind the path.
             self.path = self.path.partition("?X-Amz-")[0]
-            double.bodies.append(self._body())
+            sent = self._body()
+            double.bodies.append(sent)
             double.types.append(self.headers.get("Content-Type"))
             double.asked.append((self.command, self.path))
             status, code = double.turn(self.command, self.path)
@@ -67,7 +68,7 @@ def s3_double() -> Iterator[Double]:
             if self.command == "PUT":
                 double.writes.wait(20)
                 if status == 200:
-                    double.there[self.path] = double.bodies[-1]
+                    double.there[self.path] = sent
             elif self.command == "DELETE" and status == 200:
                 double.there.pop(self.path, None)
             elif self.command == "HEAD" and double.looks and status == 200:

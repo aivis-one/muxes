@@ -32,7 +32,7 @@ from tests import tunes
 from tests.conftest import BACKEND, execute, query_scalar
 from tests.near import near
 from tests.s3_double import Double, s3_double
-from tests.test_cage import neighbour
+from tests.test_cage import neighbour, state
 from tests.tunes import TINY, encoded, evenly, tune
 from tests.working import by_worker, of, party, track
 
@@ -271,6 +271,68 @@ def test_the_library_tells_nobody_of_itself(tmp_path: Path) -> None:
         kept.append([path for path in tmp_path.rglob("*") if path.is_file()])
     assert kept[0] == []
     assert kept[1] != []
+
+
+def test_probe_MX_26_the_model_holds_nobody_back() -> None:
+    """The same filter as of ``ffmpeg``, and its own limits: of the parent it changes
+    nothing, of itself it may."""
+    code = (
+        "import os, resource as r\nfrom app.grid import child\n"
+        "child._limits(os.getppid())\n"
+        "os.sched_setaffinity(0, os.sched_getaffinity(0))\n"
+        "r.setrlimit(r.RLIMIT_CORE, (0, 0))\n"
+        "for do in (\n"
+        "    lambda: r.prlimit(os.getppid(), r.RLIMIT_CPU, (7, 7)),\n"
+        "    lambda: os.sched_setaffinity(os.getppid(), {0}),\n"
+        "    lambda: os.setpriority(os.PRIO_PROCESS, os.getppid(), 19),\n"
+        "    lambda: os.setpriority(os.PRIO_USER, 0, 19),\n"
+        "):\n"
+        "    try:\n        do()\n"
+        "    except PermissionError:\n        print('no')"
+    )
+    before = state(os.getpid())
+    done = subprocess.run(
+        [sys.executable, "-c", code], cwd=BACKEND, capture_output=True, text=True
+    )
+    assert done.stdout.split() == ["no"] * 4, done.stderr
+    assert state(os.getpid()) == before
+
+
+def test_probe_MX_26_a_model_with_no_choice_of_processors_finds_the_same() -> None:
+    """The library gives its threads to processors, by 0 or by their own number, as it
+    is built. Refused, it goes on: with as many threads, and to the same numbers."""
+    code = (
+        "import hashlib, sys\nfrom pathlib import Path\n"
+        "import numpy as np\nfrom app.music import cage\n"
+        "{}\n"
+        "import onnxruntime\n"
+        "options = onnxruntime.SessionOptions()\n"
+        "options.intra_op_num_threads = 4\n"
+        "model = onnxruntime.InferenceSession(\n"
+        "    sys.argv[1], options, providers=['CPUExecutionProvider'])\n"
+        "sound = np.random.default_rng(1).random((1, 1500, 128), dtype=np.float32)\n"
+        "for found in model.run(None, {{'spect': sound}}):\n"
+        "    print(hashlib.sha256(found.tobytes()).hexdigest())\n"
+        "print(len(list(Path('/proc/self/task').iterdir())))"
+    )
+    said = [
+        subprocess.run(
+            [sys.executable, "-c", code.format(first), str(TINY)],
+            cwd=BACKEND,
+            env={"ORT_DISABLE_TELEMETRY": "1"},
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.split()
+        for first in (
+            "",
+            "cage.refuse()",
+            "cage.REFUSED['sched_setaffinity'] = 203; cage.refuse()",
+        )
+    ]
+    assert len(said[0]) == 3
+    assert int(said[0][-1]) >= 4
+    assert said[0] == said[1] == said[2]
 
 
 def test_the_process_of_the_model_has_no_network() -> None:

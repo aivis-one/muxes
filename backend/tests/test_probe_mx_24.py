@@ -23,7 +23,7 @@ from tests.conftest import client_for, execute, query_scalar, settings_for
 from tests.evening import evening, good
 from tests.hall import Hall, code_of, in_hall, read, there
 from tests.inbound_double import Bot
-from tests.parties import PARTIES, make
+from tests.parties import PARTIES, hours, later, make
 from tests.s3_double import Double
 from tests.served import pass_of
 from tests.signin import Browser, browser, comms, other, owner
@@ -150,10 +150,11 @@ def test_the_switch_is_the_owners(
 def test_the_screen_is_told_of_the_switch(migrated_db: str) -> None:
     """The New Year of a party that is to come: there, gone, and there again."""
     mine = party(migrated_db)
+    year = datetime.now(UTC).year + 1
     execute(
         migrated_db,
-        "UPDATE parties SET starts_at = '2026-12-31 20:00Z', "
-        "ends_at = '2027-01-01 02:00Z'",
+        f"UPDATE parties SET starts_at = '{year - 1}-12-31 20:00Z', "  # noqa: S608
+        f"ends_at = '{year}-01-01 02:00Z'",
     )
     good(migrated_db, mine, 1)
 
@@ -163,14 +164,14 @@ def test_the_screen_is_told_of_the_switch(migrated_db: str) -> None:
         assert listener is not None
         token = passes.hash_of(await pass_of(own, mine))
         told = stream.tell(_Core(own, crowd), listener, token, None)  # type: ignore[arg-type]
-        at = int(datetime(2027, 1, 1, tzinfo=UTC).timestamp()) * 1000
+        at = int(datetime(year, 1, 1, tzinfo=UTC).timestamp()) * 1000
         for on in (True, False, True):
             change = f"UPDATE parties SET midnight = {on}"  # noqa: S608
             await asyncio.to_thread(execute, migrated_db, change)
             async with asyncio.timeout(3):
                 event = await anext(told)
             shown = json.loads(event.partition("data: ")[2])
-            assert shown["midnight"] == ({"at": at, "year": 2027} if on else None)
+            assert shown["midnight"] == ({"at": at, "year": year} if on else None)
         await told.aclose()  # type: ignore[attr-defined]
 
     evening(migrated_db, run)
@@ -234,12 +235,13 @@ def test_probe_MX_24_the_days_of_a_party(
     assert view["state"] == ("ended" if music else "closed")
     screens = owner.ask("POST", f"{path}/screens")
     assert screens.status_code == (201 if music else 409)
-    ahead = {"starts": "2027-06-01T20:00", "ends": "2027-06-02T02:00"}
+    ends = hours(24 * 30)
+    ahead = {"starts": later(ends, hours=-6), "ends": ends}
     again = owner.ask("PUT", path, json={**view, **ahead})
     assert again.status_code == (200 if music else 409)
     if music:
         # and its music is kept from the new end
-        assert again.json()["kept"] == "2027-07-02T02:00"
+        assert again.json()["kept"] == later(ends, days=30)
         assert owner.ask("GET", f"{path}/tracks").json()["tracks"]
 
 

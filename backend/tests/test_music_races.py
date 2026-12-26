@@ -297,6 +297,29 @@ def test_of_two_tabs_with_one_file_one_track_is_left(
     assert known(migrated_db, s3) == (1, 0, 1)
 
 
+def test_the_storage_of_the_tests_keeps_to_each_its_own() -> None:
+    """Many files come whole before the first of them is kept, as at the test below:
+    each lies at its own address."""
+    sent = {f"/bucket/{each}": f"body {each}".encode() for each in range(8)}
+
+    async def run(double: Double) -> set[int]:
+        async with httpx.AsyncClient(base_url=double.url) as client:
+            puts = [
+                asyncio.create_task(client.put(path, content=body))
+                for path, body in sent.items()
+            ]
+            await until(lambda: len(double.asked) == len(sent))
+            assert double.there == {}
+            double.writes.set()
+            return {each.status_code for each in await asyncio.gather(*puts)}
+
+    with s3_double() as double:
+        double.writes.clear()
+        assert asyncio.run(run(double)) == {200}
+        assert double.there == sent
+        assert sorted(double.bodies) == sorted(sent.values())
+
+
 def test_uploads_and_removals_at_once(
     app: Callable[[], object], migrated_db: str, s3: Double
 ) -> None:
@@ -333,7 +356,9 @@ def test_uploads_and_removals_at_once(
                 assert (await made[3].delete(party)).status_code == 204
         return codes
 
-    assert asyncio.run(run()) <= {200, 404, 409, 422}
+    codes = asyncio.run(run())
+    assert 200 in codes
+    assert codes <= {200, 404, 409, 422}
     assert query_scalar(migrated_db, TRACKS) == 0
     assert known(migrated_db, s3)[2] == 0
 
