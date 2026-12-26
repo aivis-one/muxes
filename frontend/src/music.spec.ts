@@ -243,6 +243,7 @@ describe('a file refused', () => {
       await rest()
       await Sent.all[0]?.lost()
     })
+    afterEach(() => uploads.stop())
     const deleted = () => stand.asked.filter(([call]) => call.startsWith('DELETE')).length
 
     it('pressed twice, it is sent once, and its track stays', async () => {
