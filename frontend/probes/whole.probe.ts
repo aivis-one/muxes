@@ -9,7 +9,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Bench } from './bench'
-import { MOST, rises } from './light'
+import { MOST, byThree, rises, strengths } from './light'
 import { planted, type Edit } from './plant'
 import { noise } from './tones'
 import { SCALE, SIZE, film, type Film, type Frame } from './whole'
@@ -67,11 +67,8 @@ async function filmed(dist: string, look: string, seed: number, cut: Film): Prom
   return film(bench, START, cut)
 }
 
-const mostOf = (frames: Frame[], fps: number): number =>
-  rises(
-    frames.map(({ cells }) => cells),
-    fps,
-  )
+const cellsOf = (frames: Frame[]): number[][] => frames.map(({ cells }) => cells)
+const mostOf = (frames: Frame[], fps: number): number => rises(cellsOf(frames), fps)
 
 // The worst of the queue in the seconds that were filmed: how many wait together, and how long
 // one does. Before them the stage was not drawn, and its turn stood.
@@ -106,8 +103,8 @@ describe('test_probe_MX_13_no_more_than_three_flashes', () => {
       const lights = frames.map(({ cells }) => Math.max(...cells))
       expect(Math.max(...lights)).toBeGreaterThan(0.1) // there is something to count
       const most = mostOf(frames, 15)
-      console.log(`the fireworks and the digits: ${most} rises`)
-      expect(most).toBeLessThanOrEqual(MOST)
+      console.log(`the fireworks and the digits: ${byThree(cellsOf(frames), 15)}`)
+      expect(most, strengths(cellsOf(frames), 15)).toBeLessThanOrEqual(MOST)
     },
   )
 
@@ -117,9 +114,9 @@ describe('test_probe_MX_13_no_more_than_three_flashes', () => {
       const most = mostOf(frames, 30)
       const { bursts, together, longest, closest } = await queue(8)
       console.log(
-        `the finale: ${most} rises; of ${bursts} rockets ${together} wait together, ${longest.toFixed(2)} s`,
+        `the finale: ${byThree(cellsOf(frames))}; of ${bursts} rockets ${together} wait together, ${longest.toFixed(2)} s`,
       )
-      expect(most).toBeLessThanOrEqual(MOST)
+      expect(most, strengths(cellsOf(frames))).toBeLessThanOrEqual(MOST)
       expect(bursts).toBeGreaterThan(20)
       expect(longest).toBeLessThan(0.45) // the queue is gone in one turn
       expect(closest).toBeGreaterThan(0.38)
@@ -174,9 +171,9 @@ describe('test_probe_MX_13_no_more_than_three_flashes', () => {
         })
         const { bursts, together, longest } = await queue(cut.to - cut.from)
         console.log(
-          `TABLE ${look} ${seed} | ${parts.join(' | ')} | ${bursts} ${together} ${longest.toFixed(2)}`,
+          `TABLE ${look} ${seed} | ${parts.join(' | ')} | ${bursts} ${together} ${longest.toFixed(2)} | ${byThree(cellsOf(frames))}`,
         )
-        expect(mostOf(frames, 30)).toBeLessThanOrEqual(MOST)
+        expect(mostOf(frames, 30), strengths(cellsOf(frames))).toBeLessThanOrEqual(MOST)
       })
     },
     3_600_000,
