@@ -7,6 +7,7 @@ const entry = {
   title: '',
   artist: '',
   said: 'a name',
+  guest: 'Анна',
   from: 0.5,
   to: 60,
   loudness: -11,
@@ -40,14 +41,14 @@ describe('a snapshot', () => {
     const old = {
       ...whole,
       playing: null,
-      next: [{ ...entry, said: 5 }],
+      next: [{ ...entry, said: 5, guest: 5 }],
       winter: 1,
       stage: 'x',
       invite: 'http://x',
     }
     expect(readSnapshot(old)?.snapshot).toEqual({
       ...{ ...old, winter: false, stage: 0, invite: null },
-      next: [{ ...entry, said: '' }],
+      next: [{ ...entry, said: '', guest: null }],
     })
   })
 

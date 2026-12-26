@@ -48,6 +48,7 @@ export interface Memory {
 
 export interface HostNeeds {
   phrases: Phrases
+  unnamed: string // in place of the name of a guest that may not be shown
   memory: Memory
   keep(memory: Memory): void
   drop(id: string): void // a line of the server will not be said
@@ -102,7 +103,9 @@ export class Host {
     if (!heard || quiet || now - this.last < APART_S) return undefined
     const isNews = heard.play !== this.memory.announced && heard.second <= LATE_S
     if (!isNews && now - this.last < this.gap) return undefined
-    const section = isNews ? 'track' : sectionAt(moment.midnight, moment.at)
+    const news = heard.guest === null ? 'track' : 'order'
+    const section = isNews ? news : sectionAt(moment.midnight, moment.at)
+    // a track somebody asked for is announced by a phrase: the model has not heard the name
     const line = this.written.find((each) => each.section === section && each.play === heard.play)
     const chosen = line ? null : this.choose(section, moment)
     this.last = now
@@ -188,8 +191,10 @@ export class Host {
     const { bold: share, sober } = this.manner
     const tones = this.bag()
     const [bold = false] = tones.splice(Math.floor(this.needs.random() * tones.length), 1)
-    const names = { track: heard.said, next: heard.next?.said ?? null }
+    const { phrases, unnamed, random } = this.needs
+    const guest = heard.guest === '' ? unnamed : heard.guest
+    const names = { track: heard.said, guest, next: heard.next?.said ?? null }
     const wish = { section, bold, mild: share === 0, sober, winter, half }
-    return choose(this.needs.phrases, names, this.memory.used, wish, this.needs.random)
+    return choose(phrases, names, this.memory.used, wish, random)
   }
 }

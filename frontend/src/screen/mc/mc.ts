@@ -18,11 +18,13 @@ export interface Mc {
   close(): void
 }
 
-// Till `phrases` come she is silent.
+// Till `phrases` come she is silent. `unnamed` stands for the name of a guest that may not be
+// shown.
 export function createMc(
   root: HTMLElement,
   talk: (on: boolean) => void,
   phrases: Promise<Phrases>,
+  unnamed: string,
   send: (event: ScreenEvent) => void,
 ): Mc {
   const bubble = createBubble(root)
@@ -31,7 +33,7 @@ export function createMc(
   let written: Lines | null = null // the last that came, till she has her phrases
   void phrases.then((phrases) => {
     const drop = (line: string): void => send({ type: 'unshown', line })
-    host = new Host({ phrases, memory: recall(), keep, drop, random: Math.random })
+    host = new Host({ phrases, unnamed, memory: recall(), keep, drop, random: Math.random })
     if (written) host.receive(written)
   })
   function hush(): void {

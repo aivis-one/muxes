@@ -1,6 +1,7 @@
 """comms, as ``worker`` calls it: what people sent the bot, a file of theirs into the
-storage, and the answer of a language model (``app/mc/host.py``). The contract is
-``deploy/contract/openapi.json`` of comms ``v4.7.0``.
+storage, what became of a message, and the answer of a language model
+(``app/mc/host.py``). The contract is ``deploy/contract/openapi.json`` of comms
+``v4.7.1``.
 
 ``worker`` asks for the feed itself, once a second or so, and does not listen to the
 stream of hints comms has: by the contract it is a hint and no more, and a question that
@@ -19,6 +20,7 @@ import uuid
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Annotated, Literal
 
 import aiohttp
@@ -78,6 +80,15 @@ class Words(OfPerson):
     kind: Literal["text", "other"]
 
 
+class Press(OfPerson):
+    """A press of a button: its ``data`` is what the product gave it. That the one who
+    pressed may do so is for the product to know."""
+
+    kind: Literal["press"]
+    data: str
+    message: str
+
+
 class FileResult(BaseModel):
     kind: Literal["file_result"]
     event_id: uuid.UUID
@@ -86,7 +97,7 @@ class FileResult(BaseModel):
     failure: str | None = Field(alias="class")
 
 
-Event = Start | File | Words | FileResult
+Event = Start | File | Words | Press | FileResult
 _EVENT: TypeAdapter[Event] = TypeAdapter(Annotated[Event, Field(discriminator="kind")])
 
 
@@ -98,6 +109,45 @@ class _Page(BaseModel):
 class _State(BaseModel):
     outcome: Literal["pending", "stored", "failed"]
     failure: str | None = Field(alias="class")
+
+
+class _Delivery(BaseModel):
+    status: str
+    failure: str | None = Field(alias="failure_class")
+    message: str | None = Field(alias="telegram_message")
+
+
+class _Deliveries(BaseModel):
+    items: list[_Delivery]
+
+
+class End(StrEnum):
+    """What became of a message."""
+
+    COMING = "coming"
+    HERE = "here"
+    GONE = "gone"
+    """That it was to change: it is not in the chat any more."""
+    REFUSED = "refused"
+    """For good: comms says no more, whether it is the person who blocked the bot, the
+    file or the words."""
+    FAILED = "failed"
+    """Another may come."""
+
+
+# Of a delivery that has failed.
+_ENDS = {
+    "message_gone": End.GONE,
+    "message_rejected": End.REFUSED,
+    "no_address": End.REFUSED,
+}
+_OVER = frozenset({"suppressed", "recipient_inactive"})
+
+
+@dataclass(frozen=True)
+class Message:
+    end: End
+    ref: str | None = None
 
 
 @dataclass(frozen=True)
@@ -245,6 +295,36 @@ class Inbound:
             by = answer.answered_by or {}
             return Reply(answer.body, by.get("model"))
         return None if found.job.status in UNDER_WAY else Reply(None, None)
+
+    async def message(self, key: str) -> Message:
+        """What became of the message asked for by ``key``, which goes to one person."""
+        path = "/notifications/by-key"
+        try:
+            given = await self._ask("GET", f"{path}/deliveries", {"key": key})
+        except InboundError as error:
+            if error.said != "not_found":
+                raise
+            return await self._no_job(path, key)
+        items = _read(_Deliveries, given).items
+        if not items or items[0].status == "pending":
+            return Message(End.COMING)
+        one = items[0]
+        if one.status == "sent":
+            return Message(End.HERE, one.message)
+        if one.status in _OVER:
+            return Message(End.REFUSED)
+        return Message(_ENDS.get(one.failure or "", End.FAILED))
+
+    async def _no_job(self, path: str, key: str) -> Message:
+        """The request is on its way yet, or was refused as it came."""
+        try:
+            known = _read(_Summary, await self._ask("GET", path, {"key": key}))
+        except InboundError as error:
+            if error.said != "not_found":
+                raise
+            return Message(End.COMING)
+        refused = known.job is None and known.intake
+        return Message(End.REFUSED if refused else End.COMING)
 
 
 def _read[T: BaseModel](form: type[T], body: bytes) -> T:

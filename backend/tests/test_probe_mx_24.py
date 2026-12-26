@@ -270,6 +270,8 @@ def test_a_party_held_once_more_on_its_twentieth_day_has_new_guests(
 def test_a_guest_of_two_parties_goes_with_the_last_of_them(
     migrated_db: str, bot: Bot, s3: Double
 ) -> None:
+    """Changed by MX-16: what waited at a party that is over waits no more (``failed``);
+    the guest and the offer are kept as long as before."""
     old, young = party(migrated_db, "-1 hour"), party(migrated_db, "-1 hour")
     for mine in (old, young):
         bot.start(ANNA, code_of(migrated_db, mine))
@@ -283,7 +285,7 @@ def test_a_guest_of_two_parties_goes_with_the_last_of_them(
         )
     execute(migrated_db, "UPDATE guests SET seen_at = now() - interval '25 hours'")
     in_hall(migrated_db, bot, Hall.tidy, s3)
-    assert there(migrated_db) == f"{ANNA}:{young}:waiting"
+    assert there(migrated_db) == f"{ANNA}:{young}:failed"
     execute(
         migrated_db,
         f"UPDATE parties SET starts_at = starts_at - interval '1 day', "  # noqa: S608

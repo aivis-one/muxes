@@ -510,7 +510,7 @@ def test_a_snapshot_is_whole(migrated_db: str, tmp_path: Path) -> None:
             ):
                 assert isinstance(each, dict)
                 assert set(each) == more | {
-                    *("play", "track", "title", "artist", "said"),
+                    *("play", "track", "title", "artist", "said", "guest"),
                     *("from", "to", "loudness", "link", "file", "grid"),
                 }
             assert len(links) == 3

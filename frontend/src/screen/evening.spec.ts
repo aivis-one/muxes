@@ -54,6 +54,7 @@ const entry = (name: string, more: Partial<Entry> = {}): Entry => ({
   title: name,
   artist: '',
   said: `said ${name}`,
+  guest: null,
   from: 3,
   to: 200,
   loudness: -10,
@@ -184,7 +185,13 @@ describe('the evening', () => {
     player.sounding = { id: 'play-a', position: 13, from: 3 }
     const b = { play: 'play-b', said: 'said b' }
     await vi.waitFor(() =>
-      expect(evening.heard).toEqual({ play: 'play-a', said: 'said a', second: 10, next: b }),
+      expect(evening.heard).toEqual({
+        play: 'play-a',
+        said: 'said a',
+        guest: null,
+        second: 10,
+        next: b,
+      }),
     )
     player.incoming = { ...(player.currentTrack as Track), id: 'play-c', entry: entry('c') }
     expect(evening.heard?.next?.play).toBe('play-c') // it is on its way already

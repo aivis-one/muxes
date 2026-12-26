@@ -517,11 +517,11 @@ def test_the_file_the_party_has_already(migrated_db: str, bot: Bot, s3: Double) 
     assert query_scalar(migrated_db, "SELECT count(*) FROM tracks") == 1
 
 
-def test_one_that_failed_may_be_taken_again(
+def test_one_the_net_did_not_bring_waits_again(
     migrated_db: str, bot: Bot, s3: Double
 ) -> None:
-    """After three copies that did not come. If it was sent once more meanwhile, that
-    one is to be taken."""
+    """Changed by MX-16: after three copies that did not come the offer had failed, and
+    could be sent beside itself. It waits, so it is sent once, and is taken again."""
     offered(migrated_db, bot, mp3("a"), file_unique="u")
     bot.outcome = ("failed", "storage_refused")
 
@@ -533,15 +533,15 @@ def test_one_that_failed_may_be_taken_again(
         said.append(len(set(bot.links)))
         bot.file(ANNA, mp3("a"), file_unique="u")
         await hall.read()
-        said.append(await hall.yes(first))
         bot.outcome = ("stored", None)
-        await hall.yes((await hall.offers())[1].id)
+        await hall.yes(first)
         await hall.go()
         return said
 
     said = in_hall(migrated_db, bot, run, s3)
-    assert said == ["failed storage_refused", 3, Refusal.TWICE]
+    assert said == ["waiting again", 3]
     assert there(migrated_db).endswith("taken")
+    assert query_scalar(migrated_db, "SELECT count(*) FROM offers") == 1
 
 
 def test_the_end_of_a_copy_is_asked_for_when_it_does_not_come(
@@ -659,7 +659,9 @@ def test_a_host_who_is_a_guest_is_touched_by_nothing_of_it(
 ) -> None:
     """The host of the party is the person of the same number of Telegram. The guest
     goes; the host, their session and their party stay, and comms is told to delete
-    nobody: that would take all the person sent the bot, by the number."""
+    nobody: that would take all the person sent the bot, by the number.
+
+    Changed by MX-16: comms is told of the host too, who has started the bot now."""
     mine = party(migrated_db, "-9 days", "-8 days")
     execute(
         migrated_db,
@@ -668,17 +670,21 @@ def test_a_host_who_is_a_guest_is_touched_by_nothing_of_it(
     )
     bot.start(HOST, code_of(migrated_db, mine))
     read(migrated_db, bot)
-    guest = letters(migrated_db)[0]["recipient_id"]
+    host, guest = [each.get("recipient_id") for each in letters(migrated_db)[:2]]
     execute(migrated_db, "UPDATE guests SET seen_at = now() - interval '25 hours'")
     in_hall(migrated_db, bot, Hall.tidy, s3)
     assert query_scalar(migrated_db, "SELECT count(*) FROM guests") == 0
     rest = "SELECT u.id::text FROM users AS u JOIN sessions ON user_id = u.id"
-    host = query_scalar(
+    assert host == query_scalar(
         migrated_db,
         f"{rest} JOIN parties ON owner_id = u.id WHERE telegram_id = {HOST}",
     )
     assert host not in (None, guest)
     events = "SELECT string_agg(DISTINCT event, ' ') FROM letters"
     assert query_scalar(migrated_db, events) == "notification_request user_upserted"
-    named = {each.get("recipient_id", guest) for each in letters(migrated_db)}
-    assert named == {guest}
+    told_of = [
+        (each["recipient_id"], each["active"])
+        for each in letters(migrated_db)
+        if "recipient_id" in each
+    ]
+    assert told_of == [(host, True), (guest, True), (guest, False)]

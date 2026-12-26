@@ -2,9 +2,10 @@
 
 It measures the tracks, removes what is out of its term (``work.py``), keeps the starter
 set (``app/starter/keep.py``) and speaks with the guests through comms (``app/guests``):
-it reads what they sent the bot, answers, and brings the tracks their host took. With
-the option ``llm`` it has lines for the fly written by a model (``app/mc/host.py``). It
-has the database, the storage, and comms with its Redis; while comms is down the rest is
+it reads what they sent the bot, answers, asks the hosts, and brings the tracks they
+took. With the option ``llm`` it has lines for the fly written by a model
+(``app/mc/host.py``). It has the database, the storage, and comms with its Redis; while
+comms is down the rest is
 done. It does not start on a schema that is not of this code: ``restart`` tries again,
 and the machine migrates first.
 
@@ -43,6 +44,7 @@ from app.worker.work import (
     PAUSE_MOST_S,
     STARTER_BOUND_S,
     TIDY_BOUND_S,
+    asking,
     bringing,
     hosting,
     measuring,
@@ -102,6 +104,7 @@ async def run(settings: WorkerSettings) -> None:
             (Loop("feed", GUESTS_BOUND_S), reading(Reader(own, comms))),
             (Loop("post", GUESTS_BOUND_S), posting(own, events)),
             (Loop("offers", GUESTS_BOUND_S), bringing(own, comms)),
+            (Loop("asks", GUESTS_BOUND_S), asking(own, comms)),
         ]
         if settings.llm_enabled and (role := book.read()) is not None:
             of_guests.append((Loop("lines", GUESTS_BOUND_S), hosting(own, comms, role)))

@@ -1,9 +1,9 @@
 """The loops of the worker: two measure tracks, one tidies up, one keeps the starter set
-(``app/starter/keep.py``), three are of the guests (``app/guests``): one reads what
-they sent the bot, one posts the answers, one brings the tracks their host took; and one
-has a language model write lines for the fly (``app/mc/host.py``). The last
-four speak with comms: while it is down they wait, no longer than ``GUESTS_PAUSE_S``,
-for a guest waits for an answer, and the others go on.
+(``app/starter/keep.py``), four are of the guests (``app/guests``): one reads what they
+sent the bot, one posts the answers, one brings the tracks their host took, one keeps
+the messages to the hosts true; and one has a language model write lines for the fly
+(``app/mc/host.py``). The last five speak with comms: while it is down they wait, no
+longer than ``GUESTS_PAUSE_S``, for a guest waits for an answer, and the others go on.
 
 A failure that is no fault of a file stops nobody for good. A file the storage does
 not give rests a minute, and the loop takes the next at once: one bad file, a hundred
@@ -24,7 +24,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.core.refusals import EVERY_S, Refusals
 from app.core.state import Stores
 from app.core.storage import StorageError, TrackMissingError
-from app.guests import feed, offers, post
+from app.guests import asks, feed, offers, post
 from app.guests.comms import Inbound, InboundError
 from app.mc import host
 from app.music import jobs
@@ -224,6 +224,15 @@ def hosting(
 
 def bringing(stores: Stores, comms: Inbound) -> Callable[[], Awaitable[float]]:
     async def act() -> float:
-        return 0 if await offers.go_on(stores, comms) else GUESTS_IDLE_S
+        # What needs nobody goes first: it is done though comms is down.
+        found = await offers.conclude(stores) or await offers.go_on(stores, comms)
+        return 0 if found else GUESTS_IDLE_S
+
+    return act
+
+
+def asking(stores: Stores, comms: Inbound) -> Callable[[], Awaitable[float]]:
+    async def act() -> float:
+        return 0 if await asks.go_on(stores, comms) else GUESTS_IDLE_S
 
     return act

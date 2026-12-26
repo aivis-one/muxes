@@ -4,15 +4,16 @@
 // by nginx/package.js: a bad line is passed by alone, and /phrases.json has the good ones.
 // ./coming.ts brings them.
 
-export type Section = 'track' | 'between' | 'near' | 'after'
+export type Section = 'track' | 'order' | 'between' | 'near' | 'after'
 
 export interface Names {
   track: string // '' -- it may not be said: a word of the file stands for it
+  guest: string | null // null -- nobody asked for the track
   next: string | null // null -- there is no next one, and nothing is said of it
 }
 
 export interface Phrase {
-  section: Section | 'order' // of a track a guest has sent: nobody asks for them yet (MX-16)
+  section: Section
   line: string
   bold: boolean
   winter: boolean
@@ -28,7 +29,7 @@ export interface Phrases {
 export interface Chosen {
   line: string // as the file has it
   text: string
-  names: { track: boolean; next: boolean } // of which tracks it speaks
+  names: { track: boolean; next: boolean } // of which tracks it speaks, by a name of any kind
 }
 
 const FIELD = /\{(\w*)\}/g
@@ -52,10 +53,10 @@ export function choose(
   { section, bold, mild, sober, winter, half }: Wish,
   random: () => number,
 ): Chosen | null {
-  const known: Names = { track: names.track || untitled, next: names.next }
+  const known: Names = { ...names, track: names.track || untitled }
   if (known.next === '') known.next = untitled
   const fill = ({ line }: Phrase): Chosen => {
-    const said = { track: line.includes('{track}'), next: line.includes('{next}') }
+    const said = { track: /\{(track|guest)\}/.test(line), next: line.includes('{next}') }
     const text = line.replace(FIELD, (_, name: keyof Names) => known[name] ?? '')
     return { line, text, names: said }
   }
@@ -64,6 +65,7 @@ export function choose(
     !(mild && phrase.bold) &&
     !(sober && phrase.drink) &&
     (known.track !== '' || !phrase.line.includes('{track}')) &&
+    (!!known.guest || !phrase.line.includes('{guest}')) &&
     (!!known.next || !phrase.line.includes('{next}'))
   const of = (name: Section): Phrase[] => all.filter((each) => each.section === name && fits(each))
 

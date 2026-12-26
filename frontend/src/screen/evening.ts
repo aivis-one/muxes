@@ -40,6 +40,7 @@ export interface View {
 export interface Heard {
   play: string
   said: string
+  guest: string | null // as of an entry
   second: number // since the track began
   next: { play: string; said: string } | null // what is here to follow it, unless it is the same
 }
@@ -126,11 +127,11 @@ export class Evening {
     const { sounding, currentTrack, incoming, way } = this.player
     const track = [incoming, currentTrack].find((each) => each && each.id === sounding?.id)
     if (!sounding || !track || !way) return null
-    const { play, said } = track.entry
+    const { play, said, guest } = track.entry
     const [first] = incoming && incoming !== track ? [incoming.entry] : this.ahead()
     const here = first && first.track !== track.entry.track && this.here(first)
     const next = here ? { play: first.play, said: first.said } : null
-    return { play, said, second: sounding.position - sounding.from, next }
+    return { play, said, guest, second: sounding.position - sounding.from, next }
   }
 
   // The plays that are still to sound, as far as they are known: the one the music goes over

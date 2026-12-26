@@ -64,6 +64,10 @@ class Status(StrEnum):
     LANDED = "landed"
     """The file is in the storage, and nobody has looked at it yet."""
     TAKEN = "taken"
+    """It is a track of the party, and is not measured yet."""
+    QUEUED = "queued"
+    """It is in the queue; whatever becomes of the track then, the host has decided."""
+    DECLINED = "declined"
     FAILED = "failed"
 
 
@@ -78,13 +82,15 @@ class Offer(Base):
     sends it. ``file_id`` -- the name comms puts it under in the storage: never that of
     the track. ``copy_key`` -- the name of the request to comms, ``copies`` -- how many
     there were. ``again_at`` -- nobody looks at it before. ``track_id`` -- what became
-    of it. ``why`` -- of a failed one alone."""
+    of it. ``why`` -- of a failed one; and of one that waits, why the last yes came to
+    nothing. ``asked`` -- which in turn the host said yes to it at this party."""
 
     __tablename__ = "offers"
     __table_args__ = (
         UniqueConstraint("copy_key", name="offers_copy_key"),
         CheckConstraint(
-            "status IN ('waiting', 'asking', 'copying', 'landed', 'taken', 'failed')",
+            "status IN ('waiting', 'asking', 'copying', 'landed', 'taken', 'failed', "
+            "'queued', 'declined')",
             name="offers_status",
         ),
         CheckConstraint(
@@ -92,9 +98,14 @@ class Offer(Base):
             "OR (file_id IS NOT NULL AND copy_key IS NOT NULL)",
             name="offers_under_way",
         ),
-        CheckConstraint("(status = 'failed') = (why IS NOT NULL)", name="offers_why"),
+        CheckConstraint(
+            "CASE status WHEN 'failed' THEN why IS NOT NULL "
+            "WHEN 'waiting' THEN true ELSE why IS NULL END",
+            name="offers_why",
+        ),
         Index("offers_of_party", "party_id"),
         Index("offers_of_guest", "guest_id"),
+        Index("offers_of_track", "track_id"),
         Index(
             "offers_once",
             "party_id",
@@ -128,9 +139,47 @@ class Offer(Base):
     copies: Mapped[int] = mapped_column(server_default="0")
     again_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     track_id: Mapped[uuid.UUID | None]
+    asked: Mapped[int | None]
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+
+class Ask(Base):
+    """The message to a host about an offer: what it is to say, and what it says
+    (``app/guests/asks.py``). It has the name of a guest and of a track, so it goes as
+    soon as there is nothing more to say, and with the guests of the party at the
+    latest; no key leads to the party or the offer, for the last word is said after both
+    are gone.
+
+    ``what`` -- the type of the letter it is to be; ``about`` -- what stands in the
+    braces; ``file`` -- the track itself, ``None`` when it cannot be sent. ``wanted``
+    grows with every new ``what``; ``sent`` -- the one of the last request to comms,
+    whose name is ``key`` until its end is known, asked for ``looks`` times. ``message``
+    -- comms' reference to what is in the chat. ``again_at`` -- the next step; ``None``
+    -- the message says what it is to. ``until`` -- of a party that was deleted."""
+
+    __tablename__ = "asks"
+    __table_args__ = (
+        Index("asks_of_party", "party_id"),
+        Index("asks_due", "again_at"),
+    )
+
+    offer_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    party_id: Mapped[uuid.UUID]
+    host_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", name="asks_host_id")
+    )
+    what: Mapped[str]
+    about: Mapped[dict[str, str]] = mapped_column(JSONB)
+    file: Mapped[str | None]
+    wanted: Mapped[int]
+    sent: Mapped[int]
+    key: Mapped[str | None]
+    looks: Mapped[int]
+    message: Mapped[str | None]
+    again_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Letter(Base):

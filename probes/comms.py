@@ -13,6 +13,8 @@ import http.client
 import json
 import os
 import subprocess
+import time
+from dataclasses import dataclass
 from pathlib import Path
 
 from probes.brand import brand
@@ -74,6 +76,17 @@ ENV = {
         OFF,
     ),
 }
+
+
+@dataclass
+class Shown:
+    """A message in a chat. ``was`` -- what it said before, in order."""
+
+    id: int
+    text: str
+    was: list[str]
+    file: str | None
+    buttons: dict[str, str]
 
 
 class Bot:
@@ -210,10 +223,28 @@ class Bot:
         }
         self.says(who, audio=audio)
 
-    def heard(self, who: int) -> list[str]:
-        """All the bot wrote to the person, in order."""
+    def chat(self, who: int) -> list[Shown]:
+        """All the bot wrote to the person, in order, as it is now."""
         sent = json.loads(self._ask("GET", "/sent"))
-        return [each["text"] for each in sent if each["chat_id"] == str(who)]
+        return [
+            Shown(**{name: each[name] for name in Shown.__annotations__})
+            for each in sent
+            if each["chat_id"] == str(who)
+        ]
+
+    def heard(self, who: int) -> list[str]:
+        return [each.text for each in self.chat(who)]
+
+    def press(self, who: int, shown: Shown, label: str) -> None:
+        """Not at the very moment it comes: comms drops a press of a message it has not
+        written down yet, and a person reads first."""
+        time.sleep(1)
+        asked = {"who": who, "message": shown.id, "data": shown.buttons[label]}
+        self._ask("POST", "/press", json.dumps(asked).encode())
+
+    def refuse(self, **what: list[str]) -> None:
+        """From now on, and nothing else (``probes/telegram.py``)."""
+        self._ask("POST", "/refuse", json.dumps(what).encode())
 
     def written(self) -> list[tuple[str, str]]:
         """What the model was told of the show, and what it said, each time."""

@@ -129,7 +129,7 @@ jobs:
           - { part: light of midnight 1, files: whole, midnight: first }
           - { part: light of midnight 2, files: whole broken, midnight: second }
           - { part: the fly that leads, files: probes/mc-sound probes/mc-look }
-          - { part: the code of the guests, files: probes/code }
+          - { part: the code of the guests, files: probes/code probes/order }
     defaults:
       run:
         working-directory: frontend
@@ -185,7 +185,7 @@ jobs:
           .venv/bin/pip install --no-deps -e .
           echo "PRIDEM_PYTHON=$RUNNER_TEMP/pridem/.venv/bin/python" >> "$GITHUB_ENV"
       - name: Probes of the built images and of the way of a track
-        run: .venv/bin/python -m pytest probes -v --ignore probes/test_screen.py --ignore probes/test_remote.py --ignore probes/test_mc.py --ignore probes/test_words.py --ignore probes/test_grid.py --ignore probes/test_guests.py --ignore probes/test_lines.py --ignore probes/test_policy.py -p no:cacheprovider
+        run: .venv/bin/python -m pytest probes -v --ignore probes/test_screen.py --ignore probes/test_remote.py --ignore probes/test_mc.py --ignore probes/test_words.py --ignore probes/test_grid.py --ignore probes/test_guests.py --ignore probes/test_lines.py --ignore probes/test_policy.py --ignore probes/test_decisions.py -p no:cacheprovider
 
   show:
     # The same images as in `image`, beside it: together they are too long for one job.
@@ -271,8 +271,8 @@ jobs:
           echo "MUXES_COMMS=$RUNNER_TEMP/comms" >> "$GITHUB_ENV"
       - name: The Chrome of the runner
         run: google-chrome --version
-      - name: Probes of a guest, from "Start" to a track of the party, and of a line of the model
-        run: .venv/bin/python -m pytest probes/test_guests.py probes/test_lines.py -v -p no:cacheprovider
+      - name: Probes of a guest and of the host, from "Start" to the name on the screen, and of a line of the model
+        run: .venv/bin/python -m pytest probes/test_guests.py probes/test_decisions.py probes/test_lines.py -v -p no:cacheprovider
 
   grid:
     # The beat of the tracks, measured by the image with the model, beside a server that

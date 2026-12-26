@@ -205,6 +205,7 @@ export class Bench {
       title: `title of ${name}`,
       artist: '',
       said: `name of ${name}`,
+      guest: null,
       from: 0,
       to: 12,
       loudness: -14,

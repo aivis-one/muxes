@@ -57,6 +57,9 @@ ROUTES = {
     "PUT /api/v1/parties/{party_id}/remote/mc": PartyWrite,
     "POST /api/v1/parties/{party_id}/remote/rehearse": PartyWrite,
     "POST /api/v1/parties/{party_id}/guests/code": PartyWrite,
+    "GET /api/v1/parties/{party_id}/offers": PartyRead,
+    "PUT /api/v1/parties/{party_id}/offers": PartyWrite,
+    "POST /api/v1/parties/{party_id}/offers/{offer_id}": PartyWrite,
     "PUT /api/v1/uploads/{party_id}/{track_id}": PartyUpload,
     "POST /api/v1/parties/{party_id}/screens": PartyWrite,
     "DELETE /api/v1/parties/{party_id}/screens": PartyWrite,
@@ -97,10 +100,10 @@ def test_probe_MX_5_every_route_has_one_rule(
     assert found == {name: [rule] if rule else [] for name, rule in ROUTES.items()}
     # and the rule is kept: without a session, with a bad one
     closed = [name for name, rule in ROUTES.items() if rule in CLOSED]
-    assert len(closed) == 21
+    assert len(closed) == 24
     for name in closed:
         method, path = name.split(" ")
-        for number in ("{party_id}", "{track_id}"):
+        for number in ("{party_id}", "{track_id}", "{offer_id}"):
             path = path.replace(number, str(uuid4()))
         for token in (None, "x"):
             stranger = Browser(browser.client)
@@ -155,7 +158,7 @@ def test_probe_MX_6_every_party_route_asks_its_owner(
     app = inner_app(create_app(settings_for(migrated_db, redis_url)))
     found = rules_of(app.routes)
     assert _without_its_owner(found) == []
-    assert sum("{party_id}" in name for name in found) == 21
+    assert sum("{party_id}" in name for name in found) == 24
     # the defects it must catch, planted
     router = APIRouter(prefix="/api/v1/parties/{party_id}")
     planted = {"": None, "/any": AnyPerson(), "/read": PartyRead()}

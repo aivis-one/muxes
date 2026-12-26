@@ -1,10 +1,13 @@
-"""An offer, from the word of the host to a track of the party.
+"""An offer, from the word of the host to a track in the queue of the party.
 
-    waiting -> asking -> copying -> landed -> taken
-                  ^________|__________|          any of the three -> failed
+    waiting -> asking -> copying -> landed -> taken -> queued
+       |          ^________|__________|        any of the four -> failed
+       +-> declined                            any of the three -> waiting
 
-- ``take`` -- the host says yes. Whatever can be refused is refused here: from now on
-  the offer holds a place of the party and ``places.RESERVED`` of the host's room;
+- ``decide`` -- the word of the host, from the chat or from the cabinet: the first one
+  under the lock of the party is the word. What a yes can be refused for is found here
+  (``take``), and the offer waits on: from a yes that is good the offer holds a place of
+  the party and ``places.RESERVED`` of the host's room;
 - ``asking`` -- ``worker`` asks comms for the file, by a link to put it by. It is put
   under a name of its own, ``Offer.file_id``, not under that of the track: comms may put
   the same file once more, as long as the link is good, and the type it gives it is what
@@ -14,7 +17,13 @@
   for;
 - ``landed`` -- ``worker`` reads the file, judges it by the rules of an upload
   (``app/music/upload.py``) and writes it itself, as a track of the party with the type
-  it is of. From there it is a track as any other: measured, and put in the queue.
+  it is of. From there it is a track as any other: measured, and put in the queue;
+- ``taken`` -- ``conclude`` looks what came of that, whoever has written it.
+
+THE HOST AND THE GUEST are told where a step ends, in its transaction: the message to
+the host says another thing (``app/guests/asks.py``), and the guest has an answer. A
+fault of the net is the host's alone to know: the offer waits again. A party that ended
+takes nothing more: what waits then comes to its end by itself (``tidy``).
 
 THE LINK is good for ``LINK``, for the request may wait in the queue of comms. It is a
 secret, and is kept nowhere: when the answer to a request is lost, the same key is asked
@@ -37,15 +46,18 @@ from enum import StrEnum
 from tempfile import TemporaryFile
 from typing import BinaryIO
 
-from sqlalchemy import ColumnElement, delete, func, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.state import Stores
 from app.core.storage import PIECE, StorageError, TrackMissingError
+from app.guests.asks import deleted, want
 from app.guests.comms import Copy, Inbound, InboundError
 from app.guests.models import UNDER_WAY, Offer, Status
+from app.guests.say import Say, decided
 from app.music import places
 from app.music.about import About
+from app.music.measure import Verdict
 from app.music.models import Leftover, Track
 from app.music.places import Place
 from app.music.upload import NoMusicError, judged
@@ -72,20 +84,51 @@ PASSING = frozenset({"storage_refused", "unavailable"})
 
 
 class Refusal(StrEnum):
-    """Why the host's yes comes to nothing; the offer stays as it is."""
+    """Why the host's yes comes to nothing; the offer waits on, but at a party that is
+    over."""
 
     OVER = "over"
-    TWICE = "twice"
     TOO_MANY = "too_many"
     NO_ROOM = "no_room"
     NO_DISK = "no_disk"
 
 
 class Why(StrEnum):
-    """Why an offer failed, besides comms' own words."""
+    """Why an offer failed, or waits again, besides the words of comms and of
+    ``app/music/upload.py``."""
 
+    AGAIN = "again"
+    """It did not come, and nobody's fault it is."""
     TWICE = "twice"
-    CLOSED = "closed"
+    OVER = "over"
+    REMOVED = "removed"
+
+
+class Word(StrEnum):
+    """What came of the word of the host."""
+
+    DONE = "done"
+    PASSED = "passed"
+    """It was decided before."""
+    OVER = Refusal.OVER.value
+    TOO_MANY = Refusal.TOO_MANY.value
+    NO_ROOM = Refusal.NO_ROOM.value
+    NO_DISK = Refusal.NO_DISK.value
+
+
+REFUSED = {
+    Refusal.TOO_MANY: Say.ASK_FULL,
+    Refusal.NO_ROOM: Say.ASK_NO_ROOM,
+    Refusal.NO_DISK: Say.ASK_NO_DISK,
+}
+# What the host and the guest are told of one that failed; of a party that is over the
+# guest is told when they write again.
+FAILED: dict[str, tuple[Say, Say | None]] = {
+    Why.TWICE: (Say.ASK_TWICE, Say.TWICE),
+    Why.OVER: (Say.ASK_OVER, None),
+    Why.REMOVED: (Say.ASK_REMOVED, Say.DECLINED),
+}
+BROKEN = (Say.ASK_BROKEN, Say.BROKEN)
 
 
 # -- the word of the host --------------------------------------------------------------
@@ -116,19 +159,16 @@ def _ask(held: Held, offer: Offer) -> None:
 async def take(
     held: Held, offer_id: uuid.UUID, *, disk_is_low: bool
 ) -> Offer | Refusal | None:
-    """The host takes the offer; ``held`` -- after the lock of the person. Once more is
-    the same: one that is under way, or is a track already, is given as it is. One that
-    failed is tried anew. ``None`` -- the party has no such offer."""
+    """The host takes the offer; ``held`` -- after the lock of the person. One that does
+    not wait is given as it is. ``None`` -- the party has no such offer."""
     offer = await _of(held, offer_id)
     if offer is None:
         return None
-    if offer.status not in (Status.WAITING, Status.FAILED):
+    if offer.status != Status.WAITING:
         return offer
     session, party = held.session, held.party
     if party.ends_at <= held.now:
         return Refusal.OVER
-    if offer.status == Status.FAILED and await already(held, offer.file_unique):
-        return Refusal.TWICE  # it was sent again
     if disk_is_low:
         return Refusal.NO_DISK
     if await places.count(session, party.id) >= places.TRACKS_MOST:
@@ -136,25 +176,57 @@ async def take(
     if await places.used(session, party.owner_id) + places.RESERVED > places.ROOM:
         return Refusal.NO_ROOM
     offer.copies = 0
+    last = select(func.max(Offer.asked)).where(Offer.party_id == party.id)
+    offer.asked = (await session.scalar(last) or 0) + 1
     _ask(held, offer)
     return offer
 
 
-async def already(held: Held, file_unique: str) -> bool:
-    """Is that file offered to the party, or a track of it by an offer."""
-    query = select(Offer.id).where(
+async def decide(
+    held: Held, offer_id: uuid.UUID, *, yes: bool, disk_is_low: bool
+) -> Word | None:
+    """The word of the host; ``held`` -- as of ``take``. ``None`` -- the party has no
+    such offer."""
+    offer = await _of(held, offer_id)
+    if offer is None:
+        return None
+    if offer.status != Status.WAITING:
+        return Word.PASSED
+    if held.party.ends_at <= held.now:
+        await _fail(held, offer, Why.OVER)
+        return Word.OVER
+    if not yes:
+        offer.status, offer.why = Status.DECLINED, None
+        await want(held, offer.id, Say.ASK_DECLINED)
+        decided(held.session, offer, Say.DECLINED, held.now)
+        return Word.DONE
+    said = await take(held, offer_id, disk_is_low=disk_is_low)
+    if isinstance(said, Refusal):
+        offer.why = said
+        await want(held, offer.id, REFUSED[said])
+        return Word(said.value)
+    await want(held, offer.id, Say.ASK_LOADING)
+    return Word.DONE
+
+
+async def already(held: Held, file_unique: str) -> Status | None:
+    """Where that file is, if it was offered to the party and came to something."""
+    query = select(Offer.status).where(
         Offer.party_id == held.party.id,
         Offer.file_unique == file_unique,
         Offer.status != Status.FAILED,
     )
-    return await held.session.scalar(query) is not None
+    found = await held.session.scalar(query)
+    return None if found is None else Status(found)
 
 
-async def drop(held: Held, *which: ColumnElement[bool]) -> None:
-    """The offers of the party go; the files there may be of them are named already."""
+async def drop(held: Held) -> None:
+    """The offers of the party go with it, or when they were kept for long enough; the
+    files there may be of them are named already."""
+    await deleted(held)
     await held.session.execute(
         delete(Offer)
-        .where(Offer.party_id == held.party.id, *which)
+        .where(Offer.party_id == held.party.id)
         .execution_options(synchronize_session=False)
     )
 
@@ -236,8 +308,12 @@ async def _rest(stores: Stores, step: Step, until: timedelta) -> None:
             offer.again_at = held.now + until
 
 
-def _fail(offer: Offer, why: str) -> None:
+async def _fail(held: Held, offer: Offer, why: str) -> None:
     offer.status, offer.why, offer.again_at = Status.FAILED, why, None
+    to_host, to_guest = FAILED.get(why, BROKEN)
+    await want(held, offer.id, to_host)
+    if to_guest is not None:
+        decided(held.session, offer, to_guest, held.now)
     logger.info(
         "a track of a guest did not come: %s",
         why,
@@ -245,14 +321,18 @@ def _fail(offer: Offer, why: str) -> None:
     )
 
 
-def ended(held: Held, offer: Offer, copy: Copy) -> None:
+async def ended(held: Held, offer: Offer, copy: Copy) -> None:
     """comms says how the copy ended."""
+    why = copy.failure or "unavailable"
     if copy.outcome == "stored":
         offer.status, offer.again_at = Status.LANDED, None
-    elif copy.failure in PASSING and offer.copies < COPIES_MOST:
+    elif why not in PASSING:
+        await _fail(held, offer, why)
+    elif offer.copies < COPIES_MOST:
         _ask(held, offer)
     else:
-        _fail(offer, copy.failure or "unavailable")
+        offer.status, offer.why, offer.again_at = Status.WAITING, Why.AGAIN, None
+        await want(held, offer.id, Say.ASK_AGAIN)
 
 
 async def _hear(stores: Stores, step: Step, copy: Copy) -> None:
@@ -260,7 +340,7 @@ async def _hear(stores: Stores, step: Step, copy: Copy) -> None:
         held = await hold_party(session, step.party_id, owner_id=None)
         offer = None if held is None else await _same(held, step)
         if held is not None and offer is not None:
-            ended(held, offer, copy)
+            await ended(held, offer, copy)
 
 
 async def by_key(session: AsyncSession, key: str, copy: Copy) -> None:
@@ -280,7 +360,7 @@ async def by_key(session: AsyncSession, key: str, copy: Copy) -> None:
         )
     )
     if offer is not None:
-        ended(held, offer, copy)
+        await ended(held, offer, copy)
 
 
 async def _asking(stores: Stores, comms: Inbound, step: Step) -> None:
@@ -335,11 +415,11 @@ async def _placed(stores: Stores, step: Step, sha256: str, size: int) -> Place |
         offer = None if held is None else await _same(held, step)
         if held is None or offer is None:
             return None
-        if guests_are_over(held.party, held.now):
-            _fail(offer, Why.CLOSED)
+        if held.party.ends_at <= held.now:
+            await _fail(held, offer, Why.OVER)
             return None
         if await places.has(held, sha256):
-            _fail(offer, Why.TWICE)
+            await _fail(held, offer, Why.TWICE)
             return None
         # One of the same file that is still awaited gives way, as to an upload; and so
         # does the one this very step left when it was cut off.
@@ -390,6 +470,44 @@ async def _landed(stores: Stores, step: Step) -> None:
     await _finished(stores, step, place, known)
 
 
+async def conclude(stores: Stores) -> bool:
+    """A track of a guest that is measured, or is no more: the last word on its offer.
+    ``False`` -- there is none."""
+    measured = (
+        Offer.status == Status.TAKEN,
+        or_(Track.id.is_(None), Track.verdict.is_not(None)),
+    )
+    query = (
+        select(Offer, Track.verdict)
+        .outerjoin(Track, Track.id == Offer.track_id)
+        .where(*measured)
+        .order_by(Offer.asked)
+        .limit(1)
+    )
+    async with stores.sessions() as session:
+        found = (await session.execute(query)).first()
+    if found is None:
+        return False
+    async with stores.sessions.begin() as session:
+        held = await hold_party(session, found.Offer.party_id, owner_id=None)
+        one = query.where(Offer.id == found.Offer.id)
+        again = (await session.execute(one)).first()
+        if held is None or again is None:
+            return True
+        offer, verdict = again
+        if verdict is None:
+            await _fail(held, offer, Why.REMOVED)
+        elif verdict != Verdict.OK:
+            await _fail(held, offer, verdict)
+        else:
+            offer.status = Status.QUEUED
+            over = held.party.ends_at <= held.now
+            await want(held, offer.id, Say.ASK_OVER if over else Say.ASK_TAKEN)
+            if not over:
+                decided(session, offer, Say.PLAYING, held.now)
+    return True
+
+
 async def go_on(stores: Stores, comms: Inbound) -> bool:
     """One step of one offer. ``False`` -- there was none to take. What fails for the
     moment lets that offer rest, and does not stop the others."""
@@ -415,8 +533,30 @@ async def go_on(stores: Stores, comms: Inbound) -> bool:
     return True
 
 
+async def _over(stores: Stores) -> None:
+    """What waits at the parties that are over waits for nothing."""
+    waits = Offer.status == Status.WAITING
+    query = (
+        select(Offer.party_id)
+        .join(Party, Party.id == Offer.party_id)
+        .where(waits, Party.ends_at <= func.now())
+        .distinct()
+    )
+    async with stores.sessions() as session:
+        found = list(await session.scalars(query))
+    for party_id in found:
+        async with stores.sessions.begin() as session:
+            held = await hold_party(session, party_id, owner_id=None)
+            if held is None or held.party.ends_at > held.now:
+                continue
+            left = select(Offer).where(waits, Offer.party_id == party_id)
+            for offer in list(await session.scalars(left)):
+                await _fail(held, offer, Why.OVER)
+
+
 async def tidy(stores: Stores) -> None:
-    """The offers of the parties so long over that their guests are not kept."""
+    """The offers of the parties that are over, and of those that are so for long."""
+    await _over(stores)
     query = (
         select(Offer.party_id)
         .join(Party, Party.id == Offer.party_id)

@@ -34,6 +34,7 @@ const KINDS: Record<string, number> = {
   'order spare': 1,
   order: 28,
   'order bold': 11,
+  'order winter': 2,
   'between spare': 1,
   between: 42,
   'between winter': 21,
@@ -50,11 +51,8 @@ export const PHRASES: Phrases = readPhrases(
   [
     '[untitled]\nсюрприз',
     ...Object.entries(KINDS).map(([kind, count]) => {
-      const name = kind.startsWith('track')
-        ? '«{track}»! '
-        : kind.startsWith('order')
-          ? '{guest}! '
-          : ''
+      const [section = ''] = kind.split(' ')
+      const name = { track: '«{track}»! ', order: '{guest}, «{track}»! ' }[section] ?? ''
       const lines = Array.from({ length: count }, (_, i) => `${name}${kind}, number ${i + 1}.`)
       return `[${kind}]\n${lines.join('\n')}`
     }),

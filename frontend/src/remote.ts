@@ -123,7 +123,8 @@ export function isRemote(raw: unknown): raw is Remote {
   )
 }
 
-async function call<T>(
+// An answer of the API about a party that is led, read by `read`.
+export async function call<T>(
   origin: string,
   method: string,
   path: string,

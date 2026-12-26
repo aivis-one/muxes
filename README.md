@@ -294,22 +294,45 @@ once. The answers go through the Redis of `comms` (`post.py`). While `comms` is 
 nothing else does.
 
 A track that is sent is an **offer**: three of one guest wait at a party, a file is offered once,
-whoever sends it. The file stays with Telegram until the host takes it (`offers.py`; the button is
-still to come). Then `comms` puts it into the storage by a link good for an hour, under a name of
+whoever sends it. The file stays with Telegram until the host takes it (`offers.py`). Then `comms` puts it into the storage by a link good for an hour, under a name of
 its own. **That object is of the guest's making, its type too, and no link leads a browser to it**:
 `worker` reads it, judges it as an upload, and writes a track of the party by itself. From there it
 is a track as any other. Meanwhile it holds a place of the party and 20 MB of the host's room.
 
 What is kept of a guest is a number of Telegram, one clean name and where they are
 (`models.py`). What they write is not kept, a caption neither, and is in no log. A guest with
-nothing left at a party that is not over for seven days is forgotten in a day. The name of a
-guest is read from there and copied nowhere: it goes with them. `comms` is told then that they
+nothing left at a party that is not over for seven days is forgotten in a day; in seven days after
+the party all of them are, with their offers (`GUESTS_KEPT`). The name of a guest is read from there
+and copied nowhere: it goes with them. `comms` is told then that they
 have no chat, and never to delete them: it forgets by the number of Telegram, and the same person
 may be a host.
 
 The bot does not answer each message (`say.py`): the same is said once in a minute, six things in a
 minute at the most, and to a sticker, or to a word of Telegram's own that comes in the same form,
 once in an hour.
+
+## How the host decides
+
+The host gets each track in their own chat with the bot, the file itself to listen to, with two
+buttons; the same is on the page of the party (`frontend/src/PartyOffers.vue`), with nothing to
+listen to. The first word under the lock of the party is the word, wherever it was said
+(`offers.py`, `decide`). A button is the host's alone, by the number of Telegram of whoever pressed.
+
+The message in the chat is one, and it changes. What it is **to say** is written with the decision,
+in the table `asks`; `worker` compares that with what it says and brings the one to the other
+(`asks.py`). So nobody has to send an edit from each place where something is decided, and whatever
+fails on the way, the last word comes. A row is gone when there is nothing more to say. The tracks
+go by the lane `bulk` of `comms`, one at a time, so a crowd of them holds back no answer to a guest.
+
+`comms` does not say why Telegram refused a message. The same goes once more without the file; when
+that is refused too, nothing more is sent, and the page tells the host to start the bot again.
+
+A track the host took comes in third, behind those taken before it, and only comes nearer
+(`backend/app/queue/order.py`): the nearest is with the screen already. While it sounds the screen
+and the fly name the guest. The name is read from the offer and is not with the track.
+
+`comms` remembers a message for 90 days and a file for 30: a track sent longer before cannot be
+brought any more, and both are told.
 
 ## What the fly says
 

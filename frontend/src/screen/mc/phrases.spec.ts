@@ -9,7 +9,7 @@ const wish = (more: Partial<Wish> = {}): Wish => ({
   ...{ section: 'between', bold: false, mild: false, sober: false, winter: true, half: 0 },
   ...more,
 })
-const names = { track: 'Песня', next: null }
+const names = { track: 'Песня', guest: null, next: null }
 
 // Changed by MX-20: the phrases came with the build, and the screen read them itself. They are
 // of the brand, and nginx/package.js reads them.
@@ -39,6 +39,18 @@ describe('the phrases of a brand', () => {
       'mc/ru.txt: line 2: is in no section',
       ...bad.map(([, why], i) => `mc/ru.txt: line ${i + 7}: ${why}`),
       'mc/ru.txt: line 20: [orders] is no section',
+    ])
+  })
+
+  it('names the guest in every phrase of an order, and has room for both names', () => {
+    const long = (count: number) => `${'а'.repeat(count)}{guest}{track}`
+    const { problems, phrases } = read(
+      ['[order]', 'Ура, {guest}!', 'Раз', long(50), long(51)].join('\n'),
+    )
+    expect(phrases.all.map(({ line }) => line)).toEqual(['Ура, {guest}!', long(50)])
+    expect(problems.filter((each) => each.includes(': line '))).toEqual([
+      'mc/ru.txt: line 3: has no {guest}',
+      'mc/ru.txt: line 5: longer than 120 characters',
     ])
   })
 
@@ -80,7 +92,7 @@ describe('the phrases of a brand', () => {
   it('have a spare line for where no other does', () => {
     const phrases = readPhrases('[between spare]\nЗапас.\n[between]\nСкоро {next}.')
     const say = (next: string | null) =>
-      choose(phrases, { track: '', next }, [], wish(), Math.random)?.text
+      choose(phrases, { ...names, track: '', next }, [], wish(), Math.random)?.text
     expect(say(null)).toBe('Запас.')
     expect(say('Песня')).toBe('Скоро Песня.')
     expect(say('')).toBe('Запас.') // it may not be named, and there is no word for that
@@ -135,7 +147,7 @@ describe('the choice', () => {
   it('puts a name in as it is, whatever is in it', () => {
     const one = readPhrases('[track]\nЭто «{track}»!\n[untitled]\nсюрприз')
     const say = (track: string) =>
-      choose(one, { track, next: 'Б' }, [], wish({ section: 'track' }), Math.random)?.text
+      choose(one, { ...names, track, next: 'Б' }, [], wish({ section: 'track' }), Math.random)?.text
     expect(say("{next} $& $' <b>")).toBe("Это «{next} $& $' <b>»!")
     expect(say('')).toBe('Это «сюрприз»!')
   })

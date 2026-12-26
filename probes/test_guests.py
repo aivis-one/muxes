@@ -18,52 +18,6 @@ from probes.test_worker import sound
 ANNA, HOST = 7000000015, 7000000016
 SECRET = "Invented-Secret-Words"  # noqa: S105 -- what a guest wrote
 
-TAKE = """
-import asyncio
-from uuid import UUID
-from sqlalchemy import select
-from app.config import WorkerSettings
-from app.core.database import make_engine, make_sessions
-from app.guests import offers
-from app.guests.models import Offer
-from app.parties.locks import hold_party, hold_person
-from app.parties.models import Party
-
-async def run():
-    settings = WorkerSettings()
-    engine = make_engine(settings.database_url.get_secret_value())
-    async with make_sessions(engine).begin() as session:
-        party = await session.get_one(Party, UUID("{party}"))
-        waits = select(Offer.id).where(Offer.party_id == party.id)
-        waits = waits.where(Offer.status == "waiting")
-        found = list(await session.scalars(waits))
-        await hold_person(session, party.owner_id)
-        held = await hold_party(session, party.id, owner_id=party.owner_id)
-        for each in found:
-            print((await offers.take(held, each, disk_is_low=False)).status)
-    await engine.dispose()
-
-asyncio.run(run())
-"""
-"""The host takes all that waits: the button is of another card."""
-
-
-KNOWN = """
-import asyncio, json
-from app.config import WorkerSettings
-from app.core.redis import make_redis
-
-async def run():
-    redis = make_redis(WorkerSettings().comms_events_url.get_secret_value())
-    data = dict(v=1, recipient_id="HOST", version=1, telegram_id=NUMBER, email=None,
-                locale=None, timezone=None, active=True)
-    await redis.xadd("comms:events", dict(event="user_upserted", data=json.dumps(data)))
-    await redis.aclose()
-
-asyncio.run(run())
-"""
-"""Somebody comms is told of, as it is of a guest."""
-
 
 @pytest.fixture
 def owner(chain: Chain) -> Browser:
@@ -97,7 +51,9 @@ def ask(at: Chain | Bot, what: str, table: str, where: str) -> str:
 
 def test_probe_MX_15_whole_way(chain: Chain, bot: Bot, owner: Browser) -> None:
     """The code, "Start", a track, the word of the host, the file in the storage, the
-    track in the queue of the party. Then comms is down while the guest goes on."""
+    track in the queue of the party. Then comms is down while the guest goes on.
+
+    Changed by MX-16: the host presses the button; the probe took the offer before."""
     party = new_party(owner)
     mine, its = f"id = '{party}'", f"party_id = '{party}'"
     code = ask(chain, "guest_code", "parties", mine)
@@ -109,7 +65,8 @@ def test_probe_MX_15_whole_way(chain: Chain, bot: Bot, owner: Browser) -> None:
     bot.sends(ANNA, "one", sound(8), file_name="Band - Song.wav", mime_type="text/html")
     until(lambda: len(bot.heard(ANNA)) == 2)
     assert "Band — Song" in bot.heard(ANNA)[1]
-    assert chain.in_worker(TAKE.format(party=party)) == "asking"
+    chat = until(lambda: bot.chat(HOST))[0]
+    bot.press(HOST, chat, letter("ask.new", "buttons.yes"))
     assert until(lambda: ask(chain, "verdict", "tracks", its)) == "ok"
     assert until(lambda: ask(chain, "count(*)", "turns", its)) == "1"
     track = ask(chain, "coalesce(file_id, id)", "tracks", its)
@@ -117,12 +74,13 @@ def test_probe_MX_15_whole_way(chain: Chain, bot: Bot, owner: Browser) -> None:
     assert got.status == 200
     assert got.all("content-type") == ["audio/wav"]
 
+    until(lambda: len(bot.heard(ANNA)) == 3)
     bot.stop()
     bot.sends(ANNA, "two", sound(9), file_name="Late.wav")
     bot.says(ANNA, text=SECRET)
     time.sleep(3)
     bot.start()
-    until(lambda: len(bot.heard(ANNA)) == 4)
+    until(lambda: len(bot.heard(ANNA)) == 5)
     assert ask(chain, "title", "offers", f"{its} AND status = 'waiting'") == "Late"
 
     # nothing of what a guest wrote, nor who they are, nor a link, is in a log
@@ -137,15 +95,16 @@ def test_probe_MX_15_a_host_who_is_a_guest(
 ) -> None:
     """The host scans the code of their own party. The guest is forgotten when the party
     is; the host is signed in as before, and comms has what they sent the bot, and the
-    host, were they known to it."""
+    host: they are two for it.
+
+    Changed by MX-16: the product tells comms of the host itself, at the sign-in; before
+    it the probe did."""
     party = new_party(owner)
     mine, person = f"id = '{party}'", f"telegram_id = {HOST}"
     code = ask(chain, "guest_code", "parties", mine)
     bot.says(HOST, text=f"/start {code}")
     until(lambda: bot.heard(HOST))
     host = ask(chain, "id", "users", person)
-    # as a card that writes to hosts will: comms takes two of one number of Telegram
-    chain.in_worker(KNOWN.replace("HOST", host).replace("NUMBER", str(HOST)))
     until(lambda: ask(bot, "count(*)", "recipients", person) == "2")
     chain.sql(
         "UPDATE parties SET starts_at = now() - interval '9 days', "  # noqa: S608

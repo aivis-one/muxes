@@ -13,7 +13,10 @@ from app.core.database import Base
 class User(Base):
     """A person, made by the first sign-in and brought up to date by each next
     one. ``bot_access`` -- the bot may write to them: a yes stays, for comms says
-    of one sign-in alone whether it gave the right."""
+    of one sign-in alone whether it gave the right; and whoever started the bot has
+    given it too. ``bot_lost`` -- the last message to them did not come, for they
+    blocked the bot, as far as anybody can tell: nothing is sent until they start it
+    again."""
 
     __tablename__ = "users"
     __table_args__ = (CheckConstraint("telegram_id > 0", name="users_telegram_id"),)
@@ -22,6 +25,7 @@ class User(Base):
     telegram_id: Mapped[int] = mapped_column(BigInteger, unique=True)
     first_name: Mapped[str | None]
     bot_access: Mapped[bool]
+    bot_lost: Mapped[bool] = mapped_column(server_default="false")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

@@ -33,6 +33,8 @@ export type ScreenTexts = Pick<
   | 'screen_code'
   | 'screen_now'
   | 'screen_next'
+  | 'screen_order'
+  | 'guest_unnamed'
   | 'screen_full'
   | 'screen_ended'
   | 'screen_nothing'
@@ -71,7 +73,8 @@ export function mountScreen(
   const now = part('div', 'screen-now')
   const current = part('p', 'screen-current')
   const next = part('p', 'screen-next')
-  now.append(part('p', 'screen-label', texts.screen_now), current, next)
+  const order = part('p', 'screen-order')
+  now.append(part('p', 'screen-label', texts.screen_now), current, order, next)
   const time = part('div', 'screen-time')
   const clockLine = part('div', 'screen-clock')
   const progress = part('progress', 'screen-progress')
@@ -106,6 +109,7 @@ export function mountScreen(
     root,
     (on) => stage?.talk(on),
     phrases,
+    texts.guest_unnamed,
     (event) => source.send(event),
   )
 
@@ -120,11 +124,17 @@ export function mountScreen(
     const names = [entry.artist, entry.title].map(cleanName).filter((name) => name !== '')
     return names.join(' — ') || texts.untitled
   }
+  const orderOf = (entry: Entry | null): string => {
+    if (entry === null || entry.guest === null) return ''
+    const guest = cleanName(entry.guest) || texts.guest_unnamed
+    return texts.screen_order.replace('{guest}', () => guest)
+  }
   const say = (line: HTMLElement, text: string): void => {
     if (line.textContent !== text) line.textContent = text
   }
   function render(view: View): void {
     say(current, named(view.current))
+    say(order, orderOf(view.current))
     say(next, `${texts.screen_next}: ${named(view.next)}`)
     say(clockLine, view.current ? `${clock(view.played)} / ${clock(view.length)}` : '')
     progress.max = view.length || 1

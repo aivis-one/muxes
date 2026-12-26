@@ -53,6 +53,11 @@
   font-weight: 700;
   line-height: 1.25;
 }
+.screen-order {
+  font-size: calc(var(--u) * 2.1);
+  font-weight: 600;
+  color: #ffe08a;
+}
 .screen-next {
   font-size: calc(var(--u) * 2.1);
   color: #c9c4e6;

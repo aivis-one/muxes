@@ -37,5 +37,29 @@ types:
   offer.not_music: { channels: [telegram], recipient_schedule: bypass, expires_after: 1h }
   offer.over: { channels: [telegram], recipient_schedule: bypass, expires_after: 1h }
   offer.deleted: { channels: [telegram], recipient_schedule: bypass, expires_after: 1h }
+  offer.playing: { channels: [telegram], recipient_schedule: bypass, expires_after: 1h }
+  offer.declined: { channels: [telegram], recipient_schedule: bypass, expires_after: 1h }
+  offer.refused: { channels: [telegram], recipient_schedule: bypass, expires_after: 1h }
+  offer.broken: { channels: [telegram], recipient_schedule: bypass, expires_after: 1h }
+  offer.twice: { channels: [telegram], recipient_schedule: bypass, expires_after: 1h }
+  offer.closed: { channels: [telegram], recipient_schedule: bypass, expires_after: 1h }
+  host.ready: { channels: [telegram], recipient_schedule: bypass, expires_after: 1h }
+
+  # To the host. A track comes as a file, by the lane that does one thing at a time, so that a
+  # hundred of them hold back no answer to a guest; it waits as long as comms remembers it.
+  ask.new: { channels: [telegram], recipient_schedule: bypass, lane: bulk, retry_max_attempts: 5 }
+  ask.new_nameless: { channels: [telegram], recipient_schedule: bypass, lane: bulk, retry_max_attempts: 5 }
+  ask.loading: { channels: [telegram], recipient_schedule: bypass, retry_max_attempts: 5 }
+  ask.taken: { channels: [telegram], recipient_schedule: bypass, retry_max_attempts: 5 }
+  ask.declined: { channels: [telegram], recipient_schedule: bypass, retry_max_attempts: 5 }
+  ask.again: { channels: [telegram], recipient_schedule: bypass, retry_max_attempts: 5 }
+  ask.full: { channels: [telegram], recipient_schedule: bypass, retry_max_attempts: 5 }
+  ask.no_room: { channels: [telegram], recipient_schedule: bypass, retry_max_attempts: 5 }
+  ask.no_disk: { channels: [telegram], recipient_schedule: bypass, retry_max_attempts: 5 }
+  ask.twice: { channels: [telegram], recipient_schedule: bypass, retry_max_attempts: 5 }
+  ask.broken: { channels: [telegram], recipient_schedule: bypass, retry_max_attempts: 5 }
+  ask.removed: { channels: [telegram], recipient_schedule: bypass, retry_max_attempts: 5 }
+  ask.over: { channels: [telegram], recipient_schedule: bypass, retry_max_attempts: 5 }
+  ask.deleted: { channels: [telegram], recipient_schedule: bypass, retry_max_attempts: 5 }
 
   mc.line: { channels: [llm], llm_sets: [llm.text], lane: critical, retry_max_attempts: 1, answer_keep: 1h }

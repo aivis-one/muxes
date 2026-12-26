@@ -23,6 +23,7 @@ interface Said {
 const track = (play: string, more: Partial<Heard> = {}): Heard => ({
   play,
   said: `имя ${play}`,
+  guest: null,
   second: 0,
   next: null,
   ...more,
@@ -48,7 +49,7 @@ class Show {
   open(text = phrases): Host {
     this.shown = false
     return (this.host = new Host({
-      ...{ phrases: text, memory: this.memory, random: this.random },
+      ...{ phrases: text, unnamed: 'Гость', memory: this.memory, random: this.random },
       keep: (memory) => (this.memory = structuredClone(memory)),
       drop: () => {},
     }))
@@ -72,6 +73,38 @@ class Show {
     return this
   }
 }
+
+describe('a track a guest asked for', () => {
+  const order = (guest: string, more: Partial<Heard> = {}) => track('a', { guest, ...more })
+
+  it('is announced with the name, in the words of an order and no others', () => {
+    const show = new Show()
+    show.play(20, order('Анна'))
+    expect(show.said.map(({ text }) => text)).toEqual([
+      expect.stringMatching(/^Анна, «имя a»! order/),
+    ])
+    show.play(20, track('b'))
+    expect(show.said.at(-1)?.text).toMatch(/^«имя b»! track/)
+  })
+
+  it('has a word for a name that may not be shown', () => {
+    const show = new Show().play(20, order(''))
+    expect(show.said[0]?.text).toMatch(/^Гость, «имя a»! order/)
+  })
+
+  it('takes the name as text, whatever is in it', () => {
+    const show = new Show().play(20, order('{track}$&'))
+    expect(show.said[0]?.text).toMatch(/^\{track\}\$&, «имя a»!/)
+  })
+
+  it('and the name goes away with the track', () => {
+    const show = new Show(dice(), readPhrases('[untitled]\nх\n[order]\n{guest} пляшет.'))
+    show.play(3, order('Анна'))
+    expect(show.said[0]?.over).toBe(Infinity)
+    show.play(1, track('b'))
+    expect(show.said[0]?.over).toBeLessThan(1004)
+  })
+})
 
 describe('the evening of the fly', () => {
   it('test_probe_MX_14_an_evening_of_twenty_tracks', () => {
@@ -258,7 +291,8 @@ describe('the memory of the tab', () => {
     }
     vi.stubGlobal('sessionStorage', { getItem: closed, setItem: closed })
     const said: string[] = []
-    const host = new Host({ phrases, memory: recall(), keep, drop: () => {}, random: dice() })
+    const own = { unnamed: 'Гость', memory: recall(), keep, drop: () => {} }
+    const host = new Host({ phrases, ...own, random: dice() })
     const moment = { coming: [], quiet: false, midnight: null, winter: true, half: 0, at: 0 }
     for (let t = 0; t < 600; t++) {
       const line = host.look(t, { ...moment, heard: track('a', { second: t }) })

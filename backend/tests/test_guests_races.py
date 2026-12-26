@@ -7,7 +7,7 @@ from uuid import UUID
 
 import pytest
 
-from app.guests import offers
+from app.guests import asks, offers
 from app.guests.feed import Reader
 from app.guests.models import Offer
 from app.guests.offers import Refusal
@@ -15,6 +15,8 @@ from app.music import places
 from app.music.places import TRACKS_MOST, Place
 from app.parties.locks import hold_party, hold_person
 from app.parties.models import Party
+from app.queue import store
+from app.queue.order import Change, Shuffle, Skip, Started
 from app.worker.tidy import tidy
 from tests.conftest import execute, query_scalar
 from tests.hall import Hall, code_of, going, in_hall, there, told
@@ -163,6 +165,102 @@ def test_the_code_changes_as_a_guest_comes(migrated_db: str, bot: Bot) -> None:
     )
     assert query_scalar(migrated_db, astray) == 0
     assert len(told(migrated_db)) == TIMES
+
+
+async def command(hall: Hall, party: str, *ways: type[Change]) -> None:
+    """What the screen and the remote do meanwhile."""
+    for way in ways * 3:
+        async with hall.own.sessions.begin() as session:
+            held = await hold_party(session, UUID(party), owner_id=None)
+            if held is None:
+                return
+            view = await store.look(session, held.party.id, owner_id=None)
+            assert view is not None
+            if way is Started and view.next:
+                await store.act(held, Started(view.next[0].play))
+            elif way is Skip and view.playing is not None:
+                await store.act(held, Skip(view.playing.play))
+            elif way is Shuffle:
+                await store.act(held, Shuffle(view.mix))
+
+
+async def _told(hall: Hall) -> None:
+    while await asks.go_on(hall.own, hall.comms) or await hall.deliver():
+        pass
+
+
+def test_probe_MX_16_a_press_among_everything_else(
+    migrated_db: str, bot: Bot, s3: Double
+) -> None:
+    """Yes in the chat, no in the cabinet, another guest's track measured, the screen
+    going on, a shuffle, the tidying, and at last the party deleted: nobody waits for
+    ever, each offer has one end, and its message says it."""
+    ends = set()
+
+    async def run(hall: Hall) -> None:
+        for turn in range(TIMES):
+            mine = await asyncio.to_thread(going, migrated_db)
+            code = await asyncio.to_thread(code_of, migrated_db, mine)
+            bot.start(7, None)
+            bot.start(ANNA, code, second=turn)
+            for each in range(3):
+                bot.file(ANNA, mp3(f"{turn} {each}"))
+            await hall.settle()
+            chats, offers_now = bot.asks()[-3:], (await hall.offers())[-3:]
+            await hall.decide(offers_now[0].id)
+            bot.press(7, chats[1], "yes" if turn % 2 else "no")
+            await at_once(
+                hall.go(),
+                hall.decide(offers_now[1].id, yes=turn % 3 == 0),
+                command(hall, mine, Started, Skip, Shuffle),
+                hall.measure(),
+                tidy(hall.own),
+                _told(hall),
+            )
+            await hall.settle()
+            await hall.measure()
+            await hall.settle()
+            one, two, three = (await hall.offers())[-3:]
+            said = {"queued": "ask.taken", "declined": "ask.declined"}
+            assert one.status == "queued"
+            assert chats[0].types[-1] == "ask.taken"
+            assert chats[1].types[-1] == said[two.status]
+            ends.add(two.status)
+            assert three.status == "waiting"
+            bot.press(7, chats[2], "yes")
+            await at_once(hall.go(), delete_party(hall, mine), _told(hall))
+            await hall.settle()
+            assert chats[2].types[-1] == "ask.deleted"
+            assert chats[2].buttons == {}
+
+    in_hall(migrated_db, bot, run, s3)
+    assert ends == {"queued", "declined"}
+    assert query_scalar(migrated_db, "SELECT count(*) FROM asks") == 0
+
+
+def test_a_press_waits_for_whoever_counts_the_room_of_the_host(
+    migrated_db: str, bot: Bot
+) -> None:
+    """The room is over all the parties of a person: while something else is counted
+    into it, at another party, the yes is not decided."""
+    mine = going(migrated_db)
+    bot.start(7, None)
+    bot.start(ANNA, code_of(migrated_db, mine))
+    bot.file(ANNA)
+
+    async def run(hall: Hall) -> None:
+        await hall.settle()
+        bot.press(7, bot.asks()[0], "yes")
+        async with hall.own.sessions.begin() as session:
+            owner = (await session.get_one(Party, UUID(mine))).owner_id
+            await hold_person(session, owner)
+            pressed = asyncio.create_task(hall.read())
+            await asyncio.sleep(0.5)
+            assert [each.status for each in await hall.offers()] == ["waiting"]
+        await pressed
+        assert [each.status for each in await hall.offers()] == ["asking"]
+
+    in_hall(migrated_db, bot, run)
 
 
 def test_an_offer_and_its_end_wait_for_nobody_for_ever(

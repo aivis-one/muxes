@@ -1,12 +1,13 @@
 """A stand-in of what comms has of the bot, and of the answers of a model, by
-``deploy/contract/openapi.json`` of comms ``v4.7.0``: the feed with its cursor, and the
-copies of files, which it puts by the link for real. The real one is in
+``deploy/contract/openapi.json`` of comms ``v4.7.1``: the feed with its cursor, the
+copies of files, which it puts by the link for real, and the messages in the chats, with
+the buttons under each. The real one is in
 ``probes/test_guests.py``; here it is made to fail."""
 
 import http.client
 import json
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -14,9 +15,48 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
+from pydantic import BaseModel, ConfigDict
+
 from tests.comms_double import refusal
 
 BEGAN = datetime(2026, 12, 31, 20, 0, tzinfo=UTC)
+
+
+class Under(BaseModel):
+    """What a letter has besides its text."""
+
+    model_config = ConfigDict(extra="forbid")
+    edit_of: str | None = None
+    file: str | None = None
+    buttons: list[list[dict[str, str]]] = []
+    one_shot: bool = False
+
+
+class Letter(BaseModel):
+    """A request for a message, by the contract."""
+
+    model_config = ConfigDict(extra="forbid")
+    v: int
+    idempotency_key: str
+    type: str
+    target_type: str
+    target_value: str
+    expiry_at: str | None = None
+    action_data: dict[str, str] = {}
+    telegram: Under = Under()
+
+
+@dataclass
+class Shown:
+    """A message in a chat: what it was at each moment, the last at the end."""
+
+    ref: str
+    to: str
+    file: str | None
+    types: list[str]
+    about: dict[str, str]
+    buttons: dict[str, str]
+    there: bool = True
 
 
 @dataclass
@@ -39,6 +79,65 @@ class Bot:
     lost: int = 0
     """So many first events are not kept any more."""
     url: str = ""
+    chats: list[Shown] = field(default_factory=list)
+    keys: dict[str, tuple[str, str | None, str | None]] = field(default_factory=dict)
+    """Of each request: the status of its delivery, the class, the message."""
+    known: set[str] = field(default_factory=set)
+    """The people comms was told of: it writes to nobody else."""
+    refuses: Callable[[Letter], str | None] = lambda _: None
+    """The class of a failure for a request; ``pending`` -- it has no end; or
+    ``None``."""
+
+    def take(self, event: str, raw: Mapping[str, object]) -> None:
+        """A letter of the product, as the stream brings it: done at once."""
+        if event == "user_upserted":
+            if raw["active"]:
+                self.known.add(str(raw["recipient_id"]))
+            return
+        data = Letter.model_validate(raw)
+        key, to, given = data.idempotency_key, data.target_value, data.telegram
+        if key in self.keys:
+            return
+        edited = given.edit_of
+        old = next((each for each in self.chats if each.ref == edited), None)
+        why = self.refuses(data)
+        if to not in self.known:
+            why = "no_address"
+        elif edited and (old is None or not old.there):
+            why = "message_gone"
+        if why is not None:
+            waits = why == "pending"
+            ended = ("pending", None, None) if waits else ("failed", why, None)
+            self.keys[key] = ended
+            return
+        shown = old or Shown(f"m-{uuid4()}", to, given.file, [], {}, {})
+        if old is None:
+            self.chats.append(shown)
+        shown.types.append(data.type)
+        shown.about = data.action_data
+        shown.buttons = {
+            each["name"]: each["data"] for row in given.buttons for each in row
+        }
+        self.keys[key] = ("sent", None, shown.ref)
+
+    def press(self, who: int, shown: Shown, name: str) -> None:
+        """A button of a message: the first press takes them all away."""
+        data = shown.buttons[name]
+        shown.buttons = {}
+        self.came("press", who, data=data, message=shown.ref)
+
+    def asks(self) -> list[Shown]:
+        """The messages about offers."""
+        return [each for each in self.chats if each.types[0].startswith("ask.")]
+
+    def _message(self, call: str, key: str) -> tuple[int, str]:
+        if key not in self.keys:
+            return 404, refusal("not_found")
+        status, why, ref = self.keys[key]
+        if not call.endswith("/deliveries"):
+            return 200, json.dumps({"intake": [], "job": {}})
+        one = {"status": status, "failure_class": why, "telegram_message": ref}
+        return 200, json.dumps({"items": [one], "next_cursor": None})
 
     def came(self, kind: str, who: int, **more: object) -> str:
         """An event of ``who``, so many seconds (``second``) after the beginning."""
@@ -131,12 +230,12 @@ class Bot:
         self.asked.append(call)
         if (given := self.fail(call)) is not None:
             return given
-        if call.endswith("/notifications/by-key"):
-            if asked["key"] not in self.answers:
-                return 404, refusal("not_found")
+        if call.endswith("/notifications/by-key") and asked["key"] in self.answers:
             return 200, json.dumps(self.answers[asked["key"]])
         if call == "POST /files":
             return self._copied(json.loads(body))
+        if "/notifications/by-key" in call:
+            return self._message(call, asked["key"])
         if call == "GET /files":
             if asked["key"] not in self.copies:
                 return 404, refusal("not_found")

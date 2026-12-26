@@ -20,11 +20,14 @@ tracks holds their party, or the set, before; nobody takes anything after.
 
 THE LOCK OF THE FEED (``hold_feed``) is one row: whoever acts on an event of comms has
 it, so events are acted on one after another whoever reads them. THE LOCK OF A GUEST
-(``hold_guest``) is the row of the guest.
+(``hold_guest``) is the row of the guest. THE LOCK OF A MESSAGE to a host (``hold_ask``)
+is its row.
 
 THE ORDER is one: the feed, a person, a party, a guest, the starter set, the files that
-are left. Whoever holds a party takes no person after it; whoever holds the set takes
-nothing. Whoever has the feed takes no person: it is not for the host's room.
+are left; a message to a host is the last of all. Whoever holds a party takes no person
+after it; whoever holds the set takes nothing, and neither does whoever holds a message
+alone. Whoever has the feed takes the person of a host who pressed a button, for their
+room, or who started the bot, and before any party.
 
 WHO WRITES A PARTY today: ``POST`` (under the lock of its owner, for there is no
 row yet), ``PUT`` (under both: a party that was over counts again), ``DELETE`` and the
@@ -57,6 +60,9 @@ WHO WRITES WHAT THE FLY SAYS (``app/mc``), under the party's own: ``worker``, wh
 a model for a line and writes its answer; the screen, which has shown it or will not;
 the owner, who changes how she speaks.
 
+WHO WRITES A MESSAGE to a host (``app/guests/asks.py``): whoever changes the offer,
+under the party's; ``worker``, which sends it, under its own alone.
+
 WHO WRITES ITS SCREEN (``app/screens``), always under the party's own: the owner, who
 gives passes and takes them back; the screen, which takes the stage and tells how far
 it is in a track; the remote, which gives it a look and a light (``wear`` of
@@ -77,7 +83,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.models import User
-from app.guests.models import Feed, Guest
+from app.guests.models import Ask, Feed, Guest
 from app.music.models import Leftover
 from app.parties.models import Party
 
@@ -139,6 +145,13 @@ async def hold_feed(session: AsyncSession) -> Feed:
 async def hold_guest(session: AsyncSession, telegram_id: int) -> Guest | None:
     """The guest under their lock, if there is one."""
     query = select(Guest).where(Guest.telegram_id == telegram_id).with_for_update()
+    query = query.execution_options(populate_existing=True)
+    return (await session.scalars(query)).one_or_none()
+
+
+async def hold_ask(session: AsyncSession, offer_id: uuid.UUID) -> Ask | None:
+    """The message to the host about the offer, if there is one."""
+    query = select(Ask).where(Ask.offer_id == offer_id).with_for_update()
     query = query.execution_options(populate_existing=True)
     return (await session.scalars(query)).one_or_none()
 

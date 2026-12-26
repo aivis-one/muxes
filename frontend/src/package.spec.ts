@@ -660,6 +660,15 @@ describe('checkTexts', () => {
   // what is planted in the letters of one language, and the whole of the problems
   it.each<[string, string, string, string[]]>([
     ['a letter gone', 'a.two:', 'a.ten:', ['a.two: is missing']],
+    ['a button gone', '    buttons.yes: "Yes"\n', '', ['line 7: has no line buttons.yes']],
+    [
+      'a button nobody asked for',
+      '    buttons.yes: "Yes"',
+      '    buttons.yes: "Yes"\n    buttons.no: "No"',
+      ['line 7: line buttons.no is nothing here'],
+    ],
+    ['a name in a button', '"Yes"', '"Yes {name}"', ['line 11: {name} is nothing here']],
+    ['too long a button', '"Yes"', `"${'y'.repeat(33)}"`, ['line 11: longer than 32 characters']],
     ['a name lost', ', {name}', '', ['line 2: has no {name}']],
     ['a name of nothing', '"2"', '"{track}"', ['line 7: {track} is nothing here']],
     ['a brace alone', '"2"', '"{2"', ['line 10: has a brace without its pair']],

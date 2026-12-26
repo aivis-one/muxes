@@ -242,6 +242,7 @@ async def _entry(core: Core, files: Files, item: Item) -> dict[str, object]:
         "title": item.title,
         "artist": item.artist,
         "said": titles.said(item.artist, item.title),
+        "guest": item.guest,
         "from": item.sound_from,
         "to": item.sound_to,
         "loudness": item.loudness,

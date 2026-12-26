@@ -50,7 +50,8 @@ class Party(Base):
 
     ``guest_code`` -- what brings a guest here by the screen (``app/guests``): of the
     database's own making, short, for the fewer signs the larger the squares of the code
-    on the screen, and with no order in it to guess by."""
+    on the screen, and with no order in it to guess by. ``takes_offers`` -- the owner
+    wants the tracks of guests now."""
 
     __tablename__ = "parties"
     __table_args__ = (
@@ -82,6 +83,7 @@ class Party(Base):
     asked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     midnight: Mapped[bool] = mapped_column(server_default=true())
     guest_code: Mapped[str] = mapped_column(server_default=text(NEW_CODE))
+    takes_offers: Mapped[bool] = mapped_column(server_default="true")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

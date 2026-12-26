@@ -36,6 +36,7 @@ export interface Entry {
   title: string // text of other people, as the artist is; both may be empty
   artist: string
   said: string // the name as the fly may say it, or '' when it may not
+  guest: string | null // who asked for it, '' when the name may not be shown; null -- nobody did
   from: number // where the sound of the file begins and ends, seconds
   to: number
   loudness: number // LUFS
@@ -151,6 +152,7 @@ function readEntry(raw: Fields): Entry | null {
   return {
     ...{ play, track, title, artist, from, to, link },
     said: isText(said) ? said : '',
+    guest: isText(raw.guest) ? raw.guest : null,
     loudness: loudness as number,
     file: isText(raw.file) ? raw.file : track,
     grid: readGrid(raw.grid),

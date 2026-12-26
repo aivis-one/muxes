@@ -13,7 +13,8 @@ class TurnRow(Base):
     """The place of a good track. ``place`` grows along the queue, with gaps. Two
     places change hands within a transaction, so that no two are one is asked at its
     end. ``nth`` -- which in turn it was when it last sounded, the greater the later;
-    one that was ``heard`` and has none did so long ago."""
+    one that was ``heard`` and has none did so long ago. ``asked`` -- which in turn the
+    host said yes to it, of a guest's that has not sounded yet."""
 
     __tablename__ = "turns"
     __table_args__ = (
@@ -37,6 +38,7 @@ class TurnRow(Base):
     place: Mapped[int]
     heard: Mapped[bool]
     nth: Mapped[int | None]
+    asked: Mapped[int | None]
 
 
 class PlayingRow(Base):

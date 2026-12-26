@@ -8,9 +8,10 @@ Under another name it is a language model as well, in the form of OpenAI
     python telegram.py <certificate> <key>
 
 :443 is Telegram, and the model. :8080 is the probe's own side: ``POST /came`` -- a
-message of a person, as Telegram has it; ``PUT /file/<id>`` -- the body of a file;
-``GET /sent`` -- all the bot sent, in order; ``GET /asked`` -- all the model was asked,
-with what it said.
+message of a person, as Telegram has it; ``POST /press`` -- a button; ``POST /refuse``
+-- whom the bot is blocked by, what files are not taken, what messages were deleted;
+``PUT /file/<id>`` -- the body of a file; ``GET /sent`` -- all the bot sent, in order,
+as it is now; ``GET /asked`` -- all the model was asked, with what it said.
 """
 
 import json
@@ -25,6 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 LONGEST_S = 25
+SENDS = {"sendMessage": "text", "sendAudio": "caption", "sendDocument": "caption"}
 WORDS = [
     "ложка",
     "вилка",
@@ -77,17 +79,55 @@ class Model:
         }
 
 
+class RefusedError(Exception):
+    def __init__(self, code: int, said: str) -> None:
+        super().__init__(said)
+        self.code, self.said = code, said
+
+
 class Telegram:
     def __init__(self) -> None:
         self.changed = threading.Condition()
         self.updates: list[dict[str, object]] = []
         self.files: dict[str, bytes] = {}
-        self.sent: list[dict[str, str]] = []
+        self.sent: list[dict[str, object]] = []
+        self.refused: dict[str, list[str]] = {}
+        self.names: dict[object, object] = {}
+
+    def _comes(self, kind: str, what: dict[str, object]) -> None:
+        self.updates.append({"update_id": len(self.updates) + 1, kind: what})
+        self.changed.notify_all()
+
+    def press(self, who: int, message: int, data: str) -> None:
+        """By anybody, though only the one of the chat sees the button."""
+        with self.changed:
+            shown = {
+                "message_id": message,
+                "date": int(time.time()),
+                "chat": {
+                    "id": int(str(self._of(message)["chat_id"])),
+                    "type": "private",
+                },
+            }
+            person = {"id": who, "is_bot": False, "first_name": "Invented"}
+            pressed = {"id": str(len(self.updates)), "chat_instance": "x"}
+            self._comes(
+                "callback_query",
+                {**pressed, "from": person, "message": shown, "data": data},
+            )
+
+    def _of(self, message: int) -> dict[str, object]:
+        if str(message) in self.refused.get("deleted", []):
+            raise RefusedError(400, "Bad Request: message to edit not found")
+        return next(each for each in self.sent if each["id"] == message)
 
     def came(self, message: dict[str, object]) -> None:
         with self.changed:
             number = len(self.updates) + 1
             chat = {"id": message.pop("who"), "type": "private"}
+            # a person has the name they were last given
+            known = self.names.get(chat["id"], "Invented")
+            self.names[chat["id"]] = message.pop("name", known)
             whole = {
                 "message_id": number,
                 "date": int(time.time()),
@@ -95,12 +135,11 @@ class Telegram:
                 "from": {
                     "id": chat["id"],
                     "is_bot": False,
-                    "first_name": message.pop("name", "Invented"),
+                    "first_name": self.names[chat["id"]],
                 },
                 **message,
             }
-            self.updates.append({"update_id": number, "message": whole})
-            self.changed.notify_all()
+            self._comes("message", whole)
 
     def next(self, offset: int, seconds: float) -> list[dict[str, object]]:
         """What came from ``offset`` on; waits for it as Telegram does."""
@@ -123,21 +162,50 @@ class Telegram:
                 "file_size": len(self.files[number]),
                 "file_path": f"music/{number}",
             }
-        if method == "sendMessage":
-            self.sent.append(asked)
-            return {
-                "message_id": 10_000 + len(self.sent),
-                "date": int(time.time()),
-                "chat": {"id": int(asked["chat_id"]), "type": "private"},
-                "text": asked["text"],
-            }
+        if method in SENDS:
+            return self._sends(asked, SENDS[method])
+        if method.startswith("editMessage"):
+            one = self._of(int(asked["message_id"]))
+            said = asked.get("text") or asked.get("caption")
+            if said is not None:
+                one["was"] = [*list(one["was"]), one["text"]]  # type: ignore[call-overload]
+                one["text"] = said
+            one["buttons"] = _buttons(asked)
         return True
+
+    def _sends(self, asked: dict[str, str], words: str) -> object:
+        chat = asked["chat_id"]
+        if chat in self.refused.get("blocked", []):
+            raise RefusedError(403, "Forbidden: bot was blocked by the user")
+        file = asked.get("audio") or asked.get("document")
+        if file is not None and file in self.refused.get("files", []):
+            raise RefusedError(
+                400, "Bad Request: wrong file identifier/HTTP URL specified"
+            )
+        with self.changed:
+            number = 10_001 + len(self.sent)
+            text = asked.get(words, "")
+            one = {"id": number, "chat_id": chat, "text": text, "file": file}
+            self.sent.append({**one, "was": [], "buttons": _buttons(asked)})
+        return {
+            "message_id": number,
+            "date": int(time.time()),
+            "chat": {"id": int(chat), "type": "private"},
+            words: text,
+        }
+
+
+def _buttons(asked: dict[str, str]) -> dict[str, str]:
+    """What each button under a message brings, by its label."""
+    rows = json.loads(asked.get("reply_markup") or "{}").get("inline_keyboard", [])
+    return {each["text"]: each.get("callback_data", "") for row in rows for each in row}
 
 
 def _fields(kind: str, body: bytes) -> dict[str, str]:
     """The parameters of a call, in whichever of the forms Telegram takes."""
     if kind.startswith("application/json"):
-        return {key: str(value) for key, value in json.loads(body or b"{}").items()}
+        given = json.loads(body or b"{}").items()
+        return {k: v if isinstance(v, str) else json.dumps(v) for k, v in given}
     if kind.startswith("application/x-www-form-urlencoded"):
         return {key: value[0] for key, value in parse_qs(body.decode()).items()}
     parsed = BytesParser(policy=HTTP).parsebytes(
@@ -179,6 +247,10 @@ def serve(
                 try:
                     given = {"ok": True, "result": telegram.answer(path[-1], fields)}
                     self._say(200, json.dumps(given).encode())
+                except RefusedError as error:
+                    given = {"ok": False, "error_code": error.code}
+                    given["description"] = error.said
+                    self._say(error.code, json.dumps(given).encode())
                 except KeyError:
                     said = "Bad Request: wrong file_id or the file is unavailable"
                     given = {"ok": False, "error_code": 400, "description": said}
@@ -187,6 +259,10 @@ def serve(
         def _probe(self, path: list[str], body: bytes) -> None:
             if path[0] == "came":
                 telegram.came(json.loads(body))
+            elif path[0] == "press":
+                telegram.press(**json.loads(body))
+            elif path[0] == "refuse":
+                telegram.refused = json.loads(body)
             elif path[0] == "file":
                 telegram.files[path[1]] = body
             given = model.asked if path[0] == "asked" else telegram.sent

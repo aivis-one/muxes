@@ -6,6 +6,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createWebHistory, type Router } from 'vue-router'
 import HomePage from './HomePage.vue'
 import type { Music, Track } from './music'
+import type { Offer, Offers } from './offers'
 import type { Party } from './parties'
 import type { Remote, Turn } from './remote'
 import { createPageRouter } from './router'
@@ -35,6 +36,9 @@ export const MUSIC = `${READ}/tracks`
 export const TAKE = `POST ${API}/api/v1${AT}/tracks`
 export const STARTER = `POST ${API}/api/v1${AT}/starter`
 export const REMOTE = `${READ}/remote`
+export const OFFERS = `${READ}/offers`
+export const TAKES = `PUT ${API}/api/v1${AT}/offers`
+export const DECIDE = `POST ${API}/api/v1${AT}/offers`
 export const TELL = `${API}/api/v1${AT}/remote`
 export const UPLOADS = `${API}/api/v1/uploads/${ID}`
 
@@ -102,6 +106,16 @@ export const remote = (given: Partial<Remote> = {}): Remote => ({
   ...given,
 })
 
+export const offer = (id: string, given: Partial<Offer> = {}): Offer => ({
+  ...{ id, title: id, artist: '', seconds: 221, guest: 'Анна', coming: false, why: null },
+  ...given,
+})
+export const offers = (some: Offer[] = [], given: Partial<Offers> = {}): Offers => ({
+  ...{ takes: true, bot: 'on', link: 'https://t.example.com/bot?start=host', most: 200 },
+  offers: some,
+  ...given,
+})
+
 // A file on its way: the spec says how much has gone, and what came back.
 export class Sent {
   static all: Sent[] = []
@@ -157,6 +171,7 @@ export class Stand {
     [READ]: says(PARTY),
     [MUSIC]: says(music()),
     [REMOTE]: says(remote()),
+    [OFFERS]: says(offers()),
   }
   asked: [string, RequestInit][] = []
   page: VueWrapper | null = null

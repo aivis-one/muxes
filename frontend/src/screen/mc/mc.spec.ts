@@ -44,6 +44,7 @@ describe('the fly', () => {
       root,
       (on) => told.push(on),
       new Promise((done) => (come = done)),
+      'Гость',
       (event) => sent.push(event),
     )
     mc.arrange({ x: 1, y: 2, w: 300, h: 200 }, 7)
@@ -54,7 +55,7 @@ describe('the fly', () => {
         { way, season, heard, coming: [] } as unknown as Evening,
         midnight as unknown as MidnightScene,
       )
-    heard = { play: 'a', said: '<img src=x onerror=alert(1)>', second: 0, next: null }
+    heard = { play: 'a', said: '<img src=x onerror=alert(1)>', guest: null, second: 0, next: null }
     // Till the phrases are there she is silent, and the show goes on.
     look()
     expect([bubble().hidden, told, sounds.calls]).toEqual([true, [], []])

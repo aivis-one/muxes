@@ -8,22 +8,25 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 
 from app.core.redis import make_redis
-from app.guests import offers, post
+from app.guests import asks, offers, post
 from app.guests.comms import Inbound
 from app.guests.feed import Reader, tidy
-from app.guests.models import Offer
+from app.guests.models import Ask, Letter, Offer
 from app.guests.offers import Refusal
+from app.music.measure import Sound, Verdict
 from app.parties.locks import hold_party, hold_person
 from app.parties.models import Party
+from app.worker import work
 from app.worker.__main__ import Own
 from tests.conftest import COMMS_TOKEN, execute, query_scalar
 from tests.inbound_double import Bot
 from tests.s3_double import Double
 from tests.working import party, stores
 
+SOUND = Sound(seconds=100, loudness=-10, starts=0, ends=100)
 LETTERS = (
     "SELECT string_agg(event || ' ' || data::text, E'\\n' ORDER BY id) FROM letters"
 )
@@ -52,8 +55,55 @@ class Hall:
 
     async def go(self) -> None:
         """Until there is nothing to do now."""
-        while await offers.go_on(self.own, self.comms) or await self.reader.read():
+        while (
+            await offers.conclude(self.own)
+            or await offers.go_on(self.own, self.comms)
+            or await self.reader.read()
+        ):
             pass
+
+    async def deliver(self) -> int:
+        """The letters written since the last time go to comms; how many."""
+        async with self.own.sessions.begin() as session:
+            found = list(await session.scalars(select(Letter).order_by(Letter.id)))
+            for each in found:
+                self.bot.take(each.event, each.data)
+                await session.delete(each)
+        return len(found)
+
+    async def measure(self, sound: bool = True) -> None:
+        """The tracks that wait to be measured are, as ``worker`` writes it."""
+        while (job := await work._take(self.own)) is not None:
+            await work._settle(self.own, job, SOUND if sound else Verdict.SILENT)
+
+    async def settle(self) -> None:
+        """Everything there is to do, and to say, now. A pause is no pause here."""
+        busy = True
+        while busy:
+            await self.go()
+            while await asks.go_on(self.own, self.comms):
+                pass
+            busy = await self.deliver() > 0
+            async with self.own.sessions.begin() as session:
+                now = update(Ask).where(Ask.key.is_not(None))
+                now = now.values(again_at=func.now()).returning(Ask.offer_id)
+                due = list(await session.scalars(now))
+            busy = busy or bool(due)
+
+    async def decide(self, offer: UUID, yes: bool = True, low: bool = False) -> object:
+        """The word of the host from the cabinet, as the route takes it."""
+        async with self.own.sessions.begin() as session:
+            row = (
+                await session.execute(
+                    select(Party.id, Party.owner_id)
+                    .join(Offer, Offer.party_id == Party.id)
+                    .where(Offer.id == offer)
+                )
+            ).one()
+            await hold_person(session, row.owner_id)
+            held = await hold_party(session, row.id, owner_id=row.owner_id)
+            assert held is not None
+            return await offers.decide(held, offer, yes=yes, disk_is_low=low)
 
     async def tidy(self) -> None:
         await tidy(self.own)

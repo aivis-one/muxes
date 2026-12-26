@@ -5,8 +5,9 @@ is after the change, and writes the difference, in the transaction of ``Held``, 
 party under its lock. Whoever comes there:
 
 - ``act`` -- a command: of the screen, of the remote;
-- ``enter`` -- a track is found good (``app/music/jobs.py``), or is of the starter set,
-  good beforehand (``app/starter/give.py``);
+- ``enter`` -- a track is found good (``app/music/jobs.py``), a guest's the host said
+  yes to in its own way; or is of the starter set, good beforehand
+  (``app/starter/give.py``);
 - ``tuned`` -- a beat grid of the party's track is known, or is another;
 - ``leave`` -- tracks go (``app/music/places.py``);
 - ``anew`` -- the party is held once more (``app/parties/router.py``).
@@ -47,6 +48,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from sqlalchemy import (
+    ScalarSelect,
     case,
     delete,
     exists,
@@ -59,7 +61,9 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import InstrumentedAttribute
 
+from app.guests.models import Guest, Offer
 from app.music.measure import Verdict
 from app.music.models import StarterFile, Track
 from app.parties.locks import Held
@@ -70,6 +74,7 @@ from app.queue.order import (
     ARRANGES,
     Anew,
     Answer,
+    Ask,
     Change,
     Command,
     Enter,
@@ -103,6 +108,7 @@ async def _load(held: Held) -> tuple[State, list[int]]:
                 TurnRow.play,
                 TurnRow.heard,
                 TurnRow.nth,
+                TurnRow.asked,
                 TurnRow.place,
             )
             .where(TurnRow.party_id == party_id)
@@ -124,8 +130,8 @@ async def _load(held: Held) -> tuple[State, list[int]]:
         track, play, skip, there = sounds
         playing = Playing(track=track, play=play, skip=skip, there=there)
     turns = tuple(
-        Turn(track=track, play=play, nth=(nth or 0) if heard else None)
-        for track, play, heard, nth, _ in rows
+        Turn(track, play, nth=(nth or 0) if heard else None, asked=asked)
+        for track, play, heard, nth, asked, _ in rows
     )
     return (
         State(turns=turns, playing=playing, mix=held.party.mix),
@@ -188,6 +194,7 @@ async def _write_turns(
             "play": turn.play,
             "heard": turn.heard,
             "nth": turn.nth,
+            "asked": turn.asked,
             "place": place,
         }
         (changed if turn.track in was else new).append(row)
@@ -282,8 +289,25 @@ async def enter(held: Held, tracks: Collection[uuid.UUID]) -> None:
         Track.verdict == Verdict.OK,
     )
     there = set(await held.session.scalars(good))
-    if there:
-        await _apply(held, Enter([each for each in tracks if each in there]))
+    if not there:
+        return
+    of_guests = (
+        await held.session.execute(
+            select(Offer.track_id, Offer.asked)
+            .where(
+                Offer.party_id == held.party.id,
+                Offer.track_id.in_(there),
+                Offer.asked.is_not(None),
+            )
+            .order_by(Offer.asked)
+        )
+    ).all()
+    own = there - {track for track, _ in of_guests}
+    if own:
+        await _apply(held, Enter([each for each in tracks if each in own]))
+    for track, asked in of_guests:
+        if track is not None and asked is not None:
+            await _apply(held, Ask(track, asked))
 
 
 async def tuned(held: Held) -> None:
@@ -340,10 +364,12 @@ async def wear(held: Held, *, look: str | None, light: str | None) -> bool:
 @dataclass(frozen=True)
 class Item:
     """One playing of a track. ``there`` -- the party has the track, and its file can
-    be asked for."""
+    be asked for. ``guest`` -- the name of the one it is of, ``""`` when it may not be
+    shown; ``None`` -- of no guest."""
 
     play: uuid.UUID
     track: uuid.UUID
+    guest: str | None
     title: str
     artist: str
     sound_from: float
@@ -386,16 +412,29 @@ class _Kept(Protocol):
     def loudness(self) -> float: ...
 
 
-def _item(row: _Kept, *, there: bool) -> Item:
+def _item(row: _Kept, guest: str | None, *, there: bool) -> Item:
     return Item(
         play=row.play,
         track=row.track_id,
+        guest=guest,
         title=row.title,
         artist=row.artist,
         sound_from=row.sound_from,
         sound_to=row.sound_to,
         loudness=row.loudness,
         there=there,
+    )
+
+
+def _guest_of(track: InstrumentedAttribute[uuid.UUID]) -> ScalarSelect[str]:
+    """Who offered the track; nobody, once the offer is not kept any more. The name is
+    not with the track: it goes when the guest does."""
+    return (
+        select(Guest.name)
+        .join(Offer, Offer.guest_id == Guest.id)
+        .where(Offer.track_id == track)
+        .limit(1)
+        .scalar_subquery()
     )
 
 
@@ -415,6 +454,7 @@ async def look(
             Track.sound_from,
             Track.sound_to,
             Track.loudness,
+            _guest_of(TurnRow.track_id).label("guest"),
         )
         .join(Track, Track.id == TurnRow.track_id)
         .where(TurnRow.party_id == Party.id)
@@ -429,6 +469,7 @@ async def look(
             *(Party.version, Party.mix, Party.look, Party.light),
             PlayingRow,
             there.label("there"),
+            _guest_of(PlayingRow.track_id).label("whose"),
             nearest,
         )
         .outerjoin(PlayingRow, PlayingRow.party_id == Party.id)
@@ -447,9 +488,13 @@ async def look(
     return View(
         version=first.version,
         mix=first.mix,
-        playing=None if sounds is None else _item(sounds, there=first.there),
+        playing=None
+        if sounds is None
+        else _item(sounds, first.whose, there=first.there),
         skip=sounds is not None and sounds.skip,
-        next=tuple(_item(row, there=True) for row in rows if row.play is not None),
+        next=tuple(
+            _item(row, row.guest, there=True) for row in rows if row.play is not None
+        ),
         look=first.look,
         light=first.light,
         second=0 if sounds is None else sounds.second,

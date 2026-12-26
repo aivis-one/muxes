@@ -25,7 +25,7 @@ const manner = (edge: string, gap: [number, number] = [35, 45]): Omit<Lines, 'li
 })
 
 const track = (play: string, second = 0, next: string | null = null): Heard => ({
-  ...{ play, second, said: `имя ${play}` },
+  ...{ play, second, said: `имя ${play}`, guest: null },
   next: next === null ? null : { play: next, said: `имя ${next}` },
 })
 const moment = (heard: Heard | null, more: Partial<Moment> = {}): Moment => ({
@@ -46,6 +46,7 @@ const nothing = (): Memory => ({ used: [], done: [], announced: '' })
 function open(memory = nothing(), seed = 1, text = phrases): Hand {
   const hand: Hand = { dropped: [], memory } as unknown as Hand
   hand.host = new Host({
+    unnamed: 'Гость',
     ...{ phrases: text, memory, random: dice(seed) },
     keep: (now) => (hand.memory = structuredClone(now)),
     drop: (id) => hand.dropped.push(id),
@@ -149,6 +150,13 @@ describe('test_probe_MX_17_an_evening_of_four_hours', () => {
 })
 
 describe('the lines of the server', () => {
+  it('announce no track a guest has asked for, whatever came of a line for it', () => {
+    const { host } = open()
+    host.receive({ ...manner('usual'), lines: [written('news')] })
+    const said = host.look(0, moment({ ...track('a'), guest: 'Анна' }))
+    expect(said?.text).toMatch(/^Анна, «имя a»! order/)
+  })
+
   it('are said at their own moment, each once, before the phrases', () => {
     const { host } = open()
     const joke = written('joke', { section: 'between' })
@@ -286,7 +294,7 @@ describe('the phrases of a track a guest has sent', () => {
     ].join('\n')
     const all = readPhrases(text)
     const wish = { section: 'order' as Section, winter: true, half: 0, bold: true }
-    const names = { track: 'x', next: null }
+    const names = { track: 'x', guest: 'Анна', next: null }
     const said = (gentle: boolean): Set<string | undefined> => {
       const found = Array.from({ length: 200 }, (_, i) =>
         choose(all, names, [], { ...wish, mild: gentle, sober: gentle }, dice(i + 1)),

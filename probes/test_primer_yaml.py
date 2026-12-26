@@ -61,19 +61,14 @@ def test_the_sign_in_and_the_guests_are_always_on_and_comms_is_beside() -> None:
 def test_the_letters_of_the_bot_are_the_same_everywhere() -> None:
     """What the code says, what comms knows, and what the brand must have words for: a
     type of one alone would be refused by comms in the middle of an evening, or sent
-    with its braces bare. A question to a model has no words, and is no letter.
-
-    Changed by MX-17: the brand ``v0.5.0`` has the letters of MX-16, which are not in
-    the code yet, so each letter of the code has its words there, and there may be more.
-    MX-16 brings back the full equality: ``of_brand == code``."""
+    with its braces bare. A question to a model has no words, and is no letter."""
     say = (ROOT / "backend/app/guests/say.py").read_text(encoding="utf-8")
     named = dict(re.findall(r'(?m)^    ([A-Z_]+) = "([a-z_.]+)"$', say))
     about = re.findall(r"(?m)^    Say\.([A-Z_]+): \(([^)]*)\),$", say)
     code = {named[name]: sorted(re.findall(r'"(\w+)"', of)) for name, of in about}
     assert len(code) == len(named) > 0
     texts = json.loads((ROOT / "frontend/src/texts.json").read_text(encoding="utf-8"))
-    of_brand = {name: sorted(of) for name, of in texts["letters"].items()}
-    assert {name: of_brand.get(name) for name in code} == code
+    assert {name: sorted(of) for name, of in texts["letters"].items()} == code
     profile = (ROOT / "comms-profile/types.yaml").read_text(encoding="utf-8")
     types = _entry(yaml.safe_load(profile), "types")
     assert isinstance(types, dict)

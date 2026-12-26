@@ -34,7 +34,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import RedirectResponse
 from redis.exceptions import RedisError
-from sqlalchemy import or_
+from sqlalchemy import and_, exists, func, literal, or_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -44,6 +44,8 @@ from app.access.rules import Public, SessionHolder
 from app.access.sessions import COOKIE, TERM, close_session, open_session
 from app.core.ratelimit import over_limit
 from app.core.state import Core, get_core
+from app.guests.models import Guest
+from app.guests.say import introduce_host
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth")
@@ -116,22 +118,27 @@ def _mark(state: str) -> str:
 async def _signed_in(core: Core, came: Telegram) -> str:
     """The token of a new session of the person who came, who is written by one
     statement: two first sign-ins at once make one row, the second waits."""
+    # Who wrote to the bot as a guest has a chat with it.
+    wrote = exists().where(Guest.telegram_id == came.id)
     name = (came.first_name or "").replace("\0", "").strip()  # Postgres has no NUL
     new = insert(User).values(
         id=uuid.uuid4(),
         telegram_id=came.id,
         first_name=name or None,
-        bot_access=came.bot_access_granted,
+        bot_access=came.bot_access_granted or wrote,
     )
     given = {
         "first_name": new.excluded.first_name,
         "bot_access": or_(User.bot_access, new.excluded.bot_access),
+        "bot_lost": and_(User.bot_lost, literal(not came.bot_access_granted)),
     }
     statement = new.on_conflict_do_update(
         index_elements=[User.telegram_id], set_=given
-    ).returning(User.id)
+    ).returning(User.id, User.bot_access, func.now())
     async with core.sessions.begin() as session:
-        user_id = (await session.execute(statement)).scalar_one()
+        user_id, may_write, now = (await session.execute(statement)).one()
+        if may_write:
+            introduce_host(session, user_id, came.id, now)
         return await open_session(session, user_id)
 
 

@@ -16,6 +16,7 @@ import {
 import PartyForm from './PartyForm.vue'
 import PartyGuests from './PartyGuests.vue'
 import PartyMusic from './PartyMusic.vue'
+import PartyOffers from './PartyOffers.vue'
 import PartyRemote from './PartyRemote.vue'
 import PartyScreen from './PartyScreen.vue'
 import type { Texts } from './texts'
@@ -174,6 +175,15 @@ onMounted(look)
         <p data-test="music-gone">{{ texts.music_gone }}</p>
       </template>
       <PartyRemote
+        v-if="party.state === 'upcoming' || party.state === 'live'"
+        :api-origin="apiOrigin"
+        :texts="texts"
+        :party="party.id"
+        @over="over"
+        @missing="gone"
+        @out="emit('out')"
+      />
+      <PartyOffers
         v-if="party.state === 'upcoming' || party.state === 'live'"
         :api-origin="apiOrigin"
         :texts="texts"

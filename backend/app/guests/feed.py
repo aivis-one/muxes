@@ -21,6 +21,11 @@ of two in one second it is the later in the feed. A start that is older than the
 one is not answered. A good code of a party that is over does not take the guest from
 where they are, and neither does a bad one.
 
+A HOST is found by the number of Telegram too, whether comms knows one person of it or
+two. Who starts the bot with no code and is a host is answered as a host. A button is
+the host's alone, of a party of their own: whoever else presses it, or with what else,
+changes nothing.
+
 Nothing of what a person wrote is kept, and nothing of it is in the log.
 """
 
@@ -28,13 +33,15 @@ import logging
 import uuid
 from datetime import datetime, timedelta
 
-from sqlalchemy import delete, exists, func, select
+from sqlalchemy import delete, exists, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import DataError, IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.access.models import User
+from app.core import disk
 from app.core.state import Stores
-from app.guests import offers
+from app.guests import asks, offers
 from app.guests.comms import (
     Came,
     Copy,
@@ -44,15 +51,33 @@ from app.guests.comms import (
     Inbound,
     InboundError,
     OfPerson,
+    Press,
     Start,
     Words,
 )
 from app.guests.models import EventSeen, Feed, Guest, Offer, Status
-from app.guests.say import Say, forget, introduce, say, track_of
+from app.guests.say import (
+    HOST_CODE,
+    NO,
+    YES,
+    Say,
+    forget,
+    introduce,
+    introduce_host,
+    ready,
+    say,
+    track_of,
+)
 from app.mc.titles import first_name
 from app.music.about import by_words
 from app.music.places import RESERVED
-from app.parties.locks import Held, hold_feed, hold_guest, hold_party
+from app.parties.locks import (
+    Held,
+    hold_feed,
+    hold_guest,
+    hold_party,
+    hold_person,
+)
 from app.parties.models import Party
 from app.parties.term import GUESTS_KEPT
 
@@ -182,7 +207,23 @@ async def _where(session: AsyncSession, telegram_id: int) -> tuple[Held | None, 
     return (held if held.party.guest_code == found.code else None), False
 
 
+async def _host_starts(session: AsyncSession, event: Start) -> uuid.UUID | None:
+    """The host who started the bot, which may write to them from now on."""
+    may = update(User).where(User.telegram_id == event.telegram_id)
+    host_id = await session.scalar(
+        may.values(bot_access=True, bot_lost=False).returning(User.id)
+    )
+    if host_id is not None:
+        now = await _clock(session)
+        introduce_host(session, host_id, event.telegram_id, now)
+    return host_id
+
+
 async def _start(session: AsyncSession, event: Start) -> None:
+    host_id = await _host_starts(session, event)
+    if host_id is not None and event.code in (None, HOST_CODE):
+        ready(session, host_id, event.event_id, await _clock(session))
+        return
     if event.code is None:
         held, _ = await _where(session, event.telegram_id)
     else:
@@ -209,8 +250,12 @@ async def _offer(held: Held, to: Answering, file: File) -> None:
     if file.size is not None and file.size > RESERVED:
         to.say(Say.TOO_LARGE, most=MOST_MB)
         return
-    if await offers.already(held, file.file_unique):
-        to.say(Say.SAME)
+    if not party.takes_offers:
+        to.say(Say.CLOSED)
+        return
+    before = await offers.already(held, file.file_unique)
+    if before is not None:
+        to.say(Say.REFUSED if before is Status.DECLINED else Say.SAME)
         return
     waiting = await session.scalar(
         select(func.count())
@@ -261,6 +306,29 @@ async def _other(session: AsyncSession, event: OfPerson) -> None:
         to.say(Say.NOT_MUSIC)
 
 
+async def _press(session: AsyncSession, event: Press) -> None:
+    word, _, number = event.data.partition(":")
+    try:
+        offer_id = uuid.UUID(number)
+    except ValueError:
+        return  # comms gives back what it was given: it is of no message of these
+    query = (
+        select(Party.id, Party.owner_id)
+        .join(Offer, Offer.party_id == Party.id)
+        .join(User, User.id == Party.owner_id)
+        .where(Offer.id == offer_id, User.telegram_id == event.telegram_id)
+    )
+    found = (await session.execute(query)).one_or_none()
+    if found is None or word not in (YES, NO):
+        await asks.restored(session, event.message)
+        return
+    await hold_person(session, found.owner_id)
+    held = await hold_party(session, found.id, owner_id=found.owner_id)
+    if held is not None:
+        await offers.decide(held, offer_id, yes=word == YES, disk_is_low=disk.is_low())
+        await asks.pressed(held, offer_id, event.message)
+
+
 async def act(stores: Stores, event: Event) -> bool:
     """What an event does, once. ``False`` -- it was seen."""
     async with stores.sessions.begin() as session:
@@ -270,6 +338,8 @@ async def act(stores: Stores, event: Event) -> bool:
         match event:
             case Start():
                 await _start(session, event)
+            case Press():
+                await _press(session, event)
             case FileResult():
                 copy = Copy(event.outcome, event.failure)
                 await offers.by_key(session, event.idempotency_key, copy)
@@ -347,7 +417,7 @@ class Reader:
 
 
 async def tidy(stores: Stores) -> None:
-    """The offers out of term, the guests with nothing left, the old numbers."""
+    """The offers of parties long over, guests with nothing left, the old numbers."""
     await offers.tidy(stores)
     here = exists().where(
         Party.id == Guest.party_id,
@@ -369,4 +439,5 @@ async def tidy(stores: Stores) -> None:
                 forget(session, guest, await _clock(session))
                 await session.delete(guest)
     async with stores.sessions.begin() as session:
+        await asks.tidy(session)
         await session.execute(delete(EventSeen).where(EventSeen.at < func.now() - SEEN))
