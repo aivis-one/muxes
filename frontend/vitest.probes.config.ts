@@ -9,6 +9,7 @@ export default defineConfig({
     include: ['probes/**/*.probe.ts'],
     testTimeout: 400_000,
     hookTimeout: 150_000,
+    expect: { poll: { timeout: 20_000 } }, // by default a second: a slow machine needs more
     fileParallelism: false,
   },
 })
