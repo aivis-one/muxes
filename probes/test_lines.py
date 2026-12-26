@@ -64,6 +64,9 @@ def test_probe_MX_17_the_whole_way(
     until(lambda: chain.sql(journal) != "0", 10)
     # comms and the model are one for all the probes: letters of other parties are there
     assert any("Probe 6" in told for told, _ in bot.written())
+    for request in bot.requests():
+        assert request["reasoning"] == {"effort": "low"}
+        assert request["max_tokens"] == 1024
     row = (
         "SELECT concat_ws(' ', price, model, tokens_in, tokens_cached, tokens_out, "  # noqa: S608
         f"cost) FROM interactives WHERE {mine} LIMIT 1"

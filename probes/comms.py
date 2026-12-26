@@ -254,6 +254,10 @@ class Bot:
             for each in asked
         ]
 
+    def requests(self) -> list[dict[str, object]]:
+        """The whole of each request to the model, as comms made it."""
+        return [each["letter"] for each in json.loads(self._ask("GET", "/asked"))]
+
     def sql(self, statement: str) -> str:
         psql = ("psql", "-U", "comms", "-d", "comms", "-qAt", "-v", "ON_ERROR_STOP=1")
         return self._compose("exec", "-T", "comms-postgres", *psql, "-c", statement)

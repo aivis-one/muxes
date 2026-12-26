@@ -10,5 +10,5 @@
   "asked_most": 900,
   "asked_at_once": 4,
   "answer_s": 30,
-  "params": { "max_tokens": 1024 }
+  "params": { "max_tokens": 1024, "reasoning": { "effort": "low" } }
 }

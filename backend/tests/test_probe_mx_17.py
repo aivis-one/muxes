@@ -386,6 +386,26 @@ def test_probe_MX_17_hostile_names(migrated_db: str, bot: Bot) -> None:
 # -- probe 6 ---------------------------------------------------------------------------
 
 
+def test_the_model_is_told_to_think_a_little(migrated_db: str, bot: Bot) -> None:
+    """comms puts ``params`` into the request as they are; that they get to the model is
+    in ``probes/test_lines.py``."""
+    party = live(migrated_db)
+    tracks(migrated_db, party, 3)
+    letters: list[dict[str, object]] = []
+
+    async def run(fly: Fly) -> None:
+        await fly.sound(party, 20)
+        await fly.write()
+        letters.extend(fly.asked)
+
+    flying(migrated_db, bot, run)
+    assert letters
+    for each in letters:
+        llm = each["llm"]
+        assert isinstance(llm, dict)
+        assert llm["params"] == {"max_tokens": 1024, "reasoning": {"effort": "low"}}
+
+
 def test_probe_MX_17_changed_in_the_middle(migrated_db: str, bot: Bot) -> None:
     """A bold line is ready when the gentle edge is chosen. The screen is told of the
     edge, says it is of no use, and gets one of the new edge, not bold and sober."""

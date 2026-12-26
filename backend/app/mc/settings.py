@@ -11,7 +11,9 @@ place of these numbers. The screen is told those it needs (``app/mc/lines.py``).
   of them.
 - ``asked_at_once`` -- questions of all the parties that wait for an answer;
   ``answer_s`` -- how long one is waited for. ``params`` go to the model as they are:
-  one that thinks before it answers needs room for that in ``max_tokens``."""
+  one that thinks before it answers needs room for that in ``max_tokens``.
+  ``reasoning`` is the form of OpenRouter: with the address of a provider itself it has
+  to go, or to be put in the provider's own."""
 
 import json
 from collections.abc import Mapping
