@@ -177,17 +177,18 @@ services:
           # Every registry key gets its CURRENT secret and policy on every run:
           # a reinstall, a new minted secret and a new bucket in the registry
           # all reach the storage this way. Output goes to /dev/null --
-          # `create` prints the secret it was given.
+          # `create` prints the secret it was given. A minted secret may begin with
+          # a hyphen: `=` and `--` keep rc from reading it as an option.
           for key in $$keys; do
             env_name=$$(jq -r --arg k "$$key" '.service_keys[$$k].secret_env' "$$reg")
             policy_of "$$key" > /tmp/policy.json
             if rc admin service-account info local "$$key" > /dev/null 2>&1; then
               rc admin service-account update local "$$key" \
-                --secret-key "$$(printenv "$$env_name")" --policy /tmp/policy.json > /dev/null
+                --secret-key="$$(printenv "$$env_name")" --policy /tmp/policy.json > /dev/null
               updated=$$((updated + 1))
             else
-              rc admin service-account create local "$$key" "$$(printenv "$$env_name")" \
-                --policy /tmp/policy.json > /dev/null
+              rc admin service-account create --policy /tmp/policy.json \
+                -- local "$$key" "$$(printenv "$$env_name")" > /dev/null
               created=$$((created + 1))
             fi
           done

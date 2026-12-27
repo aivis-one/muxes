@@ -214,7 +214,7 @@ def test_probe_MX_4_the_storage_is_prepared_twice(chain: Chain) -> None:
 
     # a new secret of the backend's key reaches the storage: the application,
     # which still has the old one, is refused; and the old one comes back
-    chain.prepare(key="probe-stand-in-of-another-key-0000000001")
+    chain.prepare(key="--probe-stand-in-of-another-key-00000001")
     refused = chain.app("GET", party, track)
     assert refused == {
         "error": {"class": "unavailable", "message": "StorageRefusedError"}

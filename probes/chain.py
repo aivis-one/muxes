@@ -57,9 +57,9 @@ STACK_ENV = {
     "COMMS_EVENTS_ADDRESS": "comms-comms-redis:6379",
     "COMMS_EVENTS_PASSWORD": "probe-stand-in-of-the-events-of-comms",
     "TELEGRAM_BOT_URL": "https://telegram.example.test/muxes_probe_bot",
-    # 40 characters each, as the machine mints them
-    "STORAGE_SECRET_KEY": "probe-stand-in-of-the-backends-key-00001",
-    "RUSTFS_SECRET_KEY": "probe-stand-in-of-the-storages-root-0001",
+    # 40 characters each, as the machine mints them: the first may be a hyphen
+    "STORAGE_SECRET_KEY": "-probe-stand-in-of-the-backends-key-0001",
+    "RUSTFS_SECRET_KEY": "-probe-stand-in-of-the-storages-root-001",
 }
 
 PASSPORT = f"""\
